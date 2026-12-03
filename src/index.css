@@ -533,6 +533,8 @@ details.book-group > summary::after { content: ' ▸'; color: var(--muted); font
 details.book-group[open] > summary::after { content: ' ▾'; }
 
 /* ---- review: sticky export, 4 columns ---- */
+.pdf-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.pdf-opt .check { padding: 0; font-size: 12px; color: var(--muted); }
 .export { position: sticky; top: calc(var(--topbar-h) + 8px); z-index: 20; }
 .sheet.four { grid-template-columns: 190px 1fr 1fr 1.25fr; }
 .idgrid.five { grid-template-columns: repeat(5, 1fr); }

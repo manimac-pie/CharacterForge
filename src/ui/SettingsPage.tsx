@@ -105,16 +105,16 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
       </div>
       <div className="stabs" role="tablist">
         <button className={tab === 'books' ? 'on' : ''} onClick={() => setTab('books')} role="tab" aria-selected={tab === 'books'}>
-          📚 Rules &amp; books <span className="cnt">{s.sources.length}</span>
+          <span className="ti">📚</span> <span className="lbl-long">Rules &amp; books</span><span className="lbl-short">Books</span> <span className="cnt">{s.sources.length}</span>
         </button>
         <button className={tab === 'brew' ? 'on' : ''} onClick={() => setTab('brew')} role="tab" aria-selected={tab === 'brew'}>
-          🌙 Homebrew {s.homebrew.length > 0 && <span className="cnt">{s.homebrew.length}</span>}
+          <span className="ti">🌙</span> Homebrew {s.homebrew.length > 0 && <span className="cnt">{s.homebrew.length}</span>}
         </button>
         <button className={tab === 'opts' ? 'on' : ''} onClick={() => setTab('opts')} role="tab" aria-selected={tab === 'opts'}>
-          ⚙ Character options
+          <span className="ti">⚙</span> <span className="lbl-long">Character options</span><span className="lbl-short">Options</span>
         </button>
         <button className={tab === 'look' ? 'on' : ''} onClick={() => setTab('look')} role="tab" aria-selected={tab === 'look'}>
-          🎨 Appearance
+          <span className="ti">🎨</span> <span className="lbl-long">Appearance</span><span className="lbl-short">Look</span>
         </button>
       </div>
 

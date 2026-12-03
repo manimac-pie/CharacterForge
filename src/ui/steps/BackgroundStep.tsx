@@ -1,36 +1,32 @@
-import { refOf } from '../../data/util';
+import { useState } from 'react';
+import { stripTags } from '../../data/tags';
 import { Art, fluffArt } from '../Art';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { StepChoices, sourceAbbr, sourceName, useEntityFilter } from './common';
+import { MasterList, StepChoices, sourceName } from './common';
 
 export function BackgroundStep() {
   const { view, char, setChar, sheet, ui } = useApp();
-  const f = useEntityFilter(view.backgrounds);
+  const [tab, setTab] = useState<'details' | 'lore'>('details');
   const bg = sheet.analysis.background;
   const art = fluffArt(view, 'background', bg);
+  const fluff = view.fluffOf('background', bg);
+  const skillsOf = (b: { skillProficiencies?: Record<string, unknown>[] }) =>
+    Object.keys(b.skillProficiencies?.[0] ?? {})
+      .filter((k) => k !== 'choose' && !k.startsWith('any'))
+      .map((k) => stripTags(k).replace(/\b\w/g, (c) => c.toUpperCase()))
+      .join(', ');
 
   return (
-    <div className="list-layout">
-      <div className="panel plist">
-        <div className="search">
-          <input className="input" placeholder="Search backgrounds…" value={f.q} onChange={(e) => f.setQ(e.target.value)} />
-        </div>
-        <ul>
-          {f.filtered.map((b) => {
-            const ref = refOf(b);
-            return (
-              <li key={ref}>
-                <button className={char.background === ref ? 'on' : ''} onClick={() => setChar((c) => ({ ...c, background: ref }))}>
-                  {b.name}
-                  <span className="src">{sourceAbbr(view, b.source)}</span>
-                </button>
-              </li>
-            );
-          })}
-          {!f.filtered.length && <li className="muted small" style={{ padding: 10 }}>No backgrounds match.</li>}
-        </ul>
-      </div>
+    <div className="split">
+      <MasterList
+        list={view.backgrounds}
+        selected={char.background}
+        onPick={(ref) => setChar((c) => ({ ...c, background: ref }))}
+        placeholder="backgrounds"
+        art={(b) => fluffArt(view, 'background', b)}
+        sub={(b) => skillsOf(b) || sourceName(view, b.source)}
+      />
       {bg ? (
         <div className="panel detail">
           {ui.showArt && art && <Art className="detail-art" fade credit art={art} show />}
@@ -39,13 +35,18 @@ export function BackgroundStep() {
             <div className="row wrap" style={{ marginTop: 6 }}>
               <span className="tag acc">{sourceName(view, bg.source)}</span>
             </div>
-            <div style={{ marginTop: 12 }}>
-              <Lore fluff={view.fluffOf('background', bg)} view={view} />
-            </div>
             <StepChoices step="background" />
-            <div className="entries" style={{ marginTop: 16 }}>
-              <Entries entries={bg.entries} view={view} />
+            <div className="tabs-inline" role="tablist">
+              <button className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')} role="tab" aria-selected={tab === 'details'}>
+                Details
+              </button>
+              {fluff && (
+                <button className={tab === 'lore' ? 'on' : ''} onClick={() => setTab('lore')} role="tab" aria-selected={tab === 'lore'}>
+                  Lore
+                </button>
+              )}
             </div>
+            <div className="entries">{tab === 'details' || !fluff ? <Entries entries={bg.entries} view={view} /> : <Lore fluff={fluff} view={view} max={99} />}</div>
           </div>
         </div>
       ) : (

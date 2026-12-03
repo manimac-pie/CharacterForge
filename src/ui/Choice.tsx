@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChoiceSpec, Option } from '../rules/types';
 import { useApp } from './context';
 import { Entries } from './Entries';
@@ -11,6 +11,31 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
   const validCount = value.filter((v) => spec.options.some((o) => o.value === v)).length;
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
   const done = validCount >= Math.min(spec.count, spec.options.length);
+  // Finished choices fold into one line; "change" (or a to-do jump) opens them again.
+  const [expanded, setExpanded] = useState(!done);
+  useEffect(() => {
+    const onFocus = (e: Event) => (e as CustomEvent<string>).detail === spec.id && setExpanded(true);
+    window.addEventListener('cf-focus', onFocus);
+    return () => window.removeEventListener('cf-focus', onFocus);
+  }, [spec.id]);
+  const chosenLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
+
+  if (done && !expanded && !invalid.length) {
+    return (
+      <div className="choice collapsed" data-choice={spec.id}>
+        <div className="q">
+          <span>
+            ✓ {spec.label}: <span className="val">{spec.weights ? value.map((v, i) => `${v.toUpperCase()} +${spec.weights![i]}`).join(', ') : chosenLabels.join(', ')}</span>
+          </span>
+          <span className="cnt">
+            <button className="link" onClick={() => setExpanded(true)}>
+              change
+            </button>
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   const toggle = (v: string) => {
     if (spec.count === 1) return setChoice(spec.id, value[0] === v ? [] : [v]);
@@ -19,12 +44,20 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
   };
 
   return (
-    <div className="choice">
+    <div className={`choice ${done ? '' : 'need'}`} data-choice={spec.id}>
       <div className="q">
         {spec.label}
         <span className={`cnt ${done ? 'done' : ''}`}>
           {done ? '✓ ' : ''}
           {validCount} / {spec.count}
+          {done && (
+            <>
+              {' · '}
+              <button className="link" onClick={() => setExpanded(false)}>
+                done
+              </button>
+            </>
+          )}
         </span>
       </div>
       {invalid.length > 0 && (

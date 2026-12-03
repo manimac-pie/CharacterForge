@@ -10,7 +10,7 @@ import type { StepId } from './rules/types';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
 import { SettingsPage } from './ui/SettingsPage';
-import { Wizard } from './ui/Wizard';
+import { STEPS, Wizard } from './ui/Wizard';
 
 type Screen = 'home' | 'settings' | 'wizard';
 export type WizardStep = StepId | 'review';
@@ -19,7 +19,9 @@ export default function App() {
   const [ui, setUi] = useState<UiPrefs>(() => ({
     dark: typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches,
     showArt: true,
+    pinned: false,
   }));
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [data, setData] = useState<GameData | null>(null);
   const [loadedUrl, setLoadedUrl] = useState<string>('');
   const [progress, setProgress] = useState({ done: 0, total: 1 });
@@ -155,21 +157,35 @@ export default function App() {
           <span className="logo">✦</span>Character Forge
         </button>
         {(char || screen === 'settings') && <span className="ed">{editionLabel}</span>}
+        {screen === 'wizard' && char && (
+          <span className="crumb">
+            Step {STEPS.findIndex((x) => x.id === step) + 1} of {STEPS.length} · <b>{STEPS.find((x) => x.id === step)?.label}</b>
+          </span>
+        )}
         <div className="spacer" />
         <div className="mode-toggle" role="group" aria-label="Color mode">
-          <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })}>
-            ☀ Light
+          <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })} aria-label="Light mode">
+            ☀<span className="lbl-long"> Light</span>
           </button>
-          <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })}>
-            ☾ Dark
+          <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })} aria-label="Dark mode">
+            ☾<span className="lbl-long"> Dark</span>
           </button>
         </div>
-        <button className="tb-btn" onClick={() => fileInput.current?.click()}>
-          ⬆ Upload
+        <button className="tb-btn" onClick={() => fileInput.current?.click()} aria-label="Upload a character">
+          ⬆<span className="lbl-long"> Upload</span>
         </button>
-        <button className="tb-btn" onClick={openSettings}>
-          ⚙ Settings
+        <button className="tb-btn" onClick={openSettings} aria-label="Settings">
+          ⚙<span className="lbl-long"> Settings</span>
         </button>
+        {screen === 'wizard' && char && sheet && (
+          <button className="tb-btn char" onClick={() => setDrawerOpen((o) => !o)} aria-expanded={drawerOpen} title="Character summary">
+            👤 <span className="nm">{char.details.name || 'Your character'}</span>
+            <span className="mini">
+              {char.levels.length ? `AC ${sheet.ac} · HP ${sheet.hpMax}` : 'no class yet'}
+              {sheet.warnings.length ? ` · ${sheet.warnings.length} to do` : ' · ✓'}
+            </span>
+          </button>
+        )}
         <input
           ref={fileInput}
           type="file"
@@ -246,7 +262,15 @@ export default function App() {
         />
       ) : view && char && sheet ? (
         <Ctx.Provider value={{ view, char, sheet, setChar, setChoice, ui, goStep }}>
-          <Wizard step={step} setStep={goStep} />
+          <Wizard
+            step={step}
+            setStep={goStep}
+            drawerOpen={drawerOpen}
+            setDrawerOpen={setDrawerOpen}
+            pinned={ui.pinned}
+            setPinned={(p) => setUi({ ...ui, pinned: p })}
+            openSettings={openSettings}
+          />
         </Ctx.Provider>
       ) : (
         <Home ui={ui} view={view} loading={false} progress={progress} hasCharacter={false} onNew={startNew} onContinue={() => {}} onFile={handleFile} onSettings={openSettings} />

@@ -3,6 +3,8 @@ import { ABILITIES, signed, titleCase } from '../data/util';
 import { loadPortrait } from '../io/portrait';
 import { Art, fluffArt, initials } from './Art';
 import { useApp } from './context';
+import type { StepId } from '../rules/types';
+import { focusChoice } from './focus';
 
 export function useSpeciesArt() {
   const { view, sheet } = useApp();
@@ -40,8 +42,13 @@ export function PortraitArt({ className, edit }: { className: string; edit?: boo
   );
 }
 
-export function Summary() {
+export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
   const { char, sheet, goStep } = useApp();
+  const jump = (step: StepId, text: string) => {
+    (onGo ?? goStep)(step);
+    const spec = sheet.analysis.specs.find((x) => `${x.section}: ${x.label}` === text);
+    if (spec) setTimeout(() => focusChoice(spec.id), 120);
+  };
   const s = sheet;
   const hasClass = char.levels.length > 0;
   const subtitle = [s.speciesLine, s.classLine, s.backgroundLine].filter(Boolean).join(' · ');
@@ -52,7 +59,7 @@ export function Summary() {
   const profSkills = s.skills.filter((x) => x.prof).map((x) => titleCase(x.name) + (x.expertise ? ' ★' : ''));
 
   return (
-    <div className="panel">
+    <div>
       <PortraitArt className="portrait" edit />
       <div className="sum-body">
         <div className="sum-name">{char.details.name || 'Unnamed hero'}</div>
@@ -104,13 +111,16 @@ export function Summary() {
           </div>
         )}
         {s.warnings.length > 0 && (
-          <div className="warnbox">
-            {s.warnings.slice(0, 6).map((w, i) => (
-              <button key={i} onClick={() => goStep(w.step)}>
-                • {w.text}
-              </button>
-            ))}
-            {s.warnings.length > 6 && <div>…and {s.warnings.length - 6} more</div>}
+          <div className="sum-sec">
+            <h4>To do ({s.warnings.length})</h4>
+            <div className="warnbox" style={{ marginTop: 4 }}>
+              {s.warnings.slice(0, 8).map((w, i) => (
+                <button key={i} onClick={() => jump(w.step, w.text)}>
+                  • {w.text}
+                </button>
+              ))}
+              {s.warnings.length > 8 && <div>…and {s.warnings.length - 8} more</div>}
+            </div>
           </div>
         )}
       </div>

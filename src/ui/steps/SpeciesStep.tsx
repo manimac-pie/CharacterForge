@@ -1,44 +1,37 @@
-import { refOf } from '../../data/util';
+import { useState } from 'react';
 import { variantOptions } from '../../rules/analyze';
-import { Art, fluffArt, initials } from '../Art';
+import { Art, fluffArt } from '../Art';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { AppliedList, FilterBar, StepChoices, sourceAbbr, sourceName, useEntityFilter } from './common';
+import { AppliedList, MasterList, StepChoices, sourceAbbr, sourceName } from './common';
 
 const SIZE: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large' };
 
 export function SpeciesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
-  const f = useEntityFilter(view.races);
+  const [tab, setTab] = useState<'traits' | 'lore'>('traits');
   const base = sheet.analysis.speciesBase;
   const sp = sheet.analysis.species;
   const variants = base ? variantOptions(base) : [];
-
   const pick = (ref: string) => setChar((c) => (c.species === ref ? c : { ...c, species: ref, speciesVariant: undefined }));
+  const art = fluffArt(view, 'race', sp) ?? fluffArt(view, 'race', base);
+  const fluff = view.fluffOf('race', sp) ?? view.fluffOf('race', base);
 
   return (
-    <>
-      <FilterBar f={f} placeholder="Search species…" />
-      <div className="card-grid">
-        {f.filtered.map((r) => {
-          const ref = refOf(r);
-          return (
-            <button key={ref} className={`sp-card ${char.species === ref ? 'on' : ''}`} onClick={() => pick(ref)}>
-              <Art art={fluffArt(view, 'race', r)} show={ui.showArt} mono={initials(r.name)} />
-              <div className="nm">
-                {r.name}
-                <span>{sourceAbbr(view, r.source)}</span>
-              </div>
-            </button>
-          );
-        })}
-        {!f.filtered.length && <p className="muted">No species match. Enable more books in Settings.</p>}
-      </div>
+    <div className="split">
+      <MasterList
+        list={view.races}
+        selected={char.species}
+        onPick={pick}
+        placeholder="species"
+        art={(r) => fluffArt(view, 'race', r)}
+        sub={(r) => [(r.size ?? []).map((x: string) => SIZE[x] ?? x).join(' or '), r.darkvision ? `Darkvision ${r.darkvision} ft` : ''].filter(Boolean).join(' · ')}
+      />
 
       {base && sp ? (
         <div className="panel detail">
-          {ui.showArt && fluffArt(view, 'race', sp) && <Art className="detail-art" fade credit art={fluffArt(view, 'race', sp)} show />}
-          <div className={`detail-body ${ui.showArt && fluffArt(view, 'race', sp) ? '' : 'noart'}`}>
+          {ui.showArt && art && <Art className="detail-art" fade credit art={art} show />}
+          <div className={`detail-body ${ui.showArt && art ? '' : 'noart'}`}>
             <h2>{base.name}</h2>
             <div className="row wrap" style={{ marginTop: 6 }}>
               <span className="tag acc">{sourceName(view, base.source)}</span>
@@ -55,7 +48,7 @@ export function SpeciesStep() {
               </div>
               <div className="fact">
                 <small>Speed</small>
-                <b>{sheet.speed}</b>
+                <b>{typeof sp.speed === 'number' ? `${sp.speed} ft` : `${sp.speed?.walk ?? 30} ft`}</b>
               </div>
               {sp.darkvision && (
                 <div className="fact">
@@ -64,9 +57,8 @@ export function SpeciesStep() {
                 </div>
               )}
             </div>
-            <Lore fluff={view.fluffOf('race', sp) ?? view.fluffOf('race', base)} view={view} />
             {variants.length > 0 && (
-              <div className="choice">
+              <div className={`choice ${char.speciesVariant ? '' : 'need'}`}>
                 <div className="q">
                   {base.edition === 'one' ? 'Lineage / variant' : 'Subrace / variant'}
                   <span className={`cnt ${char.speciesVariant ? 'done' : ''}`}>{char.speciesVariant ? '✓ 1 / 1' : '0 / 1'}</span>
@@ -87,14 +79,23 @@ export function SpeciesStep() {
             )}
             <StepChoices step="species" />
             <AppliedList items={sheet.applied.filter((x) => (sp.entries ?? []).some((e: { name?: string }) => e?.name === x.from))} />
-            <div className="entries" style={{ marginTop: 16 }}>
-              <Entries entries={sp.entries} view={view} />
+
+            <div className="tabs-inline" role="tablist">
+              <button className={tab === 'traits' ? 'on' : ''} onClick={() => setTab('traits')} role="tab" aria-selected={tab === 'traits'}>
+                Traits
+              </button>
+              {fluff && (
+                <button className={tab === 'lore' ? 'on' : ''} onClick={() => setTab('lore')} role="tab" aria-selected={tab === 'lore'}>
+                  Lore
+                </button>
+              )}
             </div>
+            <div className="entries">{tab === 'traits' || !fluff ? <Entries entries={sp.entries} view={view} /> : <Lore fluff={fluff} view={view} max={99} />}</div>
           </div>
         </div>
       ) : (
-        <p className="muted">Pick a species above to see its traits.</p>
+        <div className="panel pad muted">Pick a species from the list to see its traits.</div>
       )}
-    </>
+    </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
 import { useApp } from '../context';
+import { focusChoice } from '../focus';
 import { PortraitArt } from '../Summary';
 
 export function ReviewStep() {
@@ -42,24 +43,32 @@ export function ReviewStep() {
       </div>
       {err && <div className="warnbox">PDF error: {err}</div>}
       {s.warnings.length > 0 && (
-        <div className="warnbox" style={{ marginBottom: 16 }}>
-          <b>Still to choose ({s.warnings.length}):</b>
-          {s.warnings.map((w, i) => (
-            <button key={i} onClick={() => goStep(w.step)}>
-              • {w.text}
-            </button>
-          ))}
-          <div className="xs" style={{ marginTop: 6 }}>
-            You can still download now; unfinished choices are saved and you can finish them later.
+        <details className="warnbox" style={{ marginBottom: 16 }}>
+          <summary style={{ cursor: 'pointer' }}>
+            <b>{s.warnings.length} choices left</b>: you can still download now; unfinished choices are saved and you can finish them later. Show them
+          </summary>
+          <div style={{ marginTop: 6 }}>
+            {s.warnings.map((w, i) => (
+              <button
+                key={i}
+                onClick={() => {
+                  goStep(w.step);
+                  const spec = sheet.analysis.specs.find((x) => `${x.section}: ${x.label}` === w.text);
+                  if (spec) setTimeout(() => focusChoice(spec.id), 120);
+                }}
+              >
+                • {w.text}
+              </button>
+            ))}
           </div>
-        </div>
+        </details>
       )}
 
       <div className="panel sheet-hero">
         <PortraitArt className="" />
         <div className="info">
           <h1>{char.details.name || 'Unnamed hero'}</h1>
-          <div className="idgrid">
+          <div className="idgrid five">
             <div>
               <small>Class &amp; level</small>
               <b>{s.classLine || '—'}</b>
@@ -76,11 +85,17 @@ export function ReviewStep() {
               <small>Alignment</small>
               <b>{char.details.alignment || '—'}</b>
             </div>
+            <div>
+              <small>Level</small>
+              <b>
+                {char.levels.length} · proficiency {signed(s.profBonus)}
+              </b>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="sheet">
+      <div className="sheet four">
         <div className="col abil-col">
           {ABILITIES.map((a) => (
             <div className="ab" key={a}>
@@ -131,6 +146,8 @@ export function ReviewStep() {
               ))}
             </ul>
           </div>
+        </div>
+        <div className="col">
           <div className="panel pad">
             <h3 style={{ marginBottom: 8 }}>Skills</h3>
             <ul className="rows">

@@ -54,7 +54,18 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
       return { ...p, homebrew: list, sources: p.sources.filter((x) => !removedSources.has(x)) };
     });
   const [filter, setFilter] = useState('');
-  const [tab, setTab] = useState<'books' | 'brew' | 'opts' | 'look'>('books');
+  const [tab, setTabState] = useState<'books' | 'brew' | 'opts' | 'look'>('books');
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // Switching tabs starts the new tab at its top (just under the sticky tab bar) instead of jumping around.
+  const setTab = (t: typeof tab) => {
+    const bar = tabsRef.current;
+    const topbar = bar ? parseFloat(getComputedStyle(bar).top) || 0 : 0;
+    // Where the tab bar sits in the page when it isn't stuck (its parent's position stays put).
+    const barTop = bar ? bar.parentElement!.getBoundingClientRect().top + bar.offsetTop + window.scrollY - topbar : 0;
+    const wasPast = window.scrollY > barTop;
+    setTabState(t);
+    if (wasPast) requestAnimationFrame(() => window.scrollTo({ top: barTop }));
+  };
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
   // Only show books that actually contain character options.
@@ -89,7 +100,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
   });
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <div className="page-head">
         <div>
           <div className="muted small">{isNew ? 'New character' : 'Applies to this character and is saved inside its file'}</div>
@@ -103,7 +114,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
           {isNew ? 'Start creating →' : 'Save changes'}
         </button>
       </div>
-      <div className="stabs" role="tablist">
+      <div className="stabs" role="tablist" ref={tabsRef}>
         <button className={tab === 'books' ? 'on' : ''} onClick={() => setTab('books')} role="tab" aria-selected={tab === 'books'}>
           <span className="ti">📚</span> <span className="lbl-long">Rules &amp; books</span><span className="lbl-short">Books</span> <span className="cnt">{s.sources.length}</span>
         </button>
@@ -118,6 +129,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
         </button>
       </div>
 
+      <div className="spane">
       {tab === 'books' && (
         <div className="panel pad">
           <div className="row wrap" style={{ marginBottom: 6 }}>
@@ -289,6 +301,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

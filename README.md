@@ -24,6 +24,10 @@ Primal Champion…). Everything applied this way is listed under
 "Applied automatically" in the wizard and on the Review page. `npm run report:gaps` (after `npm run test:data`)
 lists features whose text mentions a sheet change but that have no structured data.
 
+**Homebrew & third-party books** (e.g. *The Crooked Moon*) can be added in Settings. They're searched in and loaded
+from 5etools' community homebrew collection ([TheGiddyLimit/homebrew](https://github.com/TheGiddyLimit/homebrew)), or from
+any link to a 5etools-format `.json`. The chosen homebrew is saved with the character, so uploading the file reloads it.
+
 The saved character stores only your *choices* (species, classes in level order, feats, spells, …).
 Everything else (scores, HP, AC, spell slots…) is recalculated from the data, so files stay small and
 re-uploads are exact.

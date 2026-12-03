@@ -6,10 +6,9 @@ import { multiclassProblem } from '../../rules/analyze';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
-import { AppliedList } from './common';
+import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { sourceName } from './common';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -49,7 +48,7 @@ function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boole
             <div className="b">
               <b>{cls.name}</b>
               <div className="xs muted">
-                {cls.source} · d{cls.hd?.faces ?? '?'}
+                {sourceAbbr(view, cls.source)} · d{cls.hd?.faces ?? '?'}
               </div>
               {have ? (
                 <div className="req ok">✓ already taken ({classLevel(char, ref)})</div>
@@ -197,7 +196,7 @@ export function ClassesStep() {
                 <div className="row wrap" style={{ marginTop: 6, gap: 6 }}>
                   {i === 0 && <span className="tag acc">Starting class</span>}
                   <span className="tag">d{cls.hd?.faces}</span>
-                  <span className="tag">{cls.source}</span>
+                  <span className="tag">{sourceAbbr(view, cls.source)}</span>
                   {order.length > 1 && (problem ? <span className="tag warn">✗ needs {problem}</span> : <span className="tag ok">✓ multiclass OK</span>)}
                 </div>
                 <div className="meta">
@@ -210,7 +209,7 @@ export function ClassesStep() {
                       <option value="">— choose {cls.subclassTitle ?? 'subclass'} —</option>
                       {subs.map((s) => (
                         <option key={`${s.name}|${s.source}`} value={`${s.name}|${s.source}`}>
-                          {s.name} ({s.source})
+                          {s.name} ({sourceAbbr(view, s.source)})
                         </option>
                       ))}
                     </select>

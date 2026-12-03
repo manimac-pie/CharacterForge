@@ -53,6 +53,7 @@ export function parseCharacter(raw: any): Character {
     throw new ImportError('This file was made by a newer version of Character Forge. Please reload the page and try again.');
   }
   const settings = { ...defaultSettings(raw.settings?.edition === '2014' ? '2014' : '2024'), ...(raw.settings ?? {}) };
+  settings.homebrew = Array.isArray(settings.homebrew) ? settings.homebrew.filter((x: unknown) => typeof x === 'string') : [];
   const base = newCharacter(settings);
   const c: Character = {
     ...base,

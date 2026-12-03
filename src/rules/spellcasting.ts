@@ -170,11 +170,27 @@ export function spellCounts(info: CasterInfo, level: number, mods: Record<string
   return { cantrips, known, prepared, spellbook, maxLevel: maxSpellLevel(info, level) };
 }
 
+/** Homebrew-style class lists on the spell: classes.fromClassList / fromClassListVariant / fromSubclass. */
+export function spellHasClass(sp: Any, cls: Any, sub?: Any): boolean {
+  const c = sp.classes ?? {};
+  // Match by class name: homebrew often lists the 2024 classes even in its 2014 version.
+  const matchCls = (x: Any) => x?.name?.toLowerCase() === String(cls.name).toLowerCase();
+  if ([...(c.fromClassList ?? []), ...(c.fromClassListVariant ?? [])].some(matchCls)) return true;
+  if (sub) {
+    return (c.fromSubclass ?? []).some(
+      (x: Any) => matchCls(x.class) && [sub.name, sub.shortName].some((n) => n && n.toLowerCase() === String(x.subclass?.name ?? x.subclass?.shortName ?? '').toLowerCase()),
+    );
+  }
+  return false;
+}
+
 /** All spells on a class's list (optionally including a subclass's expanded list). */
 export function classSpellList(view: DataView, cls: Any, sub?: Any): Any[] {
   const lookup = view.data.spellLookup;
   const enabled = new Set(view.settings.sources.map((x) => x.toUpperCase()));
   return view.spells.filter((sp) => {
+    // Homebrew spells list their classes on the spell itself.
+    if (sp.classes && spellHasClass(sp, cls, sub)) return true;
     const entry = lookup[String(sp.source).toLowerCase()]?.[String(sp.name).toLowerCase()];
     if (!entry) return false;
     if (entry.class?.[cls.source]?.[cls.name]) return true;

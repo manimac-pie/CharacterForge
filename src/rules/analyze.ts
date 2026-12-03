@@ -542,6 +542,8 @@ function spellFilterOptions(ctx: Ctx, filter: string): Option[] {
     const lookup = ctx.view.data.spellLookup;
     list = list.filter((s) => {
       const entry = lookup[String(s.source).toLowerCase()]?.[String(s.name).toLowerCase()];
+      const fromSpell = [...(s.classes?.fromClassList ?? []), ...(s.classes?.fromClassListVariant ?? [])].some((x: Any) => parts.class.includes(String(x.name).toLowerCase()));
+      if (fromSpell) return true;
       const lists = [entry?.class, entry?.classVariant].filter(Boolean) as Any[];
       return lists.some((l) => Object.values(l).some((byClass: any) => Object.keys(byClass).some((c) => parts.class.includes(c.toLowerCase()))));
     });

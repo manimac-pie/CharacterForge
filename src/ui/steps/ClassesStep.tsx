@@ -9,6 +9,7 @@ import { Choice, ChoiceList } from '../Choice';
 import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
+import { parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -111,6 +112,7 @@ function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boole
 export function ClassesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
   const [picker, setPicker] = useState(false);
+  const [subPicker, setSubPicker] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const [drag, setDrag] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
@@ -184,6 +186,7 @@ export function ClassesStep() {
           const subLevel = st?.subclassLevel;
           const problem = order.length > 1 ? multiclassProblem(cls, scores) : null;
           const needsSub = !!subLevel && lvl >= subLevel && !pick?.subclass;
+          const sub = pick?.subclass ? subs.find((x) => `${x.name}|${x.source}` === pick.subclass) ?? (cls.subclasses ?? []).find((x: Any) => `${x.name}|${x.source}` === pick.subclass) : undefined;
           return (
             <div className={`cc ${i === 0 ? 'first' : ''}`} key={ref}>
               <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} />
@@ -213,22 +216,14 @@ export function ClassesStep() {
                   {order.length > 1 && (problem ? <span className="tag warn">✗ {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
                 </div>
                 {subLevel && lvl >= subLevel ? (
-                  <select
-                    className="input"
-                    style={needsSub ? { borderColor: 'var(--warn)' } : undefined}
-                    value={pick?.subclass ?? ''}
-                    aria-label={cls.subclassTitle ?? 'Subclass'}
-                    onChange={(e) => setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === ref ? { ...p, subclass: e.target.value || undefined } : p)) }))}
-                  >
-                    <option value="">— choose {cls.subclassTitle ?? 'subclass'} —</option>
-                    {subs.map((s) => (
-                      <option key={`${s.name}|${s.source}`} value={`${s.name}|${s.source}`}>
-                        {s.name} ({sourceAbbr(view, s.source)})
-                      </option>
-                    ))}
-                  </select>
+                  <button className="btn sm secondary sub-btn" style={needsSub ? { borderColor: 'var(--warn)', color: 'var(--warn)' } : undefined} onClick={() => setSubPicker(ref)}>
+                    {sub ? <span className="nm">{sub.name}</span> : `Choose ${cls.subclassTitle ?? 'subclass'}`}
+                    <span className="muted">▾</span>
+                  </button>
                 ) : (
-                  <span className="muted xs">{cls.subclassTitle ?? 'Subclass'} at {cls.name} level {subLevel ?? '—'}</span>
+                  <button className="link xs" style={{ textAlign: 'left' }} onClick={() => setSubPicker(ref)}>
+                    {cls.subclassTitle ?? 'Subclass'} at level {subLevel ?? '—'} · preview options
+                  </button>
                 )}
               </div>
             </div>
@@ -436,6 +431,7 @@ export function ClassesStep() {
 
       {order[0] && <ClassDetail refStr={order[0]} />}
       {picker && <ClassPicker onClose={() => setPicker(false)} />}
+      {subPicker && <SubclassPicker classRef={subPicker} onClose={() => setSubPicker(null)} />}
     </>
   );
 }
@@ -481,5 +477,111 @@ function ClassDetail({ refStr }: { refStr: string }) {
       </div>
       <Lore fluff={view.fluffOf('class', cls)} view={view} />
     </details>
+  );
+}
+
+/** Turns refSubclassFeature entries into the referenced feature's own text (name + entries), recursively. */
+function expandSubclassRefs(view: ReturnType<typeof useApp>['view'], entries: any, depth = 0): any {
+  if (depth > 4 || !Array.isArray(entries)) return entries;
+  return entries.map((e: any) => {
+    if (e && typeof e === 'object' && e.type === 'refSubclassFeature') {
+      const p = parseSubclassFeatureRef(e.subclassFeature);
+      const f = view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
+      return { type: 'entries', name: f?.name ?? p.name, entries: expandSubclassRefs(view, f?.entries ?? [], depth + 1) };
+    }
+    if (e && typeof e === 'object' && Array.isArray(e.entries)) return { ...e, entries: expandSubclassRefs(view, e.entries, depth + 1) };
+    return e;
+  });
+}
+
+/** Browse a class's subclasses with their full book text, then choose one. */
+function SubclassPicker({ classRef, onClose }: { classRef: string; onClose: () => void }) {
+  const { view, char, setChar } = useApp();
+  const cls = view.findClass(classRef);
+  const subs = cls ? view.subclassesOf(cls) : [];
+  const current = char.classes.find((p) => p.ref === classRef)?.subclass;
+  const [focus, setFocus] = useState<string>(current ?? (subs[0] ? `${subs[0].name}|${subs[0].source}` : ''));
+  const [q, setQ] = useState('');
+  if (!cls) return null;
+  const sub = subs.find((x) => `${x.name}|${x.source}` === focus);
+  const lvl = classLevel(char, classRef);
+  const shown = subs.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase()));
+  const choose = (value: string | undefined) => {
+    setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: value } : p)) }));
+    onClose();
+  };
+  // Header features per level, in order
+  const features = (sub?.subclassFeatures ?? []).map((r: string) => {
+    const p = parseSubclassFeatureRef(r);
+    const f = view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
+    return { level: p.level, name: f?.name ?? p.name, entries: expandSubclassRefs(view, f?.entries ?? []) };
+  });
+  return (
+    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="panel modal sub-modal" role="dialog" aria-label={`Choose ${cls.subclassTitle ?? 'subclass'}`}>
+        <div className="modal-head">
+          <h2>{cls.subclassTitle ?? 'Subclass'}</h2>
+          <span className="muted small">
+            {cls.name} · {subs.length} options in your books
+          </span>
+          <div className="spacer" />
+          <button className="btn secondary sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <div className="sub-layout">
+          <div className="sub-list">
+            <input className="input" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search subclasses" />
+            {shown.map((x) => {
+              const v = `${x.name}|${x.source}`;
+              return (
+                <button key={v} className={`m-item ${focus === v ? 'on' : ''}`} style={{ gridTemplateColumns: '1fr auto' }} onClick={() => setFocus(v)}>
+                  <div>
+                    <b>{x.name}</b>
+                    {current === v && <span className="xs" style={{ color: 'var(--ok)' }}>✓ your choice</span>}
+                  </div>
+                  <span className="tag">{sourceAbbr(view, x.source)}</span>
+                </button>
+              );
+            })}
+            {!shown.length && <p className="muted small">No subclasses match. Enable more books in Settings.</p>}
+          </div>
+          <div className="sub-detail">
+            {sub ? (
+              <>
+                <div className="row wrap" style={{ marginBottom: 8 }}>
+                  <h2 style={{ fontSize: 26 }}>{sub.name}</h2>
+                  <span className="tag acc">{sourceName(view, sub.source)}</span>
+                  <div className="spacer" />
+                  {current === focus ? (
+                    <button className="btn sm secondary" onClick={() => choose(undefined)}>
+                      Clear choice
+                    </button>
+                  ) : (
+                    <button className="btn sm" onClick={() => choose(focus)}>
+                      Choose {sub.name}
+                    </button>
+                  )}
+                </div>
+                <div className="entries">
+                  {features.map((f: { level: number; name: string; entries: unknown[] }, i: number) => (
+                    <div key={i} className={`sub-feat ${f.level > lvl ? 'later' : ''}`}>
+                      <div className="sub-lv">
+                        Level {f.level}
+                        {f.level > lvl ? ' · later' : ''}
+                      </div>
+                      <Entries entries={[{ type: 'entries', name: f.name, entries: f.entries }]} view={view} depth={0} />
+                    </div>
+                  ))}
+                  {!features.length && <p className="muted">This subclass has no feature text in the data.</p>}
+                </div>
+              </>
+            ) : (
+              <p className="muted">Pick a subclass on the left.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

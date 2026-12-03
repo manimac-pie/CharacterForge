@@ -8,21 +8,13 @@ import type { Sheet } from '../rules/derive';
 import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
+import { pdfSafe } from './pdfText';
+import { addReferencePages } from './pdfReference';
 
 const ATTACHMENT_NAME = 'character.json';
 const INFO_KEY = 'CharacterForgeData';
 
-/** Helvetica in PDF forms only supports WinAnsi; map common typographic characters and drop the rest. */
-export function pdfSafe(s: string): string {
-  return String(s ?? '')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—−]/g, '-')
-    .replace(/×/g, 'x')
-    .replace(/…/g, '...')
-    .replace(/•/g, '*')
-    .replace(/[^\n\x20-\x7E\xA0-\xFF]/g, '');
-}
+export { pdfSafe };
 
 /** Largest font size (4.5–8pt) at which the wrapped text fits the box. */
 export function fitFontSize(font: PDFFont, text: string, width: number, height: number, max = 8, min = 4.5): number {
@@ -50,7 +42,12 @@ async function fetchTemplate(): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayBuffer): Promise<Uint8Array> {
+export interface PdfOptions {
+  /** Add the feature/trait/feat and spell detail pages after the sheet (default true). */
+  details?: boolean;
+}
+
+export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayBuffer, options: PdfOptions = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.load(template ?? (await fetchTemplate()));
   const form = doc.getForm();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -241,6 +238,15 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
       form.getButton(PORTRAIT_BUTTON).setImage(img);
     } catch {
       /* ignore */
+    }
+  }
+
+  // Reference pages after the sheet: full text of features, traits, feats and spells
+  if (options.details !== false) {
+    try {
+      await addReferencePages(doc, sheet, char);
+    } catch (e) {
+      console.error('Could not add reference pages', e);
     }
   }
 

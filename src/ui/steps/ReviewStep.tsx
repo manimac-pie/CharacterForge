@@ -8,6 +8,7 @@ import { PortraitArt } from '../Summary';
 export function ReviewStep() {
   const { char, sheet, goStep } = useApp();
   const [busy, setBusy] = useState(false);
+  const [details, setDetails] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const s = sheet;
   const ordinal = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
@@ -17,7 +18,7 @@ export function ReviewStep() {
     setErr(null);
     try {
       const { exportPdf } = await import('../../io/pdf');
-      const bytes = await exportPdf(char, sheet);
+      const bytes = await exportPdf(char, sheet, undefined, { details });
       downloadBlob(bytes as BlobPart, `${fileBaseName(char)}.pdf`, 'application/pdf');
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -37,9 +38,15 @@ export function ReviewStep() {
         <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
           ⬇ JSON
         </button>
-        <button className="btn" onClick={pdf} disabled={busy}>
-          {busy ? 'Building PDF…' : '⬇ PDF character sheet'}
-        </button>
+        <div className="pdf-opt">
+          <button className="btn" onClick={pdf} disabled={busy}>
+            {busy ? 'Building PDF…' : '⬇ PDF character sheet'}
+          </button>
+          <label className="check xs">
+            <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+            Include feature &amp; spell details
+          </label>
+        </div>
       </div>
       {err && <div className="warnbox">PDF error: {err}</div>}
       {s.warnings.length > 0 && (

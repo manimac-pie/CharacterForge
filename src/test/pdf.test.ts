@@ -46,3 +46,25 @@ describe.runIf(process.env.INTEGRATION)('pdf round trip', () => {
     console.log(JSON.stringify({ ac: sheet.ac, hp: sheet.hpMax, attacks: sheet.attacks, inv: sheet.inventory.map((i) => i.name), coins: sheet.coins }, null, 1));
   });
 });
+
+describe.runIf(process.env.INTEGRATION)('pdf detail pages option', () => {
+  it('adds the detail pages by default and leaves them out when asked', async () => {
+    const data = await realData();
+    const settings = defaultSettings('2024');
+    const view = makeView(data, settings);
+    const c = newCharacter(settings);
+    c.species = 'Elf|XPHB';
+    c.speciesVariant = 'Elf; High Elf Lineage';
+    c.classes = [{ ref: 'Wizard|XPHB' }];
+    c.levels = [{ cls: 'Wizard|XPHB' }];
+    c.choices['spells:Wizard|XPHB:cantrips'] = ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Light|XPHB'];
+    const sheet = derive(c, view);
+    const t = readFileSync('public/character-sheet.pdf');
+    const tpl = () => t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer;
+    const { PDFDocument } = await import('pdf-lib');
+    const withDetails = await PDFDocument.load(await exportPdf(c, sheet, tpl()));
+    const without = await PDFDocument.load(await exportPdf(c, sheet, tpl(), { details: false }));
+    expect(withDetails.getPageCount()).toBeGreaterThan(3);
+    expect(without.getPageCount()).toBe(3);
+  });
+});

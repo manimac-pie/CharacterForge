@@ -1,0 +1,268 @@
+import { useState } from 'react';
+import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
+import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
+import { useApp } from '../context';
+import { PortraitArt } from '../Summary';
+
+export function ReviewStep() {
+  const { char, sheet, goStep } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const s = sheet;
+  const ordinal = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+
+  const pdf = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const { exportPdf } = await import('../../io/pdf');
+      const bytes = await exportPdf(char, sheet);
+      downloadBlob(bytes as BlobPart, `${fileBaseName(char)}.pdf`, 'application/pdf');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="panel export">
+        <div>
+          <h2 style={{ fontSize: 21 }}>{s.warnings.length ? 'Almost there' : 'Ready to download'}</h2>
+          <div className="muted small">The PDF fills in your character sheet, including your portrait, and has your full character inside it so you can upload it again.</div>
+        </div>
+        <div className="spacer" />
+        <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
+          ⬇ JSON
+        </button>
+        <button className="btn" onClick={pdf} disabled={busy}>
+          {busy ? 'Building PDF…' : '⬇ PDF character sheet'}
+        </button>
+      </div>
+      {err && <div className="warnbox">PDF error: {err}</div>}
+      {s.warnings.length > 0 && (
+        <div className="warnbox" style={{ marginBottom: 16 }}>
+          <b>Still to choose ({s.warnings.length}):</b>
+          {s.warnings.map((w, i) => (
+            <button key={i} onClick={() => goStep(w.step)}>
+              • {w.text}
+            </button>
+          ))}
+          <div className="xs" style={{ marginTop: 6 }}>
+            You can still download now; unfinished choices are saved and you can finish them later.
+          </div>
+        </div>
+      )}
+
+      <div className="panel sheet-hero">
+        <PortraitArt className="" />
+        <div className="info">
+          <h1>{char.details.name || 'Unnamed hero'}</h1>
+          <div className="idgrid">
+            <div>
+              <small>Class &amp; level</small>
+              <b>{s.classLine || '—'}</b>
+            </div>
+            <div>
+              <small>Species</small>
+              <b>{s.speciesLine || '—'}</b>
+            </div>
+            <div>
+              <small>Background</small>
+              <b>{s.backgroundLine || '—'}</b>
+            </div>
+            <div>
+              <small>Alignment</small>
+              <b>{char.details.alignment || '—'}</b>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="sheet">
+        <div className="col abil-col">
+          {ABILITIES.map((a) => (
+            <div className="ab" key={a}>
+              <small>{ABILITY_NAMES[a].toUpperCase()}</small>
+              <span className="m">{signed(s.abilities[a].mod)}</span>
+              <b>{s.abilities[a].score}</b>
+            </div>
+          ))}
+        </div>
+        <div className="col">
+          <div className="panel pad">
+            <div className="combat">
+              <div className="vital" title={s.acNote}>
+                <small>Armor class</small>
+                <b>{s.ac}</b>
+              </div>
+              <div className="vital">
+                <small>Initiative</small>
+                <b>{signed(s.initiative)}</b>
+              </div>
+              <div className="vital">
+                <small>Speed</small>
+                <b>{s.speed.split(',')[0]}</b>
+              </div>
+              <div className="vital">
+                <small>Hit points</small>
+                <b>{s.hpMax}</b>
+              </div>
+              <div className="vital">
+                <small>Hit dice</small>
+                <b style={{ fontSize: 15 }}>{s.hitDice || '—'}</b>
+              </div>
+              <div className="vital">
+                <small>Passive Perc.</small>
+                <b>{s.passivePerception}</b>
+              </div>
+            </div>
+          </div>
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 8 }}>Saving throws</h3>
+            <ul className="rows">
+              {ABILITIES.map((a) => (
+                <li key={a}>
+                  <span className={`dot ${s.saves[a].prof ? 'p' : ''}`} />
+                  <span className="v">{signed(s.saves[a].value)}</span>
+                  {ABILITY_NAMES[a]}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 8 }}>Skills</h3>
+            <ul className="rows">
+              {s.skills.map((k) => (
+                <li key={k.name}>
+                  <span className={`dot ${k.expertise ? 'e' : k.prof ? 'p' : ''}`} />
+                  <span className="v">{signed(k.value)}</span>
+                  {titleCase(k.name)}
+                  <span className="a">{k.ability.toUpperCase()}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="col">
+          {s.attacks.length > 0 && (
+            <div className="panel pad">
+              <h3 style={{ marginBottom: 8 }}>Attacks</h3>
+              <table className="atk">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Hit</th>
+                    <th>Damage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.attacks.map((a, i) => (
+                    <tr key={i}>
+                      <td>{a.name}</td>
+                      <td>{a.bonus}</td>
+                      <td>{a.damage}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {s.spellcasting.map((sc) => (
+            <div className="panel pad" key={sc.ref}>
+              <h3 style={{ marginBottom: 6 }}>Spellcasting · {sc.name}</h3>
+              <div className="small muted" style={{ marginBottom: 8 }}>
+                Save DC {sc.dc} · Attack {signed(sc.attack)} · {ABILITY_NAMES[sc.ability]}
+              </div>
+              {sc.cantrips.length > 0 && (
+                <>
+                  <div className="spl">Cantrips</div>
+                  <div className="small">{sc.cantrips.map((x) => x.name).join(' · ')}</div>
+                </>
+              )}
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
+                const list = sc.spells.filter((x) => x.level === lvl);
+                if (!list.length) return null;
+                return (
+                  <div key={lvl}>
+                    <div className="spl">{ordinal[lvl - 1]} level</div>
+                    <div className="small">
+                      {list.map((x) => (sc.spellbook && sc.prepared.has(`${x.name}|${x.source}`) ? `${x.name} ●` : x.name)).join(' · ')}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {(s.slots.some(Boolean) || s.pact) && (
+            <div className="panel pad">
+              <h3 style={{ marginBottom: 6 }}>Spell slots</h3>
+              <div className="slots">
+                {s.slots.map((n, i) =>
+                  n ? (
+                    <div className="slot" key={i}>
+                      {ordinal[i]}
+                      <b>{n}</b>
+                    </div>
+                  ) : null,
+                )}
+                {s.pact && (
+                  <div className="slot">
+                    Pact L{s.pact.level}
+                    <b>{s.pact.count}</b>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 6 }}>Features &amp; feats</h3>
+            <div className="small">{[...new Set(s.features.map((f) => f.name))].join(' · ') || '—'}</div>
+          </div>
+          {(s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
+            <div className="panel pad">
+              <h3 style={{ marginBottom: 6 }}>Senses &amp; defenses</h3>
+              <div className="small">
+                {s.darkvision && <div>Darkvision {s.darkvision} ft</div>}
+                {s.senses.length > 0 && <div>{s.senses.join(', ')}</div>}
+                {s.defenses.resist.length > 0 && <div>Resistances: {s.defenses.resist.join(', ')}</div>}
+                {s.defenses.immune.length > 0 && <div>Immunities: {s.defenses.immune.join(', ')}</div>}
+                {s.defenses.conditionImmune.length > 0 && <div>Condition immunities: {s.defenses.conditionImmune.join(', ')}</div>}
+              </div>
+            </div>
+          )}
+          {s.applied.length > 0 && (
+            <details className="panel pad">
+              <summary style={{ cursor: 'pointer' }}>
+                <b style={{ fontFamily: 'var(--font-head)' }}>Applied automatically</b> <span className="muted small">({s.applied.length} effects from the book data)</span>
+              </summary>
+              <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                {s.applied.map((x, i) => (
+                  <li key={i}>
+                    {x.text} <span className="muted">· {x.from}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 6 }}>Proficiencies</h3>
+            <div className="small">
+              {s.profs.armor.length > 0 && <div>Armor: {s.profs.armor.join(', ')}</div>}
+              {s.profs.weapons.length > 0 && <div>Weapons: {s.profs.weapons.join(', ')}</div>}
+              {s.profs.tools.length > 0 && <div>Tools: {s.profs.tools.join(', ')}</div>}
+              {s.profs.languages.length > 0 && <div>Languages: {s.profs.languages.join(', ')}</div>}
+            </div>
+          </div>
+          {s.inventory.length > 0 && (
+            <div className="panel pad">
+              <h3 style={{ marginBottom: 6 }}>Equipment</h3>
+              <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ')}</div>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

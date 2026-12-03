@@ -1,0 +1,119 @@
+import type { Ability, Any } from '../data/util';
+
+export type StepId = 'species' | 'class' | 'background' | 'abilities' | 'levels' | 'spells' | 'equipment' | 'details';
+
+export interface Option {
+  value: string;
+  label: string;
+  detail?: string;
+  disabled?: boolean;
+  /** 5etools entity, used to show description. */
+  entity?: Any;
+}
+
+export interface ChoiceSpec {
+  id: string;
+  step: StepId;
+  /** Heading the choice is grouped under, e.g. "Fighter 1" or "Species". */
+  section: string;
+  label: string;
+  options: Option[];
+  count: number;
+  /** For weighted ability picks: amount granted to the 1st, 2nd, … pick. */
+  weights?: number[];
+  /** Picks must be distinct (default true). */
+  distinct?: boolean;
+  kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item';
+}
+
+export interface FeatureEntry {
+  name: string;
+  source: string; // display label: "Fighter 3", "Species", "Feat"
+  entries?: unknown[];
+  level?: number;
+}
+
+export interface AbilityBonus {
+  ability: Ability;
+  amount: number;
+  from: string;
+  cap?: number;
+}
+
+export interface AlwaysSpell {
+  ref: string;
+  from: string;
+  note?: string;
+}
+
+export interface Grants {
+  abilityBonus: AbilityBonus[];
+  skills: Set<string>;
+  expertise: Set<string>;
+  tools: Set<string>;
+  languages: Set<string>;
+  weapons: Set<string>;
+  armor: Set<string>;
+  saves: Set<Ability>;
+  resist: Set<string>;
+  feats: { ref: string; from: string }[];
+  features: FeatureEntry[];
+  alwaysSpells: AlwaysSpell[];
+  optionalFeatures: { ref: string; from: string }[];
+  notes: string[];
+  /** From 5etools' Foundry data (passive active effects / entryData). */
+  immune: Set<string>;
+  conditionImmune: Set<string>;
+  senses: Record<string, number>;
+  speedBonus: number;
+  /** Extra movement modes: number of feet, or 'walk' (equal to walking speed). */
+  speeds: Record<string, number | 'walk'>;
+  acCalcs: Set<string>;
+  acBonus: number;
+  hpFlat: number;
+  hpPerLevel: number;
+  initBonus: number;
+  /** +AC while wearing any armor / heavy armor (Defense, Soul of the Forge). */
+  acBonusArmored: number;
+  acBonusHeavy: number;
+  /** Max DEX bonus to AC in medium armor (Medium Armor Master: 3). */
+  mediumDexMax: number;
+  /** "Darkvision X ft, or +Y ft if you already have it." */
+  darkvisionExtend: { base: number; extra: number }[];
+  /** Human-readable list of automatic effects that were applied, for display. */
+  applied: { from: string; text: string }[];
+}
+
+export function emptyGrants(): Grants {
+  return {
+    abilityBonus: [],
+    skills: new Set(),
+    expertise: new Set(),
+    tools: new Set(),
+    languages: new Set(),
+    weapons: new Set(),
+    armor: new Set(),
+    saves: new Set(),
+    resist: new Set(),
+    feats: [],
+    features: [],
+    alwaysSpells: [],
+    optionalFeatures: [],
+    notes: [],
+    immune: new Set(),
+    conditionImmune: new Set(),
+    senses: {},
+    speedBonus: 0,
+    speeds: {},
+    acCalcs: new Set(),
+    acBonus: 0,
+    hpFlat: 0,
+    hpPerLevel: 0,
+    initBonus: 0,
+    acBonusArmored: 0,
+    acBonusHeavy: 0,
+    mediumDexMax: 2,
+    darkvisionExtend: [],
+    applied: [],
+  };
+}

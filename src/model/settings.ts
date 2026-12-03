@@ -1,0 +1,47 @@
+import { DEFAULT_DATA_URL, DEFAULT_IMAGE_URL } from '../data/loader';
+
+export type Edition = '2014' | '2024';
+export type AbilityMethod = 'pointbuy' | 'standard' | 'roll' | 'manual';
+export type HpMethod = 'average' | 'roll' | 'max';
+
+export interface Settings {
+  edition: Edition;
+  sources: string[];
+  abilityMethods: AbilityMethod[];
+  hpMethod: HpMethod;
+  multiclass: boolean;
+  /** 2014 optional rule: feats instead of ASIs. Always on for 2024. */
+  feats: boolean;
+  /** 2014 Tasha's "Customizing Your Origin": move species ability bonuses freely. */
+  customOrigin: boolean;
+  startingGear: 'equipment' | 'gold';
+  dataUrl: string;
+  imageUrl: string;
+}
+
+export const CORE_SOURCES: Record<Edition, string[]> = {
+  '2014': ['PHB', 'DMG', 'XGE', 'TCE'],
+  '2024': ['XPHB', 'XDMG'],
+};
+
+export function defaultSettings(edition: Edition = '2024'): Settings {
+  return {
+    edition,
+    sources: [...CORE_SOURCES[edition]],
+    abilityMethods: ['pointbuy', 'standard', 'roll', 'manual'],
+    hpMethod: 'average',
+    multiclass: true,
+    feats: true,
+    customOrigin: false,
+    startingGear: 'equipment',
+    dataUrl: DEFAULT_DATA_URL,
+    imageUrl: DEFAULT_IMAGE_URL,
+  };
+}
+
+export const ABILITY_METHOD_LABELS: Record<AbilityMethod, string> = {
+  pointbuy: 'Point buy (27 points)',
+  standard: 'Standard array (15, 14, 13, 12, 10, 8)',
+  roll: 'Roll 4d6, drop lowest',
+  manual: 'Manual entry',
+};

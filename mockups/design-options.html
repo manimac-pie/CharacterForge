@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Character Creator — Design Options</title>
+<style>
+/* ============================================================
+   THEME TOKENS
+   ============================================================ */
+.theme-parchment {
+  --bg: #efe3c8;
+  --bg-img: radial-gradient(ellipse at top, #f7eedb 0%, #ead9b5 60%, #dcc69a 100%);
+  --panel: #fbf4e3;
+  --panel-2: #f3e7cb;
+  --ink: #2b1d12;
+  --muted: #6e5a43;
+  --accent: #8b1e1e;
+  --accent-ink: #fff8ec;
+  --accent-soft: #f1d9c9;
+  --gold: #a87b1f;
+  --border: #c7ae7f;
+  --ok: #3f6b2a;
+  --warn: #9a5b00;
+  --radius: 4px;
+  --shadow: 0 1px 0 #fff8 inset, 0 2px 6px #5a3b1a22;
+  --font-head: "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+  --font-body: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --head-transform: uppercase;
+  --head-spacing: .08em;
+}
+.theme-dark {
+  --bg: #121419;
+  --bg-img: radial-gradient(ellipse at 20% -10%, #262b38 0%, #121419 55%);
+  --panel: #1b1e26;
+  --panel-2: #232733;
+  --ink: #ebe8e1;
+  --muted: #959cab;
+  --accent: #d9a441;
+  --accent-ink: #1a1405;
+  --accent-soft: #3a3020;
+  --gold: #d9a441;
+  --border: #2e3340;
+  --ok: #5fb37a;
+  --warn: #e0a03a;
+  --radius: 10px;
+  --shadow: 0 6px 20px #0006;
+  --font-head: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --head-transform: none;
+  --head-spacing: 0;
+}
+.theme-minimal {
+  --bg: #f6f6f7;
+  --bg-img: none;
+  --panel: #ffffff;
+  --panel-2: #f4f4f6;
+  --ink: #17171c;
+  --muted: #6b6b76;
+  --accent: #4f46e5;
+  --accent-ink: #ffffff;
+  --accent-soft: #eef0ff;
+  --gold: #4f46e5;
+  --border: #e3e3e8;
+  --ok: #15803d;
+  --warn: #b45309;
+  --radius: 8px;
+  --shadow: 0 1px 2px #0000000d;
+  --font-head: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --head-transform: none;
+  --head-spacing: -0.01em;
+}
+
+/* ---- User palette: #e7dcfe lavender · #310000 oxblood · #181818 charcoal · #4e0a0a dark red · #ccc0ae taupe ---- */
+.theme-ember {
+  --bg: #181818;
+  --bg-img: radial-gradient(ellipse at 10% -20%, #310000 0%, #181818 55%);
+  --panel: #1f1b1b;
+  --panel-2: #291f1f;
+  --ink: #ece4fd;
+  --muted: #b3a896;
+  --head-color: #e7dcfe;
+  --accent: #4e0a0a;
+  --accent-ink: #e7dcfe;
+  --accent-soft: #310000;
+  --accent-text: #ccc0ae;
+  --accent-line: #ccc0ae;
+  --gold: #ccc0ae;
+  --border: #3a2f2c;
+  --ok: #7fae86;
+  --warn: #e0b072;
+  --radius: 8px;
+  --shadow: 0 8px 24px #0008;
+  --font-head: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --head-transform: none;
+  --head-spacing: .01em;
+}
+.theme-lavender {
+  --bg: #ccc0ae;
+  --bg-img: linear-gradient(180deg, #d9cfc0 0%, #ccc0ae 100%);
+  --panel: #f7f3ed;
+  --panel-2: #ece5da;
+  --ink: #181818;
+  --muted: #5f5547;
+  --head-color: #310000;
+  --accent: #4e0a0a;
+  --accent-ink: #e7dcfe;
+  --accent-soft: #e7dcfe;
+  --accent-text: #4e0a0a;
+  --accent-line: #4e0a0a;
+  --gold: #4e0a0a;
+  --border: #bcae98;
+  --ok: #2f6b3a;
+  --warn: #8a4b00;
+  --radius: 8px;
+  --shadow: 0 2px 10px #3100001a;
+  --font-head: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --head-transform: none;
+  --head-spacing: .01em;
+}
+.theme-ember .topbar { background: #310000cc; border-color: #4e0a0a; }
+.theme-lavender .topbar { background: #310000; color: #e7dcfe; border-color: #310000; }
+.theme-lavender .topbar .chip-edition { color: #ccc0ae; border-color: #4e0a0a; }
+.theme-lavender .topbar .iconbtn { background: #4e0a0a; color: #e7dcfe; border-color: #4e0a0a; }
+.theme-lavender .brand .logo, .theme-ember .brand .logo { background: #e7dcfe; color: #310000; }
+.theme-ember .btn:not(.secondary):not(.ghost), .theme-lavender .btn:not(.secondary):not(.ghost) { box-shadow: 0 0 0 1px #e7dcfe33 inset; }
+.theme-lavender .list li.on { color: #310000; }
+.theme-lavender .chip.on, .theme-lavender .seg span.on { color: #e7dcfe; }
+.theme-ember .hero h1, .theme-lavender .hero h1 { font-size: 48px; }
+.theme-ember .hero h1::after, .theme-lavender .hero h1::after {
+  content: ""; display: block; width: 120px; height: 2px; margin: 14px auto 0;
+  background: linear-gradient(90deg, transparent, var(--accent-line), transparent);
+}
+
+/* ============================================================
+   MOCKUP CHROME (switcher — not part of the design)
+   ============================================================ */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: system-ui, sans-serif; background: #0b0c0f; color: #ddd; }
+.chooser {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; gap: 24px; align-items: center; flex-wrap: wrap;
+  padding: 10px 18px; background: #0b0c0f; border-bottom: 1px solid #222;
+  font-size: 13px;
+}
+.chooser b { color: #fff; font-weight: 600; margin-right: 6px; }
+.chooser .grp { display: flex; gap: 6px; align-items: center; }
+.chooser button {
+  font: inherit; color: #ccc; background: #1a1c22; border: 1px solid #2c2f38;
+  padding: 6px 12px; border-radius: 6px; cursor: pointer;
+}
+.chooser button.on { background: #fff; color: #111; border-color: #fff; }
+.chooser .hint { color: #777; margin-left: auto; }
+.desc {
+  padding: 10px 18px; font-size: 13px; color: #aaa; background: #101115; border-bottom: 1px solid #1e1f25;
+}
+.desc strong { color: #fff; }
+
+/* ============================================================
+   APP FRAME
+   ============================================================ */
+.app {
+  min-height: calc(100vh - 90px);
+  background: var(--bg); background-image: var(--bg-img);
+  color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45;
+}
+.screen { display: none; }
+.screen.on { display: block; }
+
+h1, h2, h3, h4 { color: var(--head-color, inherit); font-family: var(--font-head); margin: 0; letter-spacing: var(--head-spacing); }
+h2 { font-size: 22px; }
+h3 { font-size: 15px; text-transform: var(--head-transform); }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+
+.topbar {
+  display: flex; align-items: center; gap: 16px;
+  padding: 12px 28px; border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
+  backdrop-filter: blur(6px);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-head); font-weight: 700; font-size: 17px; }
+.brand .logo {
+  width: 28px; height: 28px; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-size: 15px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.topbar .spacer { flex: 1; }
+.chip-edition {
+  font-size: 12px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted);
+}
+.iconbtn {
+  border: 1px solid var(--border); background: var(--panel); color: var(--ink);
+  padding: 6px 12px; border-radius: var(--radius); font: inherit; font-size: 13px; cursor: pointer;
+}
+
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; justify-content: center;
+  font: inherit; font-weight: 600; cursor: pointer; padding: 10px 18px;
+  border-radius: var(--radius); border: 1px solid var(--accent);
+  background: var(--accent); color: var(--accent-ink);
+}
+.btn.secondary { background: transparent; color: var(--ink); border-color: var(--border); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.theme-parchment .panel { outline: 1px solid var(--border); outline-offset: 3px; }
+.pad { padding: 18px 20px; }
+
+/* ============================================================
+   HOME
+   ============================================================ */
+.home { max-width: 980px; margin: 0 auto; padding: 64px 28px; }
+.hero { text-align: center; margin-bottom: 44px; }
+.hero h1 { font-size: 44px; line-height: 1.1; }
+.theme-parchment .hero h1 { text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.theme-parchment .hero h1::after {
+  content: "❦"; display: block; font-size: 22px; color: var(--gold); margin-top: 10px;
+}
+.hero p { color: var(--muted); font-size: 17px; margin: 14px auto 0; max-width: 560px; }
+.home-cards { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+.home-card { padding: 26px; display: flex; flex-direction: column; gap: 12px; }
+.home-card h2 { font-size: 20px; }
+.home-card .btn { align-self: flex-start; margin-top: auto; }
+.drop {
+  border: 2px dashed var(--border); border-radius: var(--radius); padding: 26px 16px; text-align: center;
+  color: var(--muted); background: var(--panel-2);
+}
+.drop .big { font-size: 28px; display: block; margin-bottom: 6px; }
+.edition-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ed {
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: var(--panel-2);
+}
+.ed.on { border-color: var(--accent-line, var(--accent)); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-line, var(--accent)) inset; }
+.ed b { display: block; font-family: var(--font-head); }
+.home-foot { text-align: center; margin-top: 30px; }
+
+/* ============================================================
+   SETTINGS
+   ============================================================ */
+.settings { max-width: 1060px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
+.page-head h1 { font-size: 30px; }
+.page-head .spacer { flex: 1; }
+.settings-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; align-items: start; }
+.section-title { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.theme-parchment .section-title h3 { color: var(--accent); }
+.section-title .spacer { flex: 1; }
+.link { color: var(--accent-text, var(--accent)); font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.seg span { padding: 8px 16px; cursor: pointer; font-size: 14px; border-right: 1px solid var(--border); }
+.seg span:last-child { border-right: 0; }
+.seg span.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.book-group { margin-top: 14px; }
+.book-group h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; font-family: var(--font-body); }
+.books { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 3px 0; }
+.box {
+  width: 16px; height: 16px; border: 1.5px solid var(--border); border-radius: 3px; flex: none;
+  display: grid; place-items: center; font-size: 11px; color: var(--accent-ink); background: var(--panel);
+}
+.box.on { background: var(--accent); border-color: var(--accent); }
+.box.on::after { content: "✓"; }
+.radio { width: 16px; height: 16px; border: 1.5px solid var(--border); border-radius: 50%; flex: none; }
+.radio.on { border: 5px solid var(--accent-line, var(--accent)); }
+.check .src { margin-left: auto; font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+.toggle-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.toggle-row:first-of-type { border-top: 0; }
+.toggle-row .lbl { flex: 1; }
+.toggle-row .lbl small { display: block; color: var(--muted); font-size: 12.5px; }
+.toggle { width: 38px; height: 22px; border-radius: 999px; background: var(--border); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.toggle.on { background: var(--accent); }
+.toggle.on::after { left: 19px; }
+.input {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--panel-2); color: var(--ink); font: inherit; font-size: 13px;
+}
+.stack { display: flex; flex-direction: column; gap: 20px; }
+
+/* ============================================================
+   WIZARD
+   ============================================================ */
+.wizard {
+  display: grid; gap: 20px; padding: 22px 28px 40px; max-width: 1360px; margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-areas: "steps steps" "main summary";
+}
+.steps { grid-area: steps; }
+.wmain { grid-area: main; min-width: 0; }
+.summary { grid-area: summary; align-self: start; position: sticky; top: 64px; }
+
+/* horizontal stepper (parchment + minimal) */
+.steps ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; }
+.steps li { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 10px 6px; white-space: nowrap; }
+.steps li .n {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid var(--border); font-size: 12px; font-weight: 600; flex: none; background: var(--panel);
+}
+.steps li.done .n { background: var(--ok); border-color: var(--ok); color: #fff; }
+.steps li.cur { color: var(--ink); font-weight: 600; }
+.steps li.cur .n { background: var(--accent); border-color: var(--accent-line, var(--accent)); color: var(--accent-ink); }
+.steps li.warn .n { border-color: var(--warn); color: var(--warn); }
+
+.theme-parchment .steps ol { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.theme-parchment .steps li { justify-content: center; font-family: var(--font-head); text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+.theme-parchment .steps li .n { border-radius: 2px; transform: rotate(45deg); width: 20px; height: 20px; }
+.theme-parchment .steps li .n span { transform: rotate(-45deg); }
+
+.theme-minimal .steps ol { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px; }
+.theme-minimal .steps li { border-radius: 6px; justify-content: center; }
+.theme-minimal .steps li.cur { background: var(--accent-soft); color: var(--accent); }
+
+/* vertical stepper (layout toggle) */
+.steps-side .wizard {
+  grid-template-columns: 210px minmax(0, 1fr) 300px;
+  grid-template-areas: "steps main summary";
+}
+.steps-side .steps { align-self: start; position: sticky; top: 64px; }
+.steps-side .steps ol { flex-direction: column; gap: 2px; }
+.steps-side .steps li { justify-content: flex-start; text-transform: none; letter-spacing: 0; font-family: var(--font-body); padding: 9px 12px; border-radius: 8px; font-size: 14px; }
+.steps-side .steps li.cur { background: var(--panel-2); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent-line, var(--accent)); }
+.steps-side .steps ol { border: 0 !important; background: transparent !important; padding: 0 !important; }
+.steps-side .steps .progress { margin: 14px 12px 0; height: 4px; background: var(--border); border-radius: 4px; overflow: hidden; }
+.steps-side .steps .progress i { display: block; height: 100%; width: 22%; background: var(--accent-line, var(--accent)); }
+.steps .progress { display: none; }
+.steps-side .steps .progress { display: block; }
+
+.wm-head { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 16px; }
+.wm-head h1 { font-size: 26px; }
+.theme-parchment .wm-head h1 { color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
+.wm-head .spacer { flex: 1; }
+
+/* multiclass bar */
+.classbar { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; margin-bottom: 16px; }
+.cls-pill {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.cls-pill.sel { border-color: var(--accent-line, var(--accent)); box-shadow: 0 0 0 1px var(--accent-line, var(--accent)) inset; }
+.cls-pill b { font-family: var(--font-head); }
+.cls-pill .sub { font-size: 12px; color: var(--muted); display: block; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.stepper span { padding: 3px 9px; font-size: 13px; }
+.stepper span:first-child, .stepper span:last-child { cursor: pointer; background: var(--panel-2); color: var(--muted); }
+.stepper span:nth-child(2) { font-weight: 700; min-width: 26px; text-align: center; }
+.add-cls {
+  display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1.5px dashed var(--border);
+  border-radius: var(--radius); color: var(--muted); font-size: 14px; cursor: pointer;
+}
+
+.pick-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; }
+.list { overflow: hidden; }
+.list .search { padding: 10px; border-bottom: 1px solid var(--border); }
+.list ul { list-style: none; margin: 0; padding: 4px; max-height: 470px; overflow: auto; }
+.list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: calc(var(--radius) - 2px); cursor: pointer; font-size: 14px; }
+.list li .src { margin-left: auto; font-size: 11px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+.list li .ic {
+  width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--border); flex: none;
+}
+.list li.on { background: var(--accent-soft); font-weight: 600; }
+.list li.on .ic { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+.detail { padding: 20px 22px; }
+.detail-head { display: flex; gap: 14px; align-items: flex-start; }
+.detail-head h2 { font-size: 24px; }
+.theme-parchment .detail-head h2 { color: var(--accent); }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 14px; }
+.tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); }
+.tag.acc { border-color: var(--accent-text, var(--accent)); color: var(--accent-text, var(--accent)); background: var(--accent-soft); }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.fact { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.fact small { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.fact b { font-size: 15px; }
+.prose p { margin: 0 0 10px; }
+.prose em { color: var(--muted); }
+.choice { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.choice .q { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-weight: 600; font-size: 14px; }
+.choice .q .count { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font-size: 13px; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--panel); cursor: pointer;
+}
+.theme-parchment .chip { border-radius: 3px; }
+.chip.on { background: var(--accent); border-color: var(--accent-line, var(--accent)); color: var(--accent-ink); }
+.chip.off { opacity: .45; cursor: not-allowed; }
+.select {
+  display: flex; align-items: center; justify-content: space-between; padding: 9px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); font-size: 14px;
+}
+.featlist { margin: 6px 0 0; padding: 0; list-style: none; }
+.featlist li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px dashed var(--border); font-size: 14px; }
+.featlist li:first-child { border-top: 0; }
+.featlist .lv { width: 44px; flex: none; color: var(--muted); font-size: 12px; padding-top: 2px; }
+
+.wfoot { display: flex; justify-content: space-between; margin-top: 18px; }
+
+/* summary */
+.summary .pad { padding: 16px; }
+.sum-name { font-family: var(--font-head); font-size: 19px; font-weight: 700; }
+.theme-parchment .sum-name { color: var(--accent); }
+.sum-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.abil { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+.ab {
+  text-align: center; padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2);
+}
+.theme-parchment .ab { border-radius: 50% 50% 8px 8px / 30% 30% 8px 8px; }
+.ab small { display: block; font-size: 10.5px; letter-spacing: .1em; color: var(--muted); font-weight: 700; }
+.ab b { display: block; font-size: 20px; line-height: 1.2; font-family: var(--font-head); }
+.ab span { font-size: 12px; color: var(--muted); }
+.vitals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.vital { text-align: center; padding: 6px 2px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); }
+.vital small { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.vital b { font-size: 16px; }
+.theme-parchment .vital.ac { clip-path: polygon(0 0, 100% 0, 100% 70%, 50% 100%, 0 70%); padding-bottom: 12px; }
+.sum-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; }
+.sum-sec h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; font-family: var(--font-body); }
+.warnbox {
+  margin-top: 14px; padding: 10px 12px; border-radius: var(--radius); font-size: 13px;
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn);
+}
+.warnbox div { display: flex; gap: 6px; }
+
+/* ============================================================
+   REVIEW
+   ============================================================ */
+.review { max-width: 1180px; margin: 0 auto; padding: 28px 28px 60px; }
+.export-bar { display: flex; gap: 10px; align-items: center; padding: 16px 20px; margin-bottom: 20px; }
+.export-bar .spacer { flex: 1; }
+.sheet { display: grid; grid-template-columns: 220px 1fr 1fr; gap: 16px; }
+.sheet .col { display: flex; flex-direction: column; gap: 16px; }
+.sheet-head { grid-column: 1 / -1; display: grid; grid-template-columns: 1.3fr repeat(4, 1fr); gap: 0; overflow: hidden; }
+.sheet-head > div { padding: 12px 16px; border-left: 1px solid var(--border); }
+.sheet-head > div:first-child { border-left: 0; }
+.sheet-head small { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.sheet-head b { font-family: var(--font-head); font-size: 16px; }
+.sheet-head .nm b { font-size: 22px; }
+.theme-parchment .sheet-head .nm b { color: var(--accent); }
+.abil-col { display: flex; flex-direction: column; gap: 8px; }
+.abil-col .ab { display: grid; grid-template-columns: 1fr auto; text-align: left; align-items: center; padding: 8px 12px; }
+.abil-col .ab b { font-size: 22px; }
+.abil-col .ab .m {
+  grid-row: span 2; font-size: 20px; font-weight: 700; color: var(--ink); width: 46px; height: 46px; display: grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 50%; background: var(--panel);
+}
+.rows { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+.rows li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.rows .dot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; }
+.rows .dot.p { background: var(--accent); border-color: var(--accent); }
+.rows .dot.e { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--accent); }
+.rows .v { width: 30px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rows .a { margin-left: auto; color: var(--muted); font-size: 11px; }
+.combat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.combat .vital { padding: 10px 4px; }
+.combat .vital b { font-size: 22px; }
+table.atk { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.atk th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.atk td { padding: 6px; border-bottom: 1px dashed var(--border); }
+.slots { display: flex; gap: 8px; flex-wrap: wrap; }
+.slot { text-align: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); font-size: 12px; }
+.slot b { display: block; font-size: 16px; }
+.spell-lv { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 4px; }
+</style>
+</head>
+<body>
+
+<div class="chooser">
+  <div class="grp"><b>Design</b>
+    <button data-theme="ember" class="on">D · Your palette, dark</button>
+    <button data-theme="lavender">E · Your palette, light</button>
+    <button data-theme="parchment">A · Parchment</button>
+    <button data-theme="dark">B · Tavern Dark</button>
+    <button data-theme="minimal">C · Clean Minimal</button>
+  </div>
+  <div class="grp"><b>Screen</b>
+    <button data-screen="home" class="on">Home</button>
+    <button data-screen="settings">Settings</button>
+    <button data-screen="wizard">Wizard (Classes step)</button>
+    <button data-screen="review">Review &amp; Export</button>
+  </div>
+  <div class="grp"><b>Steps</b>
+    <button data-steps="top">Top bar</button>
+    <button data-steps="side" class="on">Sidebar</button>
+  </div>
+  <span class="hint">Mockup only. Buttons inside the app don't work.</span>
+</div>
+<div class="desc" id="desc"></div>
+
+<div class="app theme-ember steps-side" id="app">
+
+  <!-- shared top bar -->
+  <header class="topbar">
+    <div class="brand"><span class="logo">✦</span> Character Forge</div>
+    <span class="chip-edition">2024 rules · 9 books</span>
+    <div class="spacer"></div>
+    <button class="iconbtn">⬆ Upload</button>
+    <button class="iconbtn">⚙ Settings</button>
+  </header>
+
+  <!-- ============================== HOME ============================== -->
+  <section class="screen on" data-s="home">
+    <div class="home">
+      <div class="hero">
+        <h1>Forge Your Hero</h1>
+        <p>Build a D&amp;D 5e character step by step. Nothing is saved online: download your character as a PDF sheet or JSON file, and upload it again any time to keep editing.</p>
+      </div>
+      <div class="home-cards">
+        <div class="panel home-card">
+          <h2>New character</h2>
+          <div class="muted small">Pick your rules to begin. You can change these and your books in Settings.</div>
+          <div class="edition-pick">
+            <div class="ed on"><b>2024 Rules</b><span class="small muted">Player's Handbook (2024)</span></div>
+            <div class="ed"><b>2014 Rules</b><span class="small muted">Player's Handbook (2014)</span></div>
+          </div>
+          <button class="btn">Start creating →</button>
+        </div>
+        <div class="panel home-card">
+          <h2>Continue a character</h2>
+          <div class="drop">
+            <span class="big">⇪</span>
+            Drop a <b>.pdf</b> or <b>.json</b> file here<br>
+            <span class="small">or click to browse</span>
+          </div>
+          <div class="muted small">PDFs downloaded from this site have your full character inside them.</div>
+        </div>
+      </div>
+      <div class="home-foot"><button class="btn ghost">⚙ Settings: books, rules &amp; options</button></div>
+    </div>
+  </section>
+
+  <!-- ============================== SETTINGS ============================== -->
+  <section class="screen" data-s="settings">
+    <div class="settings">
+      <div class="page-head">
+        <div>
+          <div class="muted small">Step 0 · applies to this character</div>
+          <h1>Settings</h1>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn secondary">Cancel</button>
+        <button class="btn">Save &amp; continue →</button>
+      </div>
+      <div class="settings-grid">
+        <div class="panel pad">
+          <div class="section-title"><h3>Rules edition</h3></div>
+          <div class="seg"><span>2014 (PHB)</span><span class="on">2024 (XPHB)</span></div>
+          <p class="small muted" style="margin:8px 0 22px">2024: ability score bonuses come from your background, and every background gives an Origin feat. Older content replaced by a 2024 version is hidden.</p>
+
+          <div class="section-title"><h3>Source books</h3><div class="spacer"></div>
+            <span class="link">Core only</span> · <span class="link">Select all</span> · <span class="link">None</span></div>
+          <input class="input" placeholder="Filter books…">
+          <div class="book-group"><h4>Core</h4><div class="books">
+            <label class="check"><span class="box on"></span>Player's Handbook (2024)<span class="src">XPHB</span></label>
+            <label class="check"><span class="box on"></span>Dungeon Master's Guide (2024)<span class="src">XDMG</span></label>
+            <label class="check"><span class="box"></span>Player's Handbook (2014)<span class="src">PHB</span></label>
+            <label class="check"><span class="box"></span>Dungeon Master's Guide (2014)<span class="src">DMG</span></label>
+          </div></div>
+          <div class="book-group"><h4>Supplements</h4><div class="books">
+            <label class="check"><span class="box on"></span>Tasha's Cauldron of Everything<span class="src">TCE</span></label>
+            <label class="check"><span class="box on"></span>Xanathar's Guide to Everything<span class="src">XGE</span></label>
+            <label class="check"><span class="box on"></span>Mordenkainen Presents: Monsters…<span class="src">MPMM</span></label>
+            <label class="check"><span class="box"></span>Fizban's Treasury of Dragons<span class="src">FTD</span></label>
+            <label class="check"><span class="box"></span>Bigby Presents: Glory of the Giants<span class="src">BGG</span></label>
+            <label class="check"><span class="box"></span>The Book of Many Things<span class="src">BMT</span></label>
+          </div></div>
+          <div class="book-group"><h4>Settings</h4><div class="books">
+            <label class="check"><span class="box on"></span>Eberron: Rising from the Last War<span class="src">ERLW</span></label>
+            <label class="check"><span class="box"></span>Sword Coast Adventurer's Guide<span class="src">SCAG</span></label>
+            <label class="check"><span class="box on"></span>Explorer's Guide to Wildemount<span class="src">EGW</span></label>
+            <label class="check"><span class="box"></span>Spelljammer: Adventures in Space<span class="src">AAG</span></label>
+            <label class="check"><span class="box"></span>Strixhaven: A Curriculum of Chaos<span class="src">SCC</span></label>
+            <label class="check"><span class="box"></span>Van Richten's Guide to Ravenloft<span class="src">VRGR</span></label>
+          </div></div>
+          <div class="book-group"><h4>Adventures &amp; other</h4><div class="small muted">14 more · <span class="link">show</span></div></div>
+        </div>
+
+        <div class="stack">
+          <div class="panel pad">
+            <div class="section-title"><h3>Character options</h3></div>
+            <div class="toggle-row"><div class="lbl">Multiclassing<small>Allow more than one class</small></div><span class="toggle on"></span></div>
+            <div class="toggle-row"><div class="lbl">Feats<small>2014 optional rule; always on in 2024</small></div><span class="toggle on"></span></div>
+            <div class="toggle-row"><div class="lbl">Customize your origin<small>Tasha's: move species ability bonuses (2014)</small></div><span class="toggle"></span></div>
+          </div>
+          <div class="panel pad">
+            <div class="section-title"><h3>Ability scores</h3></div>
+            <label class="check"><span class="box on"></span>Point buy (27 points)</label>
+            <label class="check"><span class="box on"></span>Standard array</label>
+            <label class="check"><span class="box on"></span>Roll 4d6, drop lowest</label>
+            <label class="check"><span class="box"></span>Manual entry</label>
+          </div>
+          <div class="panel pad">
+            <div class="section-title"><h3>Hit points &amp; gear</h3></div>
+            <div class="small muted" style="margin-bottom:6px">HP when leveling up</div>
+            <label class="check"><span class="radio on"></span>Fixed average</label>
+            <label class="check"><span class="radio"></span>Roll hit dice</label>
+            <label class="check"><span class="radio"></span>Maximum</label>
+            <div class="small muted" style="margin:12px 0 6px">Starting gear</div>
+            <label class="check"><span class="radio on"></span>Class &amp; background equipment</label>
+            <label class="check"><span class="radio"></span>Starting gold only</label>
+          </div>
+          <div class="panel pad">
+            <div class="section-title"><h3>Advanced</h3></div>
+            <div class="small muted" style="margin-bottom:6px">Data source URL</div>
+            <input class="input" value="https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/">
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== WIZARD ============================== -->
+  <section class="screen" data-s="wizard">
+    <div class="wizard">
+      <nav class="steps">
+        <ol>
+          <li class="done"><span class="n"><span>✓</span></span>Species</li>
+          <li class="cur"><span class="n"><span>2</span></span>Classes</li>
+          <li><span class="n"><span>3</span></span>Background</li>
+          <li><span class="n"><span>4</span></span>Abilities</li>
+          <li class="warn"><span class="n"><span>5</span></span>Level-ups</li>
+          <li><span class="n"><span>6</span></span>Spells</li>
+          <li><span class="n"><span>7</span></span>Equipment</li>
+          <li><span class="n"><span>8</span></span>Details</li>
+          <li><span class="n"><span>9</span></span>Review</li>
+        </ol>
+        <div class="progress"><i></i></div>
+      </nav>
+
+      <main class="wmain">
+        <div class="wm-head">
+          <div>
+            <div class="muted small">Step 2 of 9</div>
+            <h1>Classes &amp; Levels</h1>
+          </div>
+          <div class="spacer"></div>
+          <span class="muted small">Total level <b style="color:var(--ink)">5</b></span>
+        </div>
+
+        <div class="classbar">
+          <div class="cls-pill sel">
+            <div><b>Wizard</b><span class="sub">Evoker · starting class</span></div>
+            <div class="stepper"><span>−</span><span>3</span><span>+</span></div>
+          </div>
+          <div class="cls-pill">
+            <div><b>Fighter</b><span class="sub">multiclass · STR or DEX 13 ✓</span></div>
+            <div class="stepper"><span>−</span><span>2</span><span>+</span></div>
+          </div>
+          <div class="add-cls">＋ Add class</div>
+        </div>
+
+        <div class="pick-layout">
+          <div class="panel list">
+            <div class="search"><input class="input" placeholder="Search classes…"></div>
+            <ul>
+              <li><span class="ic">⚒</span>Artificer<span class="src">EFA</span></li>
+              <li><span class="ic">🪓</span>Barbarian<span class="src">XPHB</span></li>
+              <li><span class="ic">♫</span>Bard<span class="src">XPHB</span></li>
+              <li><span class="ic">✚</span>Cleric<span class="src">XPHB</span></li>
+              <li><span class="ic">❦</span>Druid<span class="src">XPHB</span></li>
+              <li><span class="ic">⚔</span>Fighter<span class="src">XPHB</span></li>
+              <li><span class="ic">☯</span>Monk<span class="src">XPHB</span></li>
+              <li><span class="ic">⛨</span>Paladin<span class="src">XPHB</span></li>
+              <li><span class="ic">➶</span>Ranger<span class="src">XPHB</span></li>
+              <li><span class="ic">🗡</span>Rogue<span class="src">XPHB</span></li>
+              <li><span class="ic">✺</span>Sorcerer<span class="src">XPHB</span></li>
+              <li><span class="ic">☾</span>Warlock<span class="src">XPHB</span></li>
+              <li class="on"><span class="ic">✦</span>Wizard<span class="src">XPHB</span></li>
+            </ul>
+          </div>
+
+          <div class="panel detail">
+            <div class="detail-head">
+              <div style="flex:1">
+                <h2>Wizard</h2>
+                <div class="tags"><span class="tag acc">Player's Handbook (2024)</span><span class="tag">Full caster</span><span class="tag">Intelligence</span></div>
+              </div>
+            </div>
+            <div class="facts">
+              <div class="fact"><small>Hit die</small><b>d6</b></div>
+              <div class="fact"><small>Saves</small><b>INT, WIS</b></div>
+              <div class="fact"><small>Armor</small><b>None</b></div>
+              <div class="fact"><small>Weapons</small><b>Simple</b></div>
+            </div>
+            <div class="prose small">
+              <p><em>Wizards are defined by their exhaustive study of magic's inner workings. They cast spells of explosive fire, arcing lightning, subtle deception, and spectacular transformations.</em></p>
+            </div>
+
+            <div class="choice">
+              <div class="q">Subclass <span class="count">gained at Wizard level 3</span></div>
+              <div class="select"><span>Evoker <span class="muted small">· XPHB</span></span><span class="muted">▾</span></div>
+            </div>
+
+            <div class="choice">
+              <div class="q">Choose 2 skills <span class="count">2 / 2 chosen</span></div>
+              <div class="chips">
+                <span class="chip on">Arcana</span><span class="chip">History</span><span class="chip on">Investigation</span>
+                <span class="chip">Insight</span><span class="chip">Medicine</span><span class="chip">Nature</span><span class="chip">Religion</span>
+                <span class="chip off">Perception (from species)</span>
+              </div>
+            </div>
+
+            <div class="choice">
+              <div class="q">Features gained</div>
+              <ul class="featlist">
+                <li><span class="lv">Lv 1</span><span><b>Spellcasting</b>, <b>Ritual Adept</b>, <b>Arcane Recovery</b></span></li>
+                <li><span class="lv">Lv 2</span><span><b>Scholar</b>: choose a skill for Expertise</span></li>
+                <li><span class="lv">Lv 3</span><span><b>Evoker</b>: Evocation Savant, Potent Cantrip</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="wfoot">
+          <button class="btn secondary">← Species</button>
+          <button class="btn">Background →</button>
+        </div>
+      </main>
+
+      <aside class="summary">
+        <div class="panel pad">
+          <div class="sum-name">Thalia Brightwater</div>
+          <div class="sum-sub">High Elf · Wizard 3 / Fighter 2 · Sage</div>
+          <div class="abil">
+            <div class="ab"><small>STR</small><b>10</b><span>+0</span></div>
+            <div class="ab"><small>DEX</small><b>14</b><span>+2</span></div>
+            <div class="ab"><small>CON</small><b>14</b><span>+2</span></div>
+            <div class="ab"><small>INT</small><b>17</b><span>+3</span></div>
+            <div class="ab"><small>WIS</small><b>12</b><span>+1</span></div>
+            <div class="ab"><small>CHA</small><b>8</b><span>−1</span></div>
+          </div>
+          <div class="vitals">
+            <div class="vital ac"><small>AC</small><b>15</b></div>
+            <div class="vital"><small>HP</small><b>32</b></div>
+            <div class="vital"><small>Speed</small><b>30</b></div>
+            <div class="vital"><small>Prof</small><b>+3</b></div>
+          </div>
+          <div class="sum-sec">
+            <h4>Spell slots</h4>
+            1st ●●●● · 2nd ●●●
+          </div>
+          <div class="sum-sec">
+            <h4>Proficiencies</h4>
+            Arcana, History, Investigation, Perception · Light armor, shields · Simple &amp; martial weapons
+          </div>
+          <div class="warnbox">
+            <div>⚠ <span>Level-ups: choose a feat for Wizard level 4</span></div>
+            <div>⚠ <span>Spells: 2 cantrips left to pick</span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== REVIEW ============================== -->
+  <section class="screen" data-s="review">
+    <div class="review">
+      <div class="panel export-bar">
+        <div>
+          <h2 style="font-size:20px">Ready to download</h2>
+          <div class="muted small">Your PDF has your full character inside it. Upload it here later to keep editing.</div>
+        </div>
+        <div class="spacer"></div>
+        <button class="btn secondary">← Back to edit</button>
+        <button class="btn secondary">⬇ Download JSON</button>
+        <button class="btn">⬇ Download PDF sheet</button>
+      </div>
+
+      <div class="sheet">
+        <div class="panel sheet-head">
+          <div class="nm"><small>Character name</small><b>Thalia Brightwater</b></div>
+          <div><small>Class &amp; level</small><b>Wizard 3 (Evoker) / Fighter 2</b></div>
+          <div><small>Species</small><b>Elf (High Elf)</b></div>
+          <div><small>Background</small><b>Sage</b></div>
+          <div><small>Alignment</small><b>Neutral Good</b></div>
+        </div>
+
+        <div class="col">
+          <div class="abil-col">
+            <div class="ab"><small>STRENGTH</small><span class="m">+0</span><b>10</b></div>
+            <div class="ab"><small>DEXTERITY</small><span class="m">+2</span><b>14</b></div>
+            <div class="ab"><small>CONSTITUTION</small><span class="m">+2</span><b>14</b></div>
+            <div class="ab"><small>INTELLIGENCE</small><span class="m">+3</span><b>17</b></div>
+            <div class="ab"><small>WISDOM</small><span class="m">+1</span><b>12</b></div>
+            <div class="ab"><small>CHARISMA</small><span class="m">−1</span><b>8</b></div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="panel pad">
+            <div class="combat">
+              <div class="vital ac"><small>Armor class</small><b>15</b></div>
+              <div class="vital"><small>Initiative</small><b>+2</b></div>
+              <div class="vital"><small>Speed</small><b>30 ft</b></div>
+              <div class="vital"><small>Hit points</small><b>32</b></div>
+              <div class="vital"><small>Hit dice</small><b>3d6+2d10</b></div>
+              <div class="vital"><small>Passive Perc.</small><b>14</b></div>
+            </div>
+          </div>
+          <div class="panel pad">
+            <h3 style="margin-bottom:8px">Saving throws</h3>
+            <ul class="rows">
+              <li><span class="dot p"></span><span class="v">+3</span>Strength</li>
+              <li><span class="dot"></span><span class="v">+2</span>Dexterity</li>
+              <li><span class="dot p"></span><span class="v">+5</span>Constitution</li>
+              <li><span class="dot p"></span><span class="v">+6</span>Intelligence</li>
+              <li><span class="dot p"></span><span class="v">+4</span>Wisdom</li>
+              <li><span class="dot"></span><span class="v">−1</span>Charisma</li>
+            </ul>
+          </div>
+          <div class="panel pad">
+            <h3 style="margin-bottom:8px">Skills</h3>
+            <ul class="rows">
+              <li><span class="dot"></span><span class="v">+2</span>Acrobatics<span class="a">DEX</span></li>
+              <li><span class="dot e"></span><span class="v">+9</span>Arcana<span class="a">INT</span></li>
+              <li><span class="dot p"></span><span class="v">+6</span>History<span class="a">INT</span></li>
+              <li><span class="dot p"></span><span class="v">+6</span>Investigation<span class="a">INT</span></li>
+              <li><span class="dot p"></span><span class="v">+4</span>Perception<span class="a">WIS</span></li>
+              <li><span class="dot"></span><span class="v">+2</span>Stealth<span class="a">DEX</span></li>
+              <li class="muted small" style="padding-top:6px">+ 12 more</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="panel pad">
+            <h3 style="margin-bottom:8px">Attacks</h3>
+            <table class="atk">
+              <tr><th>Name</th><th>Hit</th><th>Damage</th></tr>
+              <tr><td>Longsword</td><td>+3</td><td>1d8 slashing</td></tr>
+              <tr><td>Light crossbow</td><td>+5</td><td>1d8+2 piercing</td></tr>
+              <tr><td>Fire Bolt</td><td>+6</td><td>1d10 fire</td></tr>
+            </table>
+          </div>
+          <div class="panel pad">
+            <h3 style="margin-bottom:8px">Spellcasting · Wizard</h3>
+            <div class="small muted" style="margin-bottom:8px">Save DC 14 · Attack +6 · Intelligence</div>
+            <div class="slots">
+              <div class="slot">1st<b>4</b></div><div class="slot">2nd<b>3</b></div>
+            </div>
+            <div class="spell-lv">Cantrips</div>
+            <div class="small">Fire Bolt · Mage Hand · Prestidigitation · Light</div>
+            <div class="spell-lv">1st level</div>
+            <div class="small">Magic Missile · Shield · Detect Magic · Sleep</div>
+            <div class="spell-lv">2nd level</div>
+            <div class="small">Misty Step · Scorching Ray</div>
+          </div>
+          <div class="panel pad">
+            <h3 style="margin-bottom:8px">Features &amp; feats</h3>
+            <div class="small">Fey Ancestry · Trance · Arcane Recovery · Ritual Adept · Scholar · Potent Cantrip · Fighting Style (Defense) · Second Wind · Action Surge · <b>Magic Initiate</b> (origin)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+const DESCS = {
+  ember: '<strong>D · Your palette, dark.</strong> Charcoal #181818 background with an oxblood #310000 glow, dark red #4e0a0a buttons and selections, lavender #e7dcfe headings, taupe #ccc0ae secondary text and outlines.',
+  lavender: '<strong>E · Your palette, light.</strong> Taupe #ccc0ae background, warm off-white cards, oxblood #310000 top bar and headings, dark red #4e0a0a buttons, lavender #e7dcfe highlights for selected items.',
+  parchment: '<strong>A · Parchment.</strong> Classic tabletop look: warm paper, serif type, deep red ink, small decorative touches. Step bar across the top.',
+  dark: '<strong>B · Tavern Dark.</strong> Modern dark app: gold accents, rounded cards, clean sans-serif. Steps in a left sidebar with a progress bar.',
+  minimal: '<strong>C · Clean Minimal.</strong> Light, neutral, tool-like, with one indigo accent and lots of white space. Easiest to read and print.',
+};
+const app = document.getElementById('app');
+const desc = document.getElementById('desc');
+let stepsMode = 'side';
+function setTheme(t) {
+  app.className = 'app theme-' + t + (stepsMode === 'side' ? ' steps-side' : '');
+  app.dataset.theme = t;
+  desc.innerHTML = DESCS[t];
+  document.querySelectorAll('[data-theme]').forEach(b => b.classList.toggle('on', b.dataset.theme === t));
+}
+function setScreen(s) {
+  document.querySelectorAll('.screen').forEach(x => x.classList.toggle('on', x.dataset.s === s));
+  document.querySelectorAll('[data-screen]').forEach(b => b.classList.toggle('on', b.dataset.screen === s));
+}
+document.querySelectorAll('[data-steps]').forEach(b => b.onclick = () => {
+  stepsMode = b.dataset.steps;
+  document.querySelectorAll('[data-steps]').forEach(x => x.classList.toggle('on', x === b));
+  setTheme(app.dataset.theme);
+});
+document.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => setTheme(b.dataset.theme));
+document.querySelectorAll('[data-screen]').forEach(b => b.onclick = () => setScreen(b.dataset.screen));
+setTheme('ember');
+</script>
+</body>
+</html>

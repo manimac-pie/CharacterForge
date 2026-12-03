@@ -1,0 +1,473 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useState } from 'react';
+import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
+import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel, setLevelClass, setTotalLevel } from '../../model/levels';
+import { multiclassProblem } from '../../rules/analyze';
+import type { ChoiceSpec } from '../../rules/types';
+import { Art, fluffArt, initials } from '../Art';
+import { Choice, ChoiceList } from '../Choice';
+import { AppliedList } from './common';
+import { useApp } from '../context';
+import { Entries, Lore } from '../Entries';
+import { sourceName } from './common';
+
+function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
+  const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
+  return vals.length < Math.min(spec.count, spec.options.length);
+}
+
+function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, number> {
+  return Object.fromEntries(Object.entries(sheet.abilities).map(([k, v]) => [k, v.score])) as Record<Ability, number>;
+}
+
+function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boolean }) {
+  const { view, char, setChar, sheet, ui } = useApp();
+  const [hover, setHover] = useState<Any | undefined>();
+  const scores = scoresOf(sheet);
+  const isMulti = char.levels.length > 0;
+  const current = char.classes.map((c) => c.ref);
+  const existingProblems = isMulti ? sheet.analysis.classes.map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
+
+  const grid = (
+    <div className="class-grid">
+      {view.classes.map((cls) => {
+        const ref = refOf(cls);
+        const have = current.includes(ref);
+        const problem = isMulti ? multiclassProblem(cls, scores) : null;
+        return (
+          <button
+            key={ref}
+            className={`pick ${have ? 'have' : ''} ${problem ? 'no' : ''}`}
+            disabled={have || char.levels.length >= 20}
+            onMouseEnter={() => setHover(cls)}
+            onClick={() => {
+              setChar((c) => addClass(c, ref));
+              onClose?.();
+            }}
+          >
+            <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} />
+            <div className="b">
+              <b>{cls.name}</b>
+              <div className="xs muted">
+                {cls.source} · d{cls.hd?.faces ?? '?'}
+              </div>
+              {have ? (
+                <div className="req ok">✓ already taken ({classLevel(char, ref)})</div>
+              ) : isMulti ? (
+                problem ? (
+                  <div className="req no">✗ needs {problem}</div>
+                ) : (
+                  <div className="req ok">✓ meets requirements</div>
+                )
+              ) : null}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const preview = hover && (
+    <div className="pad entries" style={{ borderTop: '1px solid var(--border)' }}>
+      <h3>{hover.name}</h3>
+      <Lore fluff={view.fluffOf('class', hover)} view={view} max={1} />
+    </div>
+  );
+
+  if (inline)
+    return (
+      <div className="panel">
+        <div className="pad" style={{ paddingBottom: 0 }}>
+          <h3>Choose your starting class</h3>
+          <p className="small muted">Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.</p>
+        </div>
+        {grid}
+        {preview}
+      </div>
+    );
+
+  return (
+    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className="panel modal" role="dialog" aria-label="Add a class">
+        <div className="modal-head">
+          <h2>Add a class</h2>
+          <span className="muted small">Multiclassing needs 13+ in the main ability of your current classes and the new one.</span>
+          <div className="spacer" />
+          <button className="btn secondary sm" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {existingProblems.length > 0 && (
+          <div className="warnbox" style={{ margin: '12px 20px 0' }}>
+            Your current classes must also qualify: {existingProblems.map((p) => `${p.name} needs ${p.problem}`).join('; ')}
+          </div>
+        )}
+        {grid}
+        {preview}
+      </div>
+    </div>
+  );
+}
+
+export function ClassesStep() {
+  const { view, char, setChar, sheet, ui } = useApp();
+  const [picker, setPicker] = useState(false);
+  const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [drag, setDrag] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const specs = sheet.analysis.specs.filter((s) => s.step === 'class');
+  const order = classOrder(char);
+  const info = levelIndexInfo(char);
+  const scores = scoresOf(sheet);
+
+  if (!char.levels.length) return <ClassPicker inline />;
+
+  // Feat / optional-feature progressions (Fighting Style, Invocations, Maneuvers…) belong to the level they're first gained.
+  const progressionLevel = (specId: string): { ref: string; lvl: number } | undefined => {
+    const m = /^cls:(.+?):(fp|of):(sub:)?(.+?)(>|$)/.exec(specId);
+    if (!m) return undefined;
+    const st = sheet.analysis.classes.find((c) => c.ref === m[1]);
+    if (!st) return undefined;
+    const owner = m[3] ? st.sub : st.cls;
+    const list: Any[] = (m[2] === 'fp' ? owner?.featProgression : owner?.optionalfeatureProgression) ?? [];
+    const prog = list.find((p) => p.name === m[4])?.progression;
+    for (let l = 1; l <= st.level; l++) {
+      const v = Array.isArray(prog) ? prog[l - 1] : Object.entries(prog ?? {}).filter(([k]) => Number(k) <= l).length;
+      if (v) return { ref: m[1], lvl: l };
+    }
+    return undefined;
+  };
+  const rowSpecs = (ref: string, lvl: number) =>
+    specs.filter((s) => {
+      if (s.id.startsWith(`cls:${ref}:L${lvl}:`)) return true;
+      const p = progressionLevel(s.id);
+      return p?.ref === ref && p.lvl === lvl;
+    });
+  const generalSpecs = specs.filter((s) => !/^cls:.+:L\d+:/.test(s.id) && !progressionLevel(s.id));
+  const canMulti = char.settings.multiclass;
+
+  return (
+    <>
+      <div className="row wrap" style={{ marginBottom: 14 }}>
+        <span className="muted small">Character level</span>
+        <div className="lvl-stepper">
+          <button onClick={() => setChar((c) => setTotalLevel(c, c.levels.length - 1))} disabled={char.levels.length <= 1} aria-label="Lower level">
+            −
+          </button>
+          <span>{char.levels.length}</span>
+          <button onClick={() => setChar((c) => setTotalLevel(c, c.levels.length + 1))} disabled={char.levels.length >= 20} aria-label="Raise level">
+            +
+          </button>
+        </div>
+        <span className="muted small">Proficiency bonus +{sheet.profBonus}</span>
+      </div>
+
+      <div className="class-cards">
+        {order.map((ref, i) => {
+          const cls = view.findClass(ref);
+          const st = sheet.analysis.classes.find((c) => c.ref === ref);
+          const pick = char.classes.find((p) => p.ref === ref);
+          const lvl = classLevel(char, ref);
+          if (!cls) return null;
+          const subs = view.subclassesOf(cls);
+          const subLevel = st?.subclassLevel;
+          const problem = order.length > 1 ? multiclassProblem(cls, scores) : null;
+          return (
+            <div className={`cc ${i === 0 ? 'first' : ''}`} key={ref}>
+              <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} fade />
+              {order.length > 1 && (
+                <button className="remove" title={`Remove ${cls.name}`} onClick={() => setChar((c) => removeClass(c, ref))}>
+                  ×
+                </button>
+              )}
+              <div className="body">
+                <div className="top">
+                  <h3>{cls.name}</h3>
+                  <div className="spacer" />
+                  <div className="lvl-stepper">
+                    <button onClick={() => setChar((c) => setClassLevel(c, ref, lvl - 1))} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
+                      −
+                    </button>
+                    <span>{lvl}</span>
+                    <button onClick={() => setChar((c) => setClassLevel(c, ref, lvl + 1))} disabled={char.levels.length >= 20} aria-label={`Raise ${cls.name} level`}>
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div className="row wrap" style={{ marginTop: 6, gap: 6 }}>
+                  {i === 0 && <span className="tag acc">Starting class</span>}
+                  <span className="tag">d{cls.hd?.faces}</span>
+                  <span className="tag">{cls.source}</span>
+                  {order.length > 1 && (problem ? <span className="tag warn">✗ needs {problem}</span> : <span className="tag ok">✓ multiclass OK</span>)}
+                </div>
+                <div className="meta">
+                  {subLevel && lvl >= subLevel ? (
+                    <select
+                      className="input"
+                      value={pick?.subclass ?? ''}
+                      onChange={(e) => setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === ref ? { ...p, subclass: e.target.value || undefined } : p)) }))}
+                    >
+                      <option value="">— choose {cls.subclassTitle ?? 'subclass'} —</option>
+                      {subs.map((s) => (
+                        <option key={`${s.name}|${s.source}`} value={`${s.name}|${s.source}`}>
+                          {s.name} ({s.source})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="muted small">{cls.subclassTitle ?? 'Subclass'} at {cls.name} level {subLevel ?? '—'}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {canMulti ? (
+          <button className="cc-add" onClick={() => setPicker(true)} disabled={char.levels.length >= 20}>
+            <div>
+              <b>＋</b>Add a class
+              <div className="xs">Multiclassing starts at level 2</div>
+            </div>
+          </button>
+        ) : (
+          <div className="cc-add" style={{ cursor: 'default' }}>
+            <div className="small">Multiclassing is off in Settings</div>
+          </div>
+        )}
+      </div>
+
+      {generalSpecs.length > 0 && (
+        <div className="panel pad" style={{ marginBottom: 18 }}>
+          <h3>Class choices</h3>
+          <ChoiceList specs={generalSpecs} />
+        </div>
+      )}
+
+      <div className="panel timeline">
+        <div className="tl-head">
+          <h3>Level timeline</h3>
+          <span className="muted small">Order matters: your 1st level sets saves, proficiencies and starting HP. Drag rows or use the arrows to reorder.</span>
+          <div className="spacer" />
+          {order.length > 1 && (
+            <button className="link" onClick={() => setChar(autoOrder)}>
+              Auto-order
+            </button>
+          )}
+        </div>
+        {info.map((li, i) => {
+          const cls = view.findClass(li.cls);
+          const st = sheet.analysis.classes.find((c) => c.ref === li.cls);
+          if (!cls) return null;
+          const sub = st?.sub;
+          const subName = sub ? sub.shortName ?? sub.name : undefined;
+          const feats = sheet.features.filter(
+            (f) => f.level === li.clsLevel && (f.source === `${cls.name} ${li.clsLevel}` || (subName && f.source === `${subName} ${li.clsLevel}`)),
+          );
+          const rs = rowSpecs(li.cls, li.clsLevel);
+          const needsSub = st?.subclassLevel === li.clsLevel && !sub;
+          const pending = rs.filter((s) => isIncomplete(s, char.choices)).length + (needsSub ? 1 : 0);
+          const isOpen = open[i] ?? (pending > 0 && rs.length > 0);
+          const hp = sheet.hpPerLevel[i];
+          const isMcRow = i > 0 && li.clsLevel === 1;
+          const mcGained = cls.multiclassing?.proficienciesGained;
+          return (
+            <div
+              key={i}
+              className={`tl-row ${isOpen ? 'open' : ''} ${dragOver === i ? 'dragover' : ''}`}
+              draggable
+              onDragStart={() => setDrag(i)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(i);
+              }}
+              onDragLeave={() => setDragOver(null)}
+              onDrop={() => {
+                if (drag !== null && drag !== i) setChar((c) => moveLevel(c, drag, i));
+                setDrag(null);
+                setDragOver(null);
+              }}
+            >
+              <div className="tl-main" onClick={() => setOpen({ ...open, [i]: !isOpen })}>
+                <span className="grip" title="Drag to reorder">
+                  ⋮⋮
+                </span>
+                <div className="lvl">
+                  Lv {li.charLevel}
+                  {i === 0 && <small>start</small>}
+                </div>
+                <span className="cls-chip">
+                  <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={cls.name[0]} />
+                  {cls.name} {li.clsLevel}
+                </span>
+                <span className="hp">
+                  {i === 0 ? hp?.hp : `+${hp?.hp ?? 0}`} <small>{hp?.method === 'max' ? 'max' : hp?.method === 'roll' ? 'rolled' : 'avg'}</small>
+                </span>
+                <span className="feat">
+                  {feats.length ? (
+                    <>
+                      <b>{feats[0].name}</b>
+                      {feats.length > 1 && `, ${feats.slice(1).map((f) => f.name).join(', ')}`}
+                    </>
+                  ) : (
+                    'No new features'
+                  )}
+                </span>
+                {pending ? <span className="tag warn">{pending} to choose</span> : <span className="tag ok">✓</span>}
+              </div>
+              {isOpen && (
+                <div className="tl-detail">
+                  <div className="row wrap" style={{ marginBottom: 8 }}>
+                    <label className="small muted row" style={{ gap: 6 }}>
+                      Class for this level
+                      <select className="input" style={{ width: 'auto' }} value={li.cls} onChange={(e) => setChar((c) => setLevelClass(c, i, e.target.value))}>
+                        {order.map((r) => (
+                          <option key={r} value={r}>
+                            {view.findClass(r)?.name ?? r}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button className="btn xs secondary" disabled={i === 0} onClick={() => setChar((c) => moveLevel(c, i, i - 1))}>
+                      ↑ Earlier
+                    </button>
+                    <button className="btn xs secondary" disabled={i === info.length - 1} onClick={() => setChar((c) => moveLevel(c, i, i + 1))}>
+                      ↓ Later
+                    </button>
+                    {char.settings.hpMethod === 'roll' && i > 0 && (
+                      <label className="small muted row" style={{ gap: 6 }}>
+                        HP roll (d{cls.hd?.faces})
+                        <input
+                          className="input hp-input"
+                          type="number"
+                          min={1}
+                          max={cls.hd?.faces}
+                          value={char.levels[i].hp ?? ''}
+                          onChange={(e) => {
+                            const v = Math.max(1, Math.min(cls.hd?.faces ?? 12, Number(e.target.value) || 0)) || undefined;
+                            setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === i ? { ...l, hp: v } : l)) }));
+                          }}
+                        />
+                        <button className="btn xs" onClick={() => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === i ? { ...l, hp: rollDice(1, cls.hd?.faces ?? 8)[0] } : l)) }))}>
+                          🎲 Roll
+                        </button>
+                      </label>
+                    )}
+                  </div>
+                  {i === 0 && (
+                    <div className="mc-note">
+                      Starting class: saving throws in {(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a]).join(' and ')}; maximum hit points at 1st level.
+                    </div>
+                  )}
+                  {isMcRow && (
+                    <div className="mc-note">
+                      Multiclass check:{' '}
+                      {sheet.analysis.classes.map((c) => {
+                        const p = multiclassProblem(c.cls, scores);
+                        return (
+                          <b key={c.ref} className={p ? 'no' : 'ok'}>
+                            {p ? `✗ ${c.cls.name} needs ${p}` : `✓ ${c.cls.name}`}{' '}
+                          </b>
+                        );
+                      })}
+                      {mcGained && <> · gains {describeGained(mcGained)}</>}
+                    </div>
+                  )}
+                  {needsSub && <div className="warnbox">Choose a {cls.subclassTitle ?? 'subclass'} on the {cls.name} card above.</div>}
+                  {rs.map((s) => (
+                    <Choice key={s.id} spec={s} />
+                  ))}
+                  <AppliedList
+                    items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${li.clsLevel}:`) || (!!subName && x.from.startsWith(`${subName} ${li.clsLevel}:`)))}
+                  />
+                  {feats.length > 0 && (
+                    <div className="feature-list" style={{ marginTop: 10 }}>
+                      {feats.map((f, k) => (
+                        <details key={k}>
+                          <summary>{f.name}</summary>
+                          <div className="entries">
+                            <Entries entries={f.entries} view={view} />
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div className="tl-foot">
+          <span className="muted small">
+            Total HP <b style={{ color: 'var(--ink)' }}>{sheet.hpMax}</b> · Hit dice {sheet.hitDice}
+          </span>
+          <div className="spacer" />
+          <select
+            className="input"
+            style={{ width: 'auto' }}
+            value=""
+            disabled={char.levels.length >= 20}
+            onChange={(e) => {
+              if (e.target.value === '__new') setPicker(true);
+              else if (e.target.value) setChar((c) => ({ ...c, levels: [...c.levels, { cls: e.target.value }] }));
+            }}
+          >
+            <option value="">＋ Add level…</option>
+            {order.map((r) => (
+              <option key={r} value={r}>
+                {view.findClass(r)?.name ?? r}
+              </option>
+            ))}
+            {canMulti && <option value="__new">New class…</option>}
+          </select>
+        </div>
+      </div>
+
+      {order[0] && <ClassDetail refStr={order[0]} />}
+      {picker && <ClassPicker onClose={() => setPicker(false)} />}
+    </>
+  );
+}
+
+function describeGained(g: Any): string {
+  const parts: string[] = [];
+  const clean = (x: any) => (typeof x === 'string' ? x.replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1') : x?.proficiency ?? '');
+  if (g.armor?.length) parts.push(`${g.armor.map(clean).join(', ')} armor`);
+  if (g.weapons?.length) parts.push(`${g.weapons.map(clean).join(', ')} weapons`);
+  if (g.tools?.length) parts.push(g.tools.map(clean).join(', '));
+  if (g.skills?.length) parts.push('a skill');
+  return parts.join(', ') || 'no proficiencies';
+}
+
+function ClassDetail({ refStr }: { refStr: string }) {
+  const { view } = useApp();
+  const cls = view.findClass(refStr);
+  if (!cls) return null;
+  const sp = cls.startingProficiencies ?? {};
+  const clean = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
+  return (
+    <details className="panel pad" style={{ marginTop: 18 }}>
+      <summary style={{ cursor: 'pointer' }}>
+        <b style={{ fontFamily: 'var(--font-head)' }}>About the {cls.name}</b> <span className="muted small">({sourceName(view, cls.source)})</span>
+      </summary>
+      <div className="facts">
+        <div className="fact">
+          <small>Hit die</small>
+          <b>d{cls.hd?.faces}</b>
+        </div>
+        <div className="fact">
+          <small>Saves</small>
+          <b>{(cls.proficiency ?? []).map((a: string) => a.toUpperCase()).join(', ')}</b>
+        </div>
+        <div className="fact">
+          <small>Armor</small>
+          <b>{(sp.armor ?? []).map(clean).join(', ') || 'None'}</b>
+        </div>
+        <div className="fact">
+          <small>Weapons</small>
+          <b>{(sp.weapons ?? []).map(clean).join(', ') || 'None'}</b>
+        </div>
+      </div>
+      <Lore fluff={view.fluffOf('class', cls)} view={view} />
+    </details>
+  );
+}

@@ -1,0 +1,200 @@
+import { useMemo, useState } from 'react';
+import type { ChoiceSpec, Option } from '../rules/types';
+import { useApp } from './context';
+import { Entries } from './Entries';
+
+const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item']);
+
+export function Choice({ spec }: { spec: ChoiceSpec }) {
+  const { char, setChoice } = useApp();
+  const value = char.choices[spec.id] ?? [];
+  const validCount = value.filter((v) => spec.options.some((o) => o.value === v)).length;
+  const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
+  const done = validCount >= Math.min(spec.count, spec.options.length);
+
+  const toggle = (v: string) => {
+    if (spec.count === 1) return setChoice(spec.id, value[0] === v ? [] : [v]);
+    if (value.includes(v)) setChoice(spec.id, value.filter((x) => x !== v));
+    else if (validCount < spec.count) setChoice(spec.id, [...value.filter((x) => spec.options.some((o) => o.value === x)), v]);
+  };
+
+  return (
+    <div className="choice">
+      <div className="q">
+        {spec.label}
+        <span className={`cnt ${done ? 'done' : ''}`}>
+          {done ? '✓ ' : ''}
+          {validCount} / {spec.count}
+        </span>
+      </div>
+      {invalid.length > 0 && (
+        <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
+          No longer available with your current settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
+          <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => !invalid.includes(v)))}>
+            Remove
+          </button>
+        </div>
+      )}
+      {spec.weights ? (
+        <WeightedAbility spec={spec} value={value} />
+      ) : BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30 ? (
+        <BigList spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
+      ) : (
+        <div className="chips">
+          {spec.options.map((o) => {
+            const on = value.includes(o.value);
+            return (
+              <button key={o.value} className={`chip ${on ? 'on' : ''}`} disabled={!on && spec.count > 1 && validCount >= spec.count} onClick={() => toggle(o.value)} title={o.detail}>
+                {o.label}
+                {o.detail && <small>{o.detail}</small>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WeightedAbility({ spec, value }: { spec: ChoiceSpec; value: string[] }) {
+  const { setChoice } = useApp();
+  const weights = spec.weights!;
+  const set = (i: number, v: string) => {
+    const next = weights.map((_, j) => value[j] ?? '');
+    next[i] = v;
+    // keep picks distinct
+    next.forEach((x, j) => {
+      if (j !== i && x === v) next[j] = '';
+    });
+    // stored values must be a dense prefix for analysis; keep order, empty strings are ignored as invalid
+    setChoice(spec.id, next);
+  };
+  return (
+    <div className="weights">
+      {weights.map((w, i) => (
+        <label key={i}>
+          <b>+{w}</b>
+          <select className="input" value={value[i] ?? ''} onChange={(e) => set(i, e.target.value)}>
+            <option value="">— choose —</option>
+            {spec.options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
+  const { view } = useApp();
+  const [q, setQ] = useState('');
+  const [focus, setFocus] = useState<Option | undefined>();
+  const [onlySel, setOnlySel] = useState(false);
+  const [level, setLevel] = useState<string>('');
+  const levels = useMemo(() => [...new Set(spec.options.map((o) => o.detail).filter(Boolean))] as string[], [spec.options]);
+  const list = spec.options.filter(
+    (o) => (!q || o.label.toLowerCase().includes(q.toLowerCase())) && (!onlySel || value.includes(o.value)) && (!level || o.detail === level),
+  );
+  const shown = focus ?? spec.options.find((o) => value.includes(o.value));
+  const selectedLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
+  return (
+    <>
+      <div className="biglist">
+        <div className="lst">
+          <div className="tools">
+            <input className="input" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+            {spec.kind === 'spell' && levels.length > 1 && levels.length < 12 && (
+              <select className="input" style={{ flex: '0 0 auto', width: 'auto' }} value={level} onChange={(e) => setLevel(e.target.value)}>
+                <option value="">All levels</option>
+                {levels.map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </select>
+            )}
+            <label className="xs muted row" style={{ gap: 4 }}>
+              <input type="checkbox" checked={onlySel} onChange={(e) => setOnlySel(e.target.checked)} /> chosen
+            </label>
+          </div>
+          <ul>
+            {list.map((o) => {
+              const on = value.includes(o.value);
+              const warn = o.detail?.startsWith('Requires');
+              return (
+                <li key={o.value} className={`${on ? 'sel' : ''} ${focus?.value === o.value ? 'focus' : ''} ${warn ? 'warnopt' : ''}`} onMouseEnter={() => setFocus(o)} onClick={() => setFocus(o)}>
+                  <input
+                    type={spec.count === 1 ? 'radio' : 'checkbox'}
+                    checked={on}
+                    disabled={!on && full && spec.count > 1}
+                    onChange={() => toggle(o.value)}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={o.label}
+                  />
+                  <span onClick={() => (!full || on || spec.count === 1) && toggle(o.value)}>{o.label}</span>
+                  {o.detail && <span className="d">{o.detail}</span>}
+                </li>
+              );
+            })}
+            {!list.length && <li className="muted">No matches</li>}
+          </ul>
+        </div>
+        <div className="desc entries">
+          {shown ? (
+            <>
+              <h4>{shown.label}</h4>
+              {shown.entity && <OptionMeta e={shown.entity} />}
+              <Entries entries={shown.entity?.entries} view={view} />
+              {shown.entity?.entriesHigherLevel && <Entries entries={shown.entity.entriesHigherLevel} view={view} />}
+            </>
+          ) : (
+            <span className="muted">Hover an option to read its description.</span>
+          )}
+        </div>
+      </div>
+      {selectedLabels.length > 0 && <div className="selected-line muted">Chosen: {selectedLabels.join(', ')}</div>}
+    </>
+  );
+}
+
+const SCHOOL: Record<string, string> = { A: 'Abjuration', C: 'Conjuration', D: 'Divination', E: 'Enchantment', V: 'Evocation', I: 'Illusion', N: 'Necromancy', T: 'Transmutation' };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function OptionMeta({ e }: { e: any }) {
+  if (e.level !== undefined && e.school) {
+    const time = (e.time ?? []).map((t: { number: number; unit: string }) => `${t.number} ${t.unit}`).join(', ');
+    const range = e.range?.distance ? `${e.range.distance.amount ?? ''} ${e.range.distance.type}`.trim() : e.range?.type;
+    const comps = e.components ? Object.keys(e.components).map((k) => k.toUpperCase()).join(', ') : '';
+    const dur = (e.duration ?? []).map((d: { type: string; duration?: { amount: number; type: string }; concentration?: boolean }) => (d.duration ? `${d.concentration ? 'Concentration, ' : ''}${d.duration.amount} ${d.duration.type}` : d.type)).join(', ');
+    return (
+      <p className="xs muted">
+        {e.level === 0 ? `${SCHOOL[e.school] ?? e.school} cantrip` : `Level ${e.level} ${SCHOOL[e.school] ?? e.school}`} · {time} · {range} · {comps} · {dur} · {e.source}
+      </p>
+    );
+  }
+  if (e.prerequisite) return <p className="xs muted">Source: {e.source}</p>;
+  return <p className="xs muted">Source: {e.source}</p>;
+}
+
+export function ChoiceList({ specs, emptyText }: { specs: ChoiceSpec[]; emptyText?: string }) {
+  if (!specs.length) return emptyText ? <p className="muted small">{emptyText}</p> : null;
+  const sections: { name: string; specs: ChoiceSpec[] }[] = [];
+  for (const s of specs) {
+    const sec = sections.find((x) => x.name === s.section);
+    if (sec) sec.specs.push(s);
+    else sections.push({ name: s.section, specs: [s] });
+  }
+  return (
+    <div className="choices-block">
+      {sections.map((sec) => (
+        <div key={sec.name} className="choice-section">
+          {sections.length > 1 && <h3>{sec.name}</h3>}
+          {sec.specs.map((s) => (
+            <Choice key={s.id} spec={s} />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}

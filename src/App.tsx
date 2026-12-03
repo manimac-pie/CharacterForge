@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type GameData, loadGameData } from './data/loader';
+import { makeView } from './data/view';
+import { ABILITIES } from './data/util';
+import { ImportError, importJsonText } from './io/json';
+import { type Character, newCharacter } from './model/character';
+import { type Settings, defaultSettings } from './model/settings';
+import { derive } from './rules/derive';
+import type { StepId } from './rules/types';
+import { Ctx, type UiPrefs } from './ui/context';
+import { Home } from './ui/Home';
+import { SettingsPage } from './ui/SettingsPage';
+import { Wizard } from './ui/Wizard';
+
+type Screen = 'home' | 'settings' | 'wizard';
+export type WizardStep = StepId | 'review';
+
+export default function App() {
+  const [ui, setUi] = useState<UiPrefs>(() => ({
+    dark: typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches,
+    showArt: true,
+  }));
+  const [data, setData] = useState<GameData | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string>('');
+  const [progress, setProgress] = useState({ done: 0, total: 1 });
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [char, setCharState] = useState<Character | null>(null);
+  const [draftSettings, setDraftSettings] = useState<Settings>(() => defaultSettings('2024'));
+  const [screen, setScreen] = useState<Screen>('home');
+  const [step, setStep] = useState<WizardStep>('species');
+  const [banner, setBanner] = useState<{ kind: 'ok' | 'warn'; text: string; notes?: string[] } | null>(null);
+  const [settingsFrom, setSettingsFrom] = useState<'new' | 'edit'>('new');
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const dataUrl = char?.settings.dataUrl ?? draftSettings.dataUrl;
+
+  useEffect(() => {
+    if (dataUrl === loadedUrl) return;
+    let cancelled = false;
+    setLoadError(null);
+    setData(null);
+    loadGameData(dataUrl, (done, total) => !cancelled && setProgress({ done, total }))
+      .then((d) => {
+        if (cancelled) return;
+        setData(d);
+        setLoadedUrl(dataUrl);
+      })
+      .catch((e: unknown) => !cancelled && setLoadError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [dataUrl, loadedUrl]);
+
+  const settings = char?.settings ?? draftSettings;
+  const view = useMemo(() => (data ? makeView(data, settings) : null), [data, settings]);
+  const sheet = useMemo(() => (view && char ? derive(char, view) : null), [view, char]);
+
+  const setChar = useCallback((fn: (c: Character) => Character) => setCharState((c) => (c ? fn(c) : c)), []);
+  const setChoice = useCallback(
+    (id: string, values: string[]) =>
+      setCharState((c) => {
+        if (!c) return c;
+        const choices = { ...c.choices };
+        if (values.length) choices[id] = values;
+        else delete choices[id];
+        return { ...c, choices };
+      }),
+    [],
+  );
+
+  const goStep = useCallback((s: WizardStep) => {
+    setStep(s);
+    setScreen('wizard');
+    window.scrollTo(0, 0);
+  }, []);
+
+  const startNew = (edition: '2014' | '2024') => {
+    setDraftSettings(defaultSettings(edition));
+    setCharState(null);
+    setSettingsFrom('new');
+    setScreen('settings');
+    window.scrollTo(0, 0);
+  };
+
+  const saveSettings = (s: Settings) => {
+    if (settingsFrom === 'new' || !char) {
+      setCharState(newCharacter(s));
+      setStep('species');
+      setScreen('wizard');
+    } else {
+      setCharState({ ...char, settings: s });
+      setScreen('wizard');
+    }
+    window.scrollTo(0, 0);
+  };
+
+  const openSettings = () => {
+    if (char) {
+      setSettingsFrom('edit');
+      setDraftSettings(char.settings);
+    } else setSettingsFrom('new');
+    setScreen('settings');
+    window.scrollTo(0, 0);
+  };
+
+  const handleFile = async (file: File) => {
+    try {
+      if (!view || !data) throw new ImportError('The game data is still loading. Try again in a moment.');
+      let next: Character;
+      let notes: string[] = [];
+      if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+        const { importPdf } = await import('./io/pdf');
+        const res = await importPdf(await file.arrayBuffer(), view);
+        next = res.char;
+        notes = res.notes;
+        if (res.fromFields) {
+          // The sheet shows totals; turn them back into base scores using the bonuses the app knows about.
+          const s = derive(next, makeView(data, next.settings));
+          for (const ab of ABILITIES) next.abilities.base[ab] = Math.max(1, next.abilities.base[ab] - (s.abilities[ab].score - s.abilities[ab].base));
+        }
+      } else {
+        next = importJsonText(await file.text());
+      }
+      setCharState(next);
+      setBanner({ kind: notes.length ? 'warn' : 'ok', text: `Loaded ${next.details.name || 'your character'} from ${file.name}.`, notes });
+      setStep('review');
+      setScreen('wizard');
+      window.scrollTo(0, 0);
+    } catch (e) {
+      setBanner({ kind: 'warn', text: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const mode = ui.dark ? 'dark' : 'light';
+  const editionLabel = `${settings.edition} rules · ${settings.sources.length} book${settings.sources.length === 1 ? '' : 's'}`;
+
+  return (
+    <div className={`app ${mode}`}>
+      <header className="topbar">
+        <button className="brand" onClick={() => setScreen('home')}>
+          <span className="logo">✦</span>Character Forge
+        </button>
+        {(char || screen === 'settings') && <span className="ed">{editionLabel}</span>}
+        <div className="spacer" />
+        <div className="mode-toggle" role="group" aria-label="Color mode">
+          <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })}>
+            ☀ Light
+          </button>
+          <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })}>
+            ☾ Dark
+          </button>
+        </div>
+        <button className="tb-btn" onClick={() => fileInput.current?.click()}>
+          ⬆ Upload
+        </button>
+        <button className="tb-btn" onClick={openSettings}>
+          ⚙ Settings
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".json,.pdf,application/json,application/pdf"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) handleFile(f);
+            e.target.value = '';
+          }}
+        />
+      </header>
+      {banner && (
+        <div className={`banner ${banner.kind}`}>
+          <div>
+            {banner.text}
+            {banner.notes?.map((n, i) => (
+              <div key={i} className="small">
+                • {n}
+              </div>
+            ))}
+          </div>
+          <div className="spacer" />
+          <button className="btn xs secondary" onClick={() => setBanner(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {loadError ? (
+        <div className="panel loading">
+          <h2>Couldn't load the game data</h2>
+          <p className="muted">{loadError}</p>
+          <p className="small muted">Data source: {dataUrl}</p>
+          <div className="row" style={{ justifyContent: 'center' }}>
+            <button className="btn" onClick={() => setLoadedUrl('')}>
+              Try again
+            </button>
+            <button className="btn secondary" onClick={openSettings}>
+              Settings
+            </button>
+          </div>
+        </div>
+      ) : screen === 'settings' && data ? (
+        <SettingsPage
+          data={data}
+          initial={draftSettings}
+          ui={ui}
+          setUi={setUi}
+          isNew={settingsFrom === 'new' || !char}
+          onCancel={() => setScreen(char ? 'wizard' : 'home')}
+          onSave={saveSettings}
+        />
+      ) : screen === 'home' || !data ? (
+        <Home
+          ui={ui}
+          view={view}
+          loading={!data}
+          progress={progress}
+          hasCharacter={!!char}
+          characterName={char?.details.name}
+          onNew={startNew}
+          onContinue={() => setScreen('wizard')}
+          onFile={handleFile}
+          onSettings={openSettings}
+        />
+      ) : view && char && sheet ? (
+        <Ctx.Provider value={{ view, char, sheet, setChar, setChoice, ui, goStep }}>
+          <Wizard step={step} setStep={goStep} />
+        </Ctx.Provider>
+      ) : (
+        <Home ui={ui} view={view} loading={false} progress={progress} hasCharacter={false} onNew={startNew} onContinue={() => {}} onFile={handleFile} onSettings={openSettings} />
+      )}
+    </div>
+  );
+}

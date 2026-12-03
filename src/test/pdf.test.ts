@@ -1,0 +1,48 @@
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { makeView } from '../data/view';
+import { exportPdf, importPdf, pdfSafe } from '../io/pdf';
+import { newCharacter } from '../model/character';
+import { defaultSettings } from '../model/settings';
+import { derive } from '../rules/derive';
+import { realData } from './realData';
+
+describe('pdfSafe', () => {
+  it('maps typographic characters to WinAnsi-safe text', () => {
+    expect(pdfSafe('Wizard’s “tome” — 1d8 × 2 −1')).toBe(`Wizard's "tome" - 1d8 x 2 -1`);
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('pdf round trip', () => {
+  it('exports a filled sheet and restores the exact character', async () => {
+    const data = await realData();
+    const settings = defaultSettings('2024');
+    const view = makeView(data, settings);
+    const c = newCharacter(settings);
+    c.species = 'Elf|XPHB';
+    c.speciesVariant = 'Elf; High Elf Lineage';
+    c.background = 'Sage|XPHB';
+    c.classes = [{ ref: 'Wizard|XPHB', subclass: 'Evoker|XPHB' }, { ref: 'Fighter|XPHB' }];
+    c.levels = ['Wizard|XPHB', 'Wizard|XPHB', 'Fighter|XPHB', 'Wizard|XPHB', 'Fighter|XPHB'].map((cls) => ({ cls }));
+    c.abilities.base = { str: 13, dex: 14, con: 13, int: 15, wis: 12, cha: 8 };
+    c.choices['bg:ability:alt'] = ['0'];
+    c.choices['bg:ability:pick'] = ['int', 'con'];
+    c.choices['spells:Wizard|XPHB:cantrips'] = ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Light|XPHB'];
+    c.choices['spells:Wizard|XPHB:book'] = ['Magic Missile|XPHB', 'Shield|XPHB', 'Misty Step|XPHB'];
+    c.choices['spells:Wizard|XPHB:prepared'] = ['Magic Missile|XPHB', 'Shield|XPHB'];
+    c.choices['equip:class:0'] = ['A'];
+    c.choices['equip:bg:0'] = ['A'];
+    c.details.name = 'Thalia Brightwater';
+    c.details.alignment = 'Neutral Good';
+    c.details.backstory = 'Raised among the archives of Candlekeep — “a quiet life”.';
+    const sheet = derive(c, view);
+    const template = readFileSync('public/character-sheet.pdf');
+    const bytes = await exportPdf(c, sheet, template.buffer.slice(template.byteOffset, template.byteOffset + template.byteLength) as ArrayBuffer);
+    mkdirSync('.cache/out', { recursive: true });
+    writeFileSync('.cache/out/thalia.pdf', bytes);
+    const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
+    expect(back.fromFields).toBe(false);
+    expect(back.char).toEqual(c);
+    console.log(JSON.stringify({ ac: sheet.ac, hp: sheet.hpMax, attacks: sheet.attacks, inv: sheet.inventory.map((i) => i.name), coins: sheet.coins }, null, 1));
+  });
+});

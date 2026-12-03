@@ -515,6 +515,9 @@ table.atk td { padding: 6px; border-bottom: 1px dashed var(--border); }
 
 /* ---- settings tabs ---- */
 .stabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.lbl-short { display: none; }
+/* Horizontal scrollers only scroll sideways (no stray vertical scroll from 1px overflows). */
+.strip, .stabs, .p-cards { overflow-y: hidden; overscroll-behavior-x: contain; }
 .stabs button { padding: 10px 16px; cursor: pointer; color: var(--muted); border: 0; background: none; border-bottom: 2.5px solid transparent; margin-bottom: -1px; font-size: 14.5px; display: flex; gap: 7px; align-items: center; white-space: nowrap; }
 .stabs button.on { color: var(--ink); border-color: var(--line-strong); font-weight: 600; }
 .stabs .cnt { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
@@ -562,7 +565,13 @@ details.book-group[open] > summary::after { content: ' ▾'; }
   .tl-main .hp, .tl-main .feat { display: none; }
   .tl-detail { padding: 6px 10px 12px; }
   .strip .cc { flex-basis: 250px; }
-  .stabs { overflow-x: auto; }
+  .stabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; overflow: visible; }
+  .stabs button { flex-direction: column; gap: 2px; padding: 8px 4px; font-size: 12px; justify-content: center; border-bottom-width: 2.5px; margin-bottom: 0; }
+  .stabs button .ti { font-size: 17px; }
+  .stabs .cnt { display: none; }
+  .lbl-short { display: inline; }
+  .covers { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .master .list { overflow-y: hidden; overscroll-behavior-x: contain; }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .form-grid .wide, .form-grid .half { grid-column: span 2; }
   .idgrid, .idgrid.five { grid-template-columns: 1fr 1fr; }

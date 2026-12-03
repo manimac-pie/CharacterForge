@@ -7,6 +7,8 @@ import type { StepId } from '../rules/types';
 export interface UiPrefs {
   dark: boolean;
   showArt: boolean;
+  /** Keep the character summary drawer pinned open on wide screens. */
+  pinned: boolean;
 }
 
 export interface AppCtx {

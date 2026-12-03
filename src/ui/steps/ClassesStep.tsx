@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel, setLevelClass, setTotalLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
@@ -119,7 +119,6 @@ export function ClassesStep() {
   const info = levelIndexInfo(char);
   const scores = scoresOf(sheet);
 
-  if (!char.levels.length) return <ClassPicker inline />;
 
   // Feat / optional-feature progressions (Fighting Style, Invocations, Maneuvers…) belong to the level they're first gained.
   const progressionLevel = (specId: string): { ref: string; lvl: number } | undefined => {
@@ -145,9 +144,22 @@ export function ClassesStep() {
   const generalSpecs = specs.filter((s) => !/^cls:.+:L\d+:/.test(s.id) && !progressionLevel(s.id));
   const canMulti = char.settings.multiclass;
 
+  // A to-do jump to a choice inside a timeline row opens that row first.
+  useEffect(() => {
+    const onFocus = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const row = info.findIndex((li) => rowSpecs(li.cls, li.clsLevel).some((sp) => sp.id === id));
+      if (row >= 0) setOpen((o) => ({ ...o, [row]: true }));
+    };
+    window.addEventListener('cf-focus', onFocus);
+    return () => window.removeEventListener('cf-focus', onFocus);
+  });
+
+  if (!char.levels.length) return <ClassPicker inline />;
+
   return (
     <>
-      <div className="row wrap" style={{ marginBottom: 14 }}>
+      <div className="row wrap" style={{ marginBottom: 12 }}>
         <span className="muted small">Character level</span>
         <div className="lvl-stepper">
           <button onClick={() => setChar((c) => setTotalLevel(c, c.levels.length - 1))} disabled={char.levels.length <= 1} aria-label="Lower level">
@@ -161,7 +173,7 @@ export function ClassesStep() {
         <span className="muted small">Proficiency bonus +{sheet.profBonus}</span>
       </div>
 
-      <div className="class-cards">
+      <div className="strip">
         {order.map((ref, i) => {
           const cls = view.findClass(ref);
           const st = sheet.analysis.classes.find((c) => c.ref === ref);
@@ -171,16 +183,17 @@ export function ClassesStep() {
           const subs = view.subclassesOf(cls);
           const subLevel = st?.subclassLevel;
           const problem = order.length > 1 ? multiclassProblem(cls, scores) : null;
+          const needsSub = !!subLevel && lvl >= subLevel && !pick?.subclass;
           return (
             <div className={`cc ${i === 0 ? 'first' : ''}`} key={ref}>
-              <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} fade />
+              <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} />
               {order.length > 1 && (
-                <button className="remove" title={`Remove ${cls.name}`} onClick={() => setChar((c) => removeClass(c, ref))}>
+                <button className="remove" title={`Remove ${cls.name}`} aria-label={`Remove ${cls.name}`} onClick={() => setChar((c) => removeClass(c, ref))}>
                   ×
                 </button>
               )}
-              <div className="body">
-                <div className="top">
+              <div className="b">
+                <div className="row" style={{ gap: 8 }}>
                   <h3>{cls.name}</h3>
                   <div className="spacer" />
                   <div className="lvl-stepper">
@@ -193,30 +206,30 @@ export function ClassesStep() {
                     </button>
                   </div>
                 </div>
-                <div className="row wrap" style={{ marginTop: 6, gap: 6 }}>
-                  {i === 0 && <span className="tag acc">Starting class</span>}
+                <div className="row wrap" style={{ gap: 5 }}>
+                  {i === 0 && <span className="tag acc">Starting</span>}
                   <span className="tag">d{cls.hd?.faces}</span>
                   <span className="tag">{sourceAbbr(view, cls.source)}</span>
-                  {order.length > 1 && (problem ? <span className="tag warn">✗ needs {problem}</span> : <span className="tag ok">✓ multiclass OK</span>)}
+                  {order.length > 1 && (problem ? <span className="tag warn">✗ {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
                 </div>
-                <div className="meta">
-                  {subLevel && lvl >= subLevel ? (
-                    <select
-                      className="input"
-                      value={pick?.subclass ?? ''}
-                      onChange={(e) => setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === ref ? { ...p, subclass: e.target.value || undefined } : p)) }))}
-                    >
-                      <option value="">— choose {cls.subclassTitle ?? 'subclass'} —</option>
-                      {subs.map((s) => (
-                        <option key={`${s.name}|${s.source}`} value={`${s.name}|${s.source}`}>
-                          {s.name} ({sourceAbbr(view, s.source)})
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="muted small">{cls.subclassTitle ?? 'Subclass'} at {cls.name} level {subLevel ?? '—'}</span>
-                  )}
-                </div>
+                {subLevel && lvl >= subLevel ? (
+                  <select
+                    className="input"
+                    style={needsSub ? { borderColor: 'var(--warn)' } : undefined}
+                    value={pick?.subclass ?? ''}
+                    aria-label={cls.subclassTitle ?? 'Subclass'}
+                    onChange={(e) => setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === ref ? { ...p, subclass: e.target.value || undefined } : p)) }))}
+                  >
+                    <option value="">— choose {cls.subclassTitle ?? 'subclass'} —</option>
+                    {subs.map((s) => (
+                      <option key={`${s.name}|${s.source}`} value={`${s.name}|${s.source}`}>
+                        {s.name} ({sourceAbbr(view, s.source)})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="muted xs">{cls.subclassTitle ?? 'Subclass'} at {cls.name} level {subLevel ?? '—'}</span>
+                )}
               </div>
             </div>
           );
@@ -224,20 +237,20 @@ export function ClassesStep() {
         {canMulti ? (
           <button className="cc-add" onClick={() => setPicker(true)} disabled={char.levels.length >= 20}>
             <div>
-              <b>＋</b>Add a class
-              <div className="xs">Multiclassing starts at level 2</div>
+              <b>＋</b>Add class
+              <div className="xs">from level 2</div>
             </div>
           </button>
         ) : (
           <div className="cc-add" style={{ cursor: 'default' }}>
-            <div className="small">Multiclassing is off in Settings</div>
+            <div className="xs">Multiclassing is off in Settings</div>
           </div>
         )}
       </div>
 
       {generalSpecs.length > 0 && (
         <div className="panel pad" style={{ marginBottom: 18 }}>
-          <h3>Class choices</h3>
+          <h3>Starting proficiencies &amp; class options</h3>
           <ChoiceList specs={generalSpecs} />
         </div>
       )}
@@ -272,7 +285,7 @@ export function ClassesStep() {
           return (
             <div
               key={i}
-              className={`tl-row ${isOpen ? 'open' : ''} ${dragOver === i ? 'dragover' : ''}`}
+              className={`tl-row ${isOpen ? 'open' : ''} ${pending ? 'need' : ''} ${dragOver === i ? 'dragover' : ''}`}
               draggable
               onDragStart={() => setDrag(i)}
               onDragOver={(e) => {

@@ -9,6 +9,11 @@ export function sourceName(view: DataView, id: string): string {
   return view.data.sources.find((s) => s.id === id)?.name ?? id;
 }
 
+/** Short label for a source: the abbreviation for homebrew ("TCM'24"), the id for official books. */
+export function sourceAbbr(view: DataView, id: string): string {
+  return view.data.sources.find((s) => s.id === id)?.abbreviation ?? id;
+}
+
 export function StepChoices({ step, filter, emptyText }: { step: StepId; filter?: (id: string) => boolean; emptyText?: string }) {
   const { sheet } = useApp();
   const specs = sheet.analysis.specs.filter((s) => s.step === step && (!filter || filter(s.id)));

@@ -1,17 +1,18 @@
 /* Test helper: loads real 5etools data, caching files on disk (./.cache/data) so tests stay fast. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DEFAULT_DATA_URL, type GameData, loadGameData } from '../data/loader';
+import { DEFAULT_DATA_URL, type GameData, HOMEBREW_URL, loadGameData } from '../data/loader';
 
 const CACHE = join(process.cwd(), '.cache', 'data');
-let cached: Promise<GameData> | undefined;
+const cached = new Map<string, Promise<GameData>>();
 
-export function realData(): Promise<GameData> {
-  if (cached) return cached;
+export function realData(homebrew: string[] = []): Promise<GameData> {
+  const key = homebrew.join('\n');
+  if (cached.has(key)) return cached.get(key)!;
   const origFetch = globalThis.fetch;
   const cachingFetch = async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
-    const rel = url.replace(DEFAULT_DATA_URL, '');
+    const rel = url.startsWith(HOMEBREW_URL) ? `homebrew/${decodeURIComponent(url.slice(HOMEBREW_URL.length))}` : url.replace(DEFAULT_DATA_URL, '');
     const file = join(CACHE, rel);
     if (existsSync(file)) return new Response(readFileSync(file), { status: 200 });
     const res = await origFetch(url);
@@ -22,8 +23,9 @@ export function realData(): Promise<GameData> {
     return new Response(text, { status: 200 });
   };
   globalThis.fetch = cachingFetch as typeof fetch;
-  cached = loadGameData(DEFAULT_DATA_URL).finally(() => {
+  const p = loadGameData(DEFAULT_DATA_URL, () => {}, homebrew).finally(() => {
     globalThis.fetch = origFetch;
   });
-  return cached;
+  cached.set(key, p);
+  return p;
 }

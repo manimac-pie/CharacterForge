@@ -12,7 +12,21 @@ export interface StartingGear {
   cp: number;
   /** Text descriptions (e.g. 2014 "goldAlternative") */
   notes: string[];
+  /** 2014 starting-wealth dice when taking gold instead of equipment, e.g. { count: 4, faces: 4, mult: 10 }. */
+  goldDice?: { count: number; faces: number; mult: number; text: string };
+  /** Whether the class/background offer a gold option at all. */
+  goldAvailable: boolean;
 }
+
+/** Parses "{@dice 4d4 × 10|...}" / "5d4 x 10" into dice parts. */
+export function parseGoldDice(text: string): StartingGear['goldDice'] {
+  const plain = stripTags(text);
+  const m = /(\d+)d(\d+)\s*(?:[×x*]\s*(\d+))?/i.exec(plain);
+  if (!m) return undefined;
+  return { count: Number(m[1]), faces: Number(m[2]), mult: Number(m[3] ?? 1), text: plain };
+}
+
+const isGoldOnly = (entries: any[]) => Array.isArray(entries) && entries.length > 0 && entries.every((e) => e && typeof e === 'object' && e.value !== undefined && Object.keys(e).length === 1);
 
 type AddSpec = (spec: ChoiceSpec) => string[];
 
@@ -30,13 +44,16 @@ function describeEntry(view: DataView, e: any): string {
   return '?';
 }
 
-function processGroups(view: DataView, groups: any[] | undefined, idBase: string, section: string, addSpec: AddSpec, out: StartingGear) {
+function processGroups(view: DataView, groups: any[] | undefined, idBase: string, section: string, addSpec: AddSpec, out: StartingGear, preferGold = false) {
   if (!Array.isArray(groups)) return;
   groups.forEach((group: Any, gi: number) => {
     const keys = Object.keys(group).filter((k) => k !== '_');
     const take: { key: string; entries: any[] }[] = [];
     if (group._) take.push({ key: '_', entries: group._ });
-    if (keys.length) {
+    const goldKey = keys.find((k) => isGoldOnly(group[k]));
+    if (preferGold && goldKey) {
+      take.push({ key: goldKey, entries: group[goldKey] });
+    } else if (keys.length) {
       const opts: Option[] = keys.sort().map((k) => ({
         value: k,
         label: `(${k.toUpperCase()}) ${group[k].map((e: any) => describeEntry(view, e)).join(', ')}`,
@@ -78,13 +95,20 @@ function processGroups(view: DataView, groups: any[] | undefined, idBase: string
 }
 
 export function equipmentChoices(view: DataView, char: Character, firstCls: Any | undefined, bg: Any | undefined, addSpec: AddSpec): StartingGear {
-  const out: StartingGear = { items: [], cp: 0, notes: [] };
+  const out: StartingGear = { items: [], cp: 0, notes: [], goldAvailable: false };
   const se = firstCls?.startingEquipment;
-  if (se) {
-    const useGold = char.settings.startingGear === 'gold' && se.goldAlternative;
-    if (useGold) out.notes.push(`${firstCls!.name} starting gold: ${stripTags(se.goldAlternative)}. Enter it under Coins.`);
-    else processGroups(view, se.defaultData, 'equip:class', `${firstCls!.name} starting equipment`, addSpec, out);
+  const wantsGold = char.settings.startingGear === 'gold';
+  const hasGoldOption = (groups: any[] | undefined) => (groups ?? []).some((g: Any) => Object.keys(g).some((k) => k !== '_' && isGoldOnly(g[k])));
+  out.goldAvailable = !!se?.goldAlternative || hasGoldOption(se?.defaultData) || hasGoldOption(bg?.startingEquipment);
+
+  // 2014 rules: starting wealth by class replaces both class and background equipment.
+  if (wantsGold && se?.goldAlternative) {
+    out.goldDice = parseGoldDice(se.goldAlternative);
+    out.notes.push(`Instead of equipment you start with ${stripTags(se.goldAlternative)} GP (${firstCls!.name}). Roll it below or enter your amount under Coins.`);
+    return out;
   }
-  if (bg?.startingEquipment) processGroups(view, bg.startingEquipment, 'equip:bg', `${bg.name} starting equipment`, addSpec, out);
+  // 2024 rules: each package has a gold-only option; take it automatically.
+  if (se) processGroups(view, se.defaultData, 'equip:class', `${firstCls!.name} starting equipment`, addSpec, out, wantsGold);
+  if (bg?.startingEquipment) processGroups(view, bg.startingEquipment, 'equip:bg', `${bg.name} starting equipment`, addSpec, out, wantsGold);
   return out;
 }

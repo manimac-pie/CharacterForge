@@ -17,6 +17,8 @@ export interface Settings {
   startingGear: 'equipment' | 'gold';
   dataUrl: string;
   imageUrl: string;
+  /** Homebrew / third-party files: paths in 5etools' homebrew repo or full URLs. */
+  homebrew: string[];
 }
 
 export const CORE_SOURCES: Record<Edition, string[]> = {
@@ -36,6 +38,7 @@ export function defaultSettings(edition: Edition = '2024'): Settings {
     startingGear: 'equipment',
     dataUrl: DEFAULT_DATA_URL,
     imageUrl: DEFAULT_IMAGE_URL,
+    homebrew: [],
   };
 }
 

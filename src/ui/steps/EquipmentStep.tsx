@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { refOf } from '../../data/util';
+import { refOf, rollDice } from '../../data/util';
 import { useApp } from '../context';
 import { StepChoices } from './common';
 
@@ -11,9 +11,49 @@ export function EquipmentStep() {
   const matches = q.length >= 2 ? view.items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
   const setExtra = (fn: (e: typeof extra) => typeof extra) => setChar((c) => ({ ...c, equipment: { ...c.equipment, extra: fn(c.equipment.extra) } }));
   const coins = char.equipment.coins;
+  const mode = char.settings.startingGear;
+  const setMode = (m: 'equipment' | 'gold') => setChar((c) => ({ ...c, settings: { ...c.settings, startingGear: m } }));
+  const rollGold = () => {
+    const d = gear.goldDice;
+    if (!d) return;
+    const total = rollDice(d.count, d.faces).reduce((a, b) => a + b, 0) * d.mult;
+    setChar((c) => ({ ...c, equipment: { ...c.equipment, coins: { ...c.equipment.coins, gp: total } } }));
+  };
 
   return (
     <div className="stack">
+      <div className="panel pad">
+        <h3>How do you want to start?</h3>
+        <p className="small muted" style={{ margin: '6px 0 10px' }}>
+          Take the equipment your class and background give you, or start with gold and buy your own gear.
+        </p>
+        <div className="seg">
+          <button className={mode !== 'gold' ? 'on' : ''} onClick={() => setMode('equipment')}>
+            Starting equipment
+          </button>
+          <button className={mode === 'gold' ? 'on' : ''} onClick={() => setMode('gold')} disabled={!gear.goldAvailable && mode !== 'gold'}>
+            Starting gold
+          </button>
+        </div>
+        {!gear.goldAvailable && mode !== 'gold' && <p className="xs muted">Choose a class and background first to see the gold option.</p>}
+        {mode === 'gold' && gear.goldDice && (
+          <div className="row wrap" style={{ marginTop: 12 }}>
+            <button className="btn sm" onClick={rollGold}>
+              🎲 Roll {gear.goldDice.text} GP
+            </button>
+            <span className="small">
+              Gold: <b>{coins.gp} GP</b> <span className="muted">(you can also type it under Coins)</span>
+            </span>
+          </div>
+        )}
+        {mode === 'gold' && !gear.goldDice && gear.cp > 0 && (
+          <p className="small" style={{ marginTop: 12 }}>
+            You take the gold option from your class and background: <b>{gear.cp / 100} GP</b>.
+          </p>
+        )}
+      </div>
+
+      {(mode !== 'gold' || gear.items.length > 0 || sheet.analysis.specs.some((x) => x.step === 'equipment')) && (
       <div className="panel pad">
         <h3>Starting equipment</h3>
         {gear.notes.map((n, i) => (
@@ -32,6 +72,8 @@ export function EquipmentStep() {
           </>
         )}
       </div>
+
+      )}
 
       <div className="panel pad">
         <h3>More items</h3>

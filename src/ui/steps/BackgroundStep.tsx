@@ -2,7 +2,7 @@ import { refOf } from '../../data/util';
 import { Art, fluffArt } from '../Art';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { StepChoices, sourceName, useEntityFilter } from './common';
+import { StepChoices, sourceAbbr, sourceName, useEntityFilter } from './common';
 
 export function BackgroundStep() {
   const { view, char, setChar, sheet, ui } = useApp();
@@ -23,7 +23,7 @@ export function BackgroundStep() {
               <li key={ref}>
                 <button className={char.background === ref ? 'on' : ''} onClick={() => setChar((c) => ({ ...c, background: ref }))}>
                   {b.name}
-                  <span className="src">{b.source}</span>
+                  <span className="src">{sourceAbbr(view, b.source)}</span>
                 </button>
               </li>
             );

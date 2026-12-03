@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import { DEFAULT_DATA_URL, DEFAULT_IMAGE_URL, type GameData, type SourceInfo } from '../data/loader';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { GameData, SourceInfo } from '../data/loader';
 import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, type Edition, type Settings } from '../model/settings';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
+import { HomebrewPanel } from './HomebrewPanel';
 
 interface Props {
   data: GameData;
@@ -12,6 +13,9 @@ interface Props {
   isNew: boolean;
   onCancel: () => void;
   onSave: (s: Settings) => void;
+  /** Tells the app which homebrew to load while settings are open. */
+  onBrewChange: (list: string[]) => void;
+  loadingBrew: boolean;
 }
 
 const GROUPS: { id: string; label: string; match: (g: string) => boolean }[] = [
@@ -19,6 +23,7 @@ const GROUPS: { id: string; label: string; match: (g: string) => boolean }[] = [
   { id: 'supplement', label: 'Supplements', match: (g) => g === 'supplement' || g === 'supplement-alt' },
   { id: 'setting', label: 'Settings', match: (g) => g === 'setting' || g === 'setting-alt' },
   { id: 'adventure', label: 'Adventures', match: (g) => g === 'adventure' },
+  { id: 'homebrew', label: 'Homebrew & third-party', match: (g) => g === 'homebrew' },
   { id: 'other', label: 'Other', match: () => true },
 ];
 const HIDDEN_GROUPS = new Set(['screen', 'recipe', 'homecraft']);
@@ -27,8 +32,27 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   return <button className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
 
-export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave }: Props) {
+export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave, onBrewChange, loadingBrew }: Props) {
   const [s, setS] = useState<Settings>(initial);
+  // Load homebrew as soon as it's added, so its books can be picked right away.
+  useEffect(() => onBrewChange(s.homebrew), [s.homebrew, onBrewChange]);
+  // Switch on the books of newly added homebrew (matching the current edition).
+  const handledBrews = useRef(new Set(initial.homebrew));
+  useEffect(() => {
+    const fresh = data.sources.filter((x) => x.group === 'homebrew' && x.brew && s.homebrew.includes(x.brew) && !handledBrews.current.has(x.brew));
+    if (!fresh.length) return;
+    const ed = s.edition === '2024' ? 'one' : 'classic';
+    const enable = fresh.filter((x) => !x.edition || x.edition === ed).map((x) => x.id);
+    fresh.forEach((x) => handledBrews.current.add(x.brew!));
+    if (enable.length) setS((p) => ({ ...p, sources: [...new Set([...p.sources, ...enable])] }));
+  }, [data.sources, s.homebrew, s.edition]);
+  const setHomebrew = (list: string[]) =>
+    setS((p) => {
+      const removed = p.homebrew.filter((x) => !list.includes(x));
+      const removedSources = new Set(data.sources.filter((x) => x.brew && removed.includes(x.brew)).map((x) => x.id));
+      removed.forEach((r) => handledBrews.current.delete(r));
+      return { ...p, homebrew: list, sources: p.sources.filter((x) => !removedSources.has(x)) };
+    });
   const [filter, setFilter] = useState('');
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
@@ -79,6 +103,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
         </button>
       </div>
       <div className="settings-grid">
+        <div className="stack">
         <div className="panel pad">
           <div className="sec-title">
             <h3>Rules edition</h3>
@@ -119,14 +144,14 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
               g.list.length > 0 && (
                 <div className="book-group" key={g.id}>
                   <h4>{g.label}</h4>
-                  {g.id === 'adventure' || g.id === 'other' ? (
+                  {g.id === 'adventure' || g.id === 'other' || g.id === 'homebrew' ? (
                     <>
                       <div className="booklist">
                         {(showAll[g.id] || filter ? g.list : g.list.slice(0, 8)).map((src) => (
                           <label className="check" key={src.id}>
                             <input type="checkbox" checked={s.sources.includes(src.id)} onChange={() => toggleSource(src.id)} />
                             {src.name}
-                            <span className="src">{src.id}</span>
+                            <span className="src">{src.abbreviation ?? src.id}</span>
                           </label>
                         ))}
                       </div>
@@ -158,6 +183,8 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
           )}
         </div>
 
+        <HomebrewPanel homebrew={s.homebrew} onChange={setHomebrew} sources={data.sources} loading={loadingBrew} errors={data.brewErrors ?? []} />
+        </div>
         <div className="stack">
           <div className="panel pad">
             <div className="sec-title">
@@ -216,7 +243,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
           </div>
           <div className="panel pad">
             <div className="sec-title">
-              <h3>Hit points &amp; gear</h3>
+              <h3>Hit points</h3>
             </div>
             <div className="small muted" style={{ marginBottom: 4 }}>
               HP when leveling up
@@ -233,37 +260,6 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
                 {l}
               </label>
             ))}
-            <div className="small muted" style={{ margin: '10px 0 4px' }}>
-              Starting gear
-            </div>
-            <label className="check">
-              <input type="radio" name="gear" checked={s.startingGear === 'equipment'} onChange={() => set('startingGear', 'equipment')} />
-              Class &amp; background equipment
-            </label>
-            <label className="check">
-              <input type="radio" name="gear" checked={s.startingGear === 'gold'} onChange={() => set('startingGear', 'gold')} />
-              Starting gold instead of class equipment
-            </label>
-          </div>
-          <div className="panel pad">
-            <div className="sec-title">
-              <h3>Advanced</h3>
-            </div>
-            <label className="field">
-              Data source URL
-              <input className="input" value={s.dataUrl} onChange={(e) => set('dataUrl', e.target.value)} />
-            </label>
-            <label className="field" style={{ marginTop: 10 }}>
-              Image source URL
-              <input className="input" value={s.imageUrl} onChange={(e) => set('imageUrl', e.target.value)} />
-            </label>
-            <button
-              className="link"
-              style={{ marginTop: 8 }}
-              onClick={() => setS((p) => ({ ...p, dataUrl: DEFAULT_DATA_URL, imageUrl: DEFAULT_IMAGE_URL }))}
-            >
-              Reset to defaults
-            </button>
           </div>
         </div>
       </div>

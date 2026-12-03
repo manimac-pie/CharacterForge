@@ -3,7 +3,7 @@ import { variantOptions } from '../../rules/analyze';
 import { Art, fluffArt, initials } from '../Art';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { AppliedList, FilterBar, StepChoices, sourceName, useEntityFilter } from './common';
+import { AppliedList, FilterBar, StepChoices, sourceAbbr, sourceName, useEntityFilter } from './common';
 
 const SIZE: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large' };
 
@@ -27,7 +27,7 @@ export function SpeciesStep() {
               <Art art={fluffArt(view, 'race', r)} show={ui.showArt} mono={initials(r.name)} />
               <div className="nm">
                 {r.name}
-                <span>{r.source}</span>
+                <span>{sourceAbbr(view, r.source)}</span>
               </div>
             </button>
           );
@@ -79,7 +79,7 @@ export function SpeciesStep() {
                       onClick={() => setChar((c) => ({ ...c, speciesVariant: c.speciesVariant === v.value ? undefined : v.value }))}
                     >
                       {v.label}
-                      {v.entity.source !== base.source && <small>{v.entity.source}</small>}
+                      {v.entity.source !== base.source && <small>{sourceAbbr(view, v.entity.source)}</small>}
                     </button>
                   ))}
                 </div>

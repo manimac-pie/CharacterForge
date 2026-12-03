@@ -4,12 +4,31 @@ import { type Any, lcKey } from './util';
 
 export const DEFAULT_DATA_URL = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/data/';
 export const DEFAULT_IMAGE_URL = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-img/main/';
+/** 5etools' community homebrew & third-party repository (same JSON format). */
+export const HOMEBREW_URL = 'https://raw.githubusercontent.com/TheGiddyLimit/homebrew/master/';
+
+/** A homebrew entry in settings is either a path inside the homebrew repo ("collection/Avantris; Crooked Moon.json") or a full URL. */
+export function homebrewUrl(entry: string): string {
+  if (/^https?:\/\//i.test(entry)) return entry;
+  return HOMEBREW_URL + entry.split('/').map(encodeURIComponent).join('/');
+}
+
+export function homebrewLabel(entry: string): string {
+  const file = decodeURIComponent(entry.split('/').pop() ?? entry).replace(/\.json$/i, '');
+  return file;
+}
 
 export interface SourceInfo {
   id: string;
   name: string;
   group: string;
   published?: string;
+  /** Short label shown in lists (homebrew abbreviations like "TCM'24"). */
+  abbreviation?: string;
+  /** For homebrew: the settings entry the source came from. */
+  brew?: string;
+  /** Edition guessed from the book's name ("(2024)", "'14"…). */
+  edition?: 'classic' | 'one';
 }
 
 export interface GameData {
@@ -34,6 +53,8 @@ export interface GameData {
     /** Keyed by "name|raceName|raceSource" (lowercase). */
     raceFeature: Map<string, Any>;
   };
+  /** Homebrew files that failed to load. */
+  brewErrors?: string[];
   /** Fluff (lore text + images) keyed by lcKey(name, source). */
   fluff: { race: Map<string, Any>; background: Map<string, Any>; class: Map<string, Any> };
 }
@@ -44,13 +65,37 @@ function joinUrl(base: string, path: string): string {
   return base.replace(/\/+$/, '') + '/' + path;
 }
 
-async function getJson(base: string, path: string, optional = false): Promise<any> {
-  const res = await fetch(joinUrl(base, path));
-  if (!res.ok) {
-    if (optional) return {};
-    throw new Error(`Failed to load ${path} (${res.status})`);
+// Responses are cached for the page's lifetime, so adding homebrew doesn't re-download the official data.
+const jsonCache = new Map<string, Promise<any>>();
+
+async function fetchJsonCached(url: string, optional: boolean): Promise<any> {
+  let p = jsonCache.get(url);
+  if (!p) {
+    p = fetch(url).then(async (res) => {
+      if (!res.ok) {
+        const err = new Error(`Failed to load ${url.split('/').slice(-2).join('/')} (${res.status})`);
+        (err as any).status = res.status;
+        throw err;
+      }
+      return res.json();
+    });
+    jsonCache.set(url, p);
+    p.catch(() => jsonCache.delete(url));
   }
-  return res.json();
+  try {
+    return await p;
+  } catch (e) {
+    if (optional) return {};
+    throw e;
+  }
+}
+
+async function getJson(base: string, path: string, optional = false): Promise<any> {
+  return fetchJsonCached(joinUrl(base, path), optional);
+}
+
+export function fetchJson(url: string): Promise<any> {
+  return fetchJsonCached(url, false);
 }
 
 export function classFeatureKey(name: string, className: string, classSource: string, level: number | string, source?: string): string {
@@ -94,7 +139,7 @@ export function parseSubclassFeatureRef(ref: string) {
 
 const byNameSource = (t: Any, c: Any) => t.name === c.name && t.source === c.source;
 
-export async function loadGameData(base: string, onProgress: Progress = () => {}): Promise<GameData> {
+export async function loadGameData(base: string, onProgress: Progress = () => {}, homebrew: string[] = []): Promise<GameData> {
   const [classIndex, spellIndex] = await Promise.all([getJson(base, 'class/index.json'), getJson(base, 'spells/index.json')]);
   const files: string[] = [
     'books.json',
@@ -121,16 +166,89 @@ export async function loadGameData(base: string, onProgress: Progress = () => {}
   ]);
   files.push(...optional);
   let done = 0;
-  onProgress(0, files.length, 'Starting…');
+  const total = files.length + homebrew.length;
+  onProgress(0, total, 'Starting…');
   const raw: Record<string, any> = {};
-  await Promise.all(
-    files.map(async (f) => {
+  const brews: { entry: string; json: any }[] = [];
+  const brewErrors: string[] = [];
+  await Promise.all([
+    ...files.map(async (f) => {
       raw[f] = await getJson(base, f, optional.has(f));
       done++;
-      onProgress(done, files.length, f);
+      onProgress(done, total, f);
     }),
-  );
-  return processRaw(raw);
+    ...homebrew.map(async (entry) => {
+      try {
+        brews.push({ entry, json: await fetchJson(homebrewUrl(entry)) });
+      } catch (e) {
+        brewErrors.push(`${homebrewLabel(entry)}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      done++;
+      onProgress(done, total, entry);
+    }),
+  ]);
+  // Keep the settings order so results are stable
+  brews.sort((a, b) => homebrew.indexOf(a.entry) - homebrew.indexOf(b.entry));
+  const merged = { ...raw };
+  const brewSources: SourceInfo[] = [];
+  brews.forEach((b, i) => brewSources.push(...mergeBrew(merged, b.json, b.entry, i)));
+  const data = processRaw(merged);
+  data.sources.push(...brewSources);
+  data.brewErrors = brewErrors;
+  return data;
+}
+
+/** Where each homebrew key goes in the official file layout. */
+const BREW_TARGETS: Record<string, [string, string]> = {
+  race: ['races.json', 'race'],
+  subrace: ['races.json', 'subrace'],
+  background: ['backgrounds.json', 'background'],
+  feat: ['feats.json', 'feat'],
+  optionalfeature: ['optionalfeatures.json', 'optionalfeature'],
+  item: ['items.json', 'item'],
+  baseitem: ['items-base.json', 'baseitem'],
+  language: ['languages.json', 'language'],
+  raceFluff: ['fluff-races.json', 'raceFluff'],
+  backgroundFluff: ['fluff-backgrounds.json', 'backgroundFluff'],
+  foundryRaceFeature: ['foundry-races.json', 'raceFeature'],
+  foundryFeat: ['foundry-feats.json', 'feat'],
+  foundryOptionalfeature: ['foundry-optionalfeatures.json', 'optionalfeature'],
+  foundryClassFeature: ['class/foundry.json', 'classFeature'],
+  foundrySubclassFeature: ['class/foundry.json', 'subclassFeature'],
+};
+
+function guessEdition(name: string, abbr: string): 'classic' | 'one' | undefined {
+  const t = `${name} ${abbr}`;
+  if (/2024|'24\b|\b5\.5|\b2024e/i.test(t)) return 'one';
+  if (/2014|'14\b/i.test(t)) return 'classic';
+  return undefined;
+}
+
+/** Merges a homebrew file into the raw official data (without mutating cached official JSON). Returns its sources. */
+function mergeBrew(raw: Record<string, any>, brew: any, entry: string, idx: number): SourceInfo[] {
+  const metaSources: any[] = brew?._meta?.sources ?? [];
+  const sources: SourceInfo[] = metaSources.map((m) => ({
+    id: m.json,
+    name: m.full ?? m.json,
+    abbreviation: m.abbreviation,
+    group: 'homebrew',
+    brew: entry,
+    edition: guessEdition(m.full ?? '', m.abbreviation ?? ''),
+  }));
+  const edBySource = new Map(sources.map((x) => [x.id, x.edition]));
+  const tag = (list: any[]) =>
+    list.map((e) => (e && typeof e === 'object' && !e.edition && edBySource.get(e.source) ? { ...e, edition: edBySource.get(e.source) } : e));
+  const push = (file: string, key: string, items: any[]) => {
+    raw[file] = { ...(raw[file] ?? {}), [key]: [...(raw[file]?.[key] ?? []), ...items] };
+  };
+  for (const [k, v] of Object.entries(brew ?? {})) {
+    if (!Array.isArray(v) || !v.length) continue;
+    if (BREW_TARGETS[k]) push(BREW_TARGETS[k][0], BREW_TARGETS[k][1], tag(v));
+    else if (k === 'spell') push(`spells/homebrew-${idx}.json`, 'spell', tag(v));
+    else if (k === 'class' || k === 'classFeature' || k === 'subclass' || k === 'subclassFeature') push(`class/class-homebrew-${idx}.json`, k, tag(v));
+    else if (k === 'classFluff' || k === 'subclassFluff') push(`class/fluff-class-homebrew-${idx}.json`, 'classFluff', v);
+  }
+  return sources;
 }
 
 export function processRaw(raw: Record<string, any>): GameData {

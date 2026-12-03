@@ -33,23 +33,37 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const dataUrl = char?.settings.dataUrl ?? draftSettings.dataUrl;
+  // While Settings is open, load the homebrew being edited there so its books can be picked immediately.
+  const [brewDraft, setBrewDraft] = useState<string[] | null>(null);
+  const activeBrew = (screen === 'settings' && brewDraft) || char?.settings.homebrew || draftSettings.homebrew || [];
+  const dataKey = `${dataUrl}\n${activeBrew.join('\n')}`;
+  const [dataLoading, setDataLoading] = useState(false);
 
   useEffect(() => {
-    if (dataUrl === loadedUrl) return;
+    if (dataKey === loadedUrl) return;
     let cancelled = false;
     setLoadError(null);
-    setData(null);
-    loadGameData(dataUrl, (done, total) => !cancelled && setProgress({ done, total }))
+    setDataLoading(true);
+    // Keep showing the current data while homebrew loads; official files are cached.
+    loadGameData(dataUrl, (done, total) => !cancelled && setProgress({ done, total }), activeBrew)
       .then((d) => {
         if (cancelled) return;
         setData(d);
-        setLoadedUrl(dataUrl);
+        setLoadedUrl(dataKey);
+        setDataLoading(false);
+        if (d.brewErrors?.length) setBanner({ kind: 'warn', text: "Some homebrew couldn't be loaded:", notes: d.brewErrors });
       })
-      .catch((e: unknown) => !cancelled && setLoadError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setDataLoading(false);
+        setLoadError(e instanceof Error ? e.message : String(e));
+      });
     return () => {
       cancelled = true;
     };
-  }, [dataUrl, loadedUrl]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataKey, loadedUrl]);
+  const onBrewChange = useCallback((list: string[]) => setBrewDraft(list), []);
 
   const settings = char?.settings ?? draftSettings;
   const view = useMemo(() => (data ? makeView(data, settings) : null), [data, settings]);
@@ -206,8 +220,16 @@ export default function App() {
           ui={ui}
           setUi={setUi}
           isNew={settingsFrom === 'new' || !char}
-          onCancel={() => setScreen(char ? 'wizard' : 'home')}
-          onSave={saveSettings}
+          onCancel={() => {
+            setBrewDraft(null);
+            setScreen(char ? 'wizard' : 'home');
+          }}
+          onSave={(s) => {
+            setBrewDraft(null);
+            saveSettings(s);
+          }}
+          onBrewChange={onBrewChange}
+          loadingBrew={dataLoading}
         />
       ) : screen === 'home' || !data ? (
         <Home

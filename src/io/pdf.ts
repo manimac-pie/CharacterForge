@@ -137,6 +137,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     [
       p.armor.length ? `Armor: ${p.armor.join(', ')}` : '',
       p.weapons.length ? `Weapons: ${p.weapons.join(', ')}` : '',
+      sheet.masteries.length ? `Weapon Mastery: ${sheet.masteries.map((m) => `${m.weaponName} (${m.mastery})`).join(', ')}` : '',
       p.tools.length ? `Tools: ${p.tools.join(', ')}` : '',
       p.languages.length ? `Languages: ${p.languages.join(', ')}` : '',
     ]

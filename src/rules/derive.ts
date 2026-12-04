@@ -60,6 +60,8 @@ export interface Sheet {
   defenses: { resist: string[]; immune: string[]; conditionImmune: string[] };
   /** Automatic effects applied from 5etools' structured (Foundry) data. */
   applied: { from: string; text: string }[];
+  /** Chosen weapon masteries with the mastery property's rules text. */
+  masteries: { weapon: string; weaponName: string; mastery: string; entries: unknown[] }[];
   ac: number;
   acNote: string;
   hpMax: number;
@@ -230,7 +232,13 @@ export function derive(char: Character, view: DataView): Sheet {
       name: w.name,
       bonus: signed(bonus),
       damage: w.dmg1 ? `${w.dmg1}${dmgMod} ${DMG_TYPES[w.dmgType] ?? ''}`.trim() : '',
-      notes: [w.range ? `range ${w.range}` : '', props(w).includes('V') && w.dmg2 ? `versatile ${w.dmg2}` : ''].filter(Boolean).join(', '),
+      notes: [
+        w.range ? `range ${w.range}` : '',
+        props(w).includes('V') && w.dmg2 ? `versatile ${w.dmg2}` : '',
+        g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === w.name.toLowerCase()) ? `mastery: ${g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === w.name.toLowerCase())!.mastery}` : '',
+      ]
+        .filter(Boolean)
+        .join(', '),
     });
   }
 
@@ -311,6 +319,10 @@ export function derive(char: Character, view: DataView): Sheet {
       conditionImmune: [...g.conditionImmune].map(titleCase),
     },
     applied: g.applied,
+    masteries: g.weaponMasteries.map((m) => ({
+      ...m,
+      entries: (view.data.itemMasteries.find((x) => x.name === m.mastery && x.source === 'XPHB') ?? view.data.itemMasteries.find((x) => x.name === m.mastery))?.entries ?? [],
+    })),
     ac,
     acNote,
     hpMax,

@@ -275,6 +275,7 @@ export function ReviewStep() {
             <div className="small">
               {s.profs.armor.length > 0 && <div>Armor: {s.profs.armor.join(', ')}</div>}
               {s.profs.weapons.length > 0 && <div>Weapons: {s.profs.weapons.join(', ')}</div>}
+              {s.masteries.length > 0 && <div>Weapon Mastery: {s.masteries.map((m) => `${m.weaponName} (${m.mastery})`).join(', ')}</div>}
               {s.profs.tools.length > 0 && <div>Tools: {s.profs.tools.join(', ')}</div>}
               {s.profs.languages.length > 0 && <div>Languages: {s.profs.languages.join(', ')}</div>}
             </div>

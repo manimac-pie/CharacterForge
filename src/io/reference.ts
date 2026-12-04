@@ -192,6 +192,19 @@ export function buildReference(sheet: Sheet): Reference {
     if (!g.items.some((x) => x.name === f.name)) g.items.push({ name: f.name, level: f.level, blocks: entriesToBlocks(f.entries ?? []) });
   }
 
+  // Weapon mastery properties for the chosen weapons (2024)
+  if (sheet.masteries.length) {
+    const seen = new Set<string>();
+    const items: RefFeature[] = [];
+    for (const m of sheet.masteries) {
+      const weapons = sheet.masteries.filter((x) => x.mastery === m.mastery).map((x) => x.weaponName);
+      if (seen.has(m.mastery)) continue;
+      seen.add(m.mastery);
+      items.push({ name: `${m.mastery} (${weapons.join(', ')})`, blocks: entriesToBlocks(m.entries) });
+    }
+    featureGroups.push({ title: 'Weapon mastery properties', items });
+  }
+
   // Spells from every caster class plus always-prepared / innate spells
   const rows: { s: Any; from: string }[] = [];
   for (const sc of sheet.spellcasting) {

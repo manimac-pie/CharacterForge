@@ -57,6 +57,17 @@ export function SpeciesStep() {
                 </div>
               )}
             </div>
+            <div className="tabs-inline" role="tablist">
+              <button className={tab === 'traits' ? 'on' : ''} onClick={() => setTab('traits')} role="tab" aria-selected={tab === 'traits'}>
+                Traits
+              </button>
+              {fluff && (
+                <button className={tab === 'lore' ? 'on' : ''} onClick={() => setTab('lore')} role="tab" aria-selected={tab === 'lore'}>
+                  Lore
+                </button>
+              )}
+            </div>
+            <div className="entries">{tab === 'traits' || !fluff ? <Entries entries={sp.entries} view={view} /> : <Lore fluff={fluff} view={view} max={99} />}</div>
             {variants.length > 0 && (
               <div className={`choice ${char.speciesVariant ? '' : 'need'}`}>
                 <div className="q">
@@ -79,18 +90,6 @@ export function SpeciesStep() {
             )}
             <StepChoices step="species" />
             <AppliedList items={sheet.applied.filter((x) => (sp.entries ?? []).some((e: { name?: string }) => e?.name === x.from))} />
-
-            <div className="tabs-inline" role="tablist">
-              <button className={tab === 'traits' ? 'on' : ''} onClick={() => setTab('traits')} role="tab" aria-selected={tab === 'traits'}>
-                Traits
-              </button>
-              {fluff && (
-                <button className={tab === 'lore' ? 'on' : ''} onClick={() => setTab('lore')} role="tab" aria-selected={tab === 'lore'}>
-                  Lore
-                </button>
-              )}
-            </div>
-            <div className="entries">{tab === 'traits' || !fluff ? <Entries entries={sp.entries} view={view} /> : <Lore fluff={fluff} view={view} max={99} />}</div>
           </div>
         </div>
       ) : (

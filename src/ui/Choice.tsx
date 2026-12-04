@@ -160,12 +160,12 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
                   <input
                     type={spec.count === 1 ? 'radio' : 'checkbox'}
                     checked={on}
-                    disabled={!on && full && spec.count > 1}
+                    disabled={!on && (o.disabled || (full && spec.count > 1))}
                     onChange={() => toggle(o.value)}
                     onClick={(e) => e.stopPropagation()}
                     aria-label={o.label}
                   />
-                  <span onClick={() => (!full || on || spec.count === 1) && toggle(o.value)}>{o.label}</span>
+                  <span onClick={() => (on || (!o.disabled && (!full || spec.count === 1))) && toggle(o.value)}>{o.label}</span>
                   {o.detail && <span className="d">{o.detail}</span>}
                 </li>
               );
@@ -176,7 +176,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
         <div className="desc entries">
           {shown ? (
             <>
-              <h4>{shown.label}</h4>
+              <h4>{shown.entity?.name && spec.kind === 'item' ? shown.entity.name : shown.label}</h4>
               {shown.entity && <OptionMeta e={shown.entity} />}
               <Entries entries={shown.entity?.entries} view={view} />
               {shown.entity?.entriesHigherLevel && <Entries entries={shown.entity.entriesHigherLevel} view={view} />}

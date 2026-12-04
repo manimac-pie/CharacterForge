@@ -35,7 +35,6 @@ export function BackgroundStep() {
             <div className="row wrap" style={{ marginTop: 6 }}>
               <span className="tag acc">{sourceName(view, bg.source)}</span>
             </div>
-            <StepChoices step="background" />
             <div className="tabs-inline" role="tablist">
               <button className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')} role="tab" aria-selected={tab === 'details'}>
                 Details
@@ -47,6 +46,7 @@ export function BackgroundStep() {
               )}
             </div>
             <div className="entries">{tab === 'details' || !fluff ? <Entries entries={bg.entries} view={view} /> : <Lore fluff={fluff} view={view} max={99} />}</div>
+            <StepChoices step="background" />
           </div>
         </div>
       ) : (

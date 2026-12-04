@@ -919,6 +919,46 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       }
     }
 
+    // Weapon Mastery (2024): choose kinds of weapons whose mastery property you can use
+    const masteryCount = progressionAt(cls.itemMasteriesProgression, level);
+    if (masteryCount > 0) {
+      const wmFeat = (cls.classFeatures ?? []).map((cf: any) => parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature)).find((p: any) => p.name === 'Weapon Mastery');
+      const wmLevel = wmFeat?.level ?? 1;
+      const meleeOnly = cls.name === 'Barbarian';
+      const byName = new Map<string, Any>();
+      for (const w of view.items) {
+        if (!w.weaponCategory || !Array.isArray(w.mastery) || !w.mastery.length) continue;
+        if (w.firearm || w.age) continue; // firearms need their own proficiency
+        if (meleeOnly && String(w.type ?? '').split('|')[0] !== 'M') continue;
+        const k = w.name.toLowerCase();
+        const prev = byName.get(k);
+        if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
+      }
+      const proficient = (w: Any) => g.weapons.has(String(w.weaponCategory)) || g.weapons.has(w.name.toLowerCase()) || [...g.weapons].some((x) => x.startsWith(w.name.toLowerCase()));
+      const masteryOf = (w: Any) => parseRef(String(w.mastery[0])).name;
+      const opts: Option[] = [...byName.values()]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((w) => {
+          const m = masteryOf(w);
+          const rule = view.data.itemMasteries.find((x) => x.name === m && x.source === 'XPHB') ?? view.data.itemMasteries.find((x) => x.name === m);
+          const ok = proficient(w);
+          return { value: refOf(w), label: w.name, detail: ok ? m : `${m} · not proficient`, disabled: !ok, entity: { name: `${w.name}: ${m}`, source: rule?.source ?? w.source, entries: rule?.entries ?? [] } };
+        });
+      const vals = addSpec(ctx, {
+        id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
+        step: 'class',
+        section: `${cls.name} ${wmLevel}: Weapon Mastery`,
+        label: `Choose ${masteryCount} kinds of weapons for Weapon Mastery`,
+        count: masteryCount,
+        kind: 'item',
+        options: opts,
+      });
+      for (const v of vals) {
+        const w = view.findItem(v);
+        if (w && !g.weaponMasteries.some((x) => x.weapon === v)) g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
+      }
+    }
+
     // Spellcasting
     const info = casterInfo(cls, state.sub);
     if (info) {

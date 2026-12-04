@@ -72,3 +72,19 @@ describe('json', () => {
     expect(() => importJsonText('nope')).toThrow(/not valid JSON/);
   });
 });
+
+describe('replaceClass', () => {
+  it('swaps a class in place and clears its choices', async () => {
+    const { replaceClass } = await import('../model/levels');
+    const c = newCharacter();
+    c.classes = [{ ref: 'Wizard|XPHB', subclass: 'Evoker|XPHB' }, { ref: 'Fighter|XPHB' }];
+    c.levels = [{ cls: 'Wizard|XPHB' }, { cls: 'Fighter|XPHB' }, { cls: 'Wizard|XPHB', hp: 4 }];
+    c.choices = { 'cls:Wizard|XPHB:start:skills': ['arcana'], 'spells:Wizard|XPHB:book': ['x'], 'cls:Fighter|XPHB:L1:Weapon Mastery:masteries': ['y'], 'species:size': ['M'] };
+    const r = replaceClass(c, 'Wizard|XPHB', 'Cleric|XPHB');
+    expect(r.classes).toEqual([{ ref: 'Cleric|XPHB' }, { ref: 'Fighter|XPHB' }]);
+    expect(r.levels.map((l) => l.cls)).toEqual(['Cleric|XPHB', 'Fighter|XPHB', 'Cleric|XPHB']);
+    expect(r.levels[2].hp).toBeUndefined();
+    expect(Object.keys(r.choices).sort()).toEqual(['cls:Fighter|XPHB:L1:Weapon Mastery:masteries', 'species:size']);
+    expect(replaceClass(c, 'Wizard|XPHB', 'Fighter|XPHB')).toBe(c);
+  });
+});

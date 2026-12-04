@@ -827,3 +827,8 @@ details.book-group[open] > summary::after { content: ' ▾'; }
 .class-info .ci-banner .sh-title h1 { font-size: 30px; }
 .class-info .ci-act { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .sc-read-body.sh-content { padding-top: 10px; }
+
+/* back to the picker page */
+.backlink { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px; padding: 4px 2px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
+.backlink:hover { color: var(--ink); text-decoration: underline; }
+.sp-head .chips .chip { font-size: 12px; padding: 3px 10px; }

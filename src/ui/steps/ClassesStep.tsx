@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from 'react';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
-import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel } from '../../model/levels';
+import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
@@ -21,13 +21,14 @@ function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, nu
   return Object.fromEntries(Object.entries(sheet.abilities).map(([k, v]) => [k, v.score])) as Record<Ability, number>;
 }
 
-function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdded?: (ref: string) => void; inline?: boolean }) {
+function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => void; onAdded?: (ref: string) => void; inline?: boolean; replace?: string }) {
   const { view, char, setChar, sheet, ui } = useApp();
   const scores = scoresOf(sheet);
-  const isMulti = char.levels.length > 0;
+  const isMulti = replace ? char.classes.length > 1 : char.levels.length > 0;
   const current = char.classes.map((c) => c.ref);
-  const [focus, setFocus] = useState<string | undefined>(() => view.classes.map(refOf).find((r) => !current.includes(r)));
-  const existingProblems = isMulti ? sheet.analysis.classes.map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
+  const replacing = replace ? view.findClass(replace) : undefined;
+  const [focus, setFocus] = useState<string | undefined>(() => replace ?? view.classes.map(refOf).find((r) => !current.includes(r)));
+  const existingProblems = isMulti ? sheet.analysis.classes.filter((st) => st.ref !== replace).map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
   const cls = focus ? view.findClass(focus) : undefined;
 
   const phone = useIsPhone();
@@ -37,7 +38,7 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
     if (phone) setSheetOpen(true);
   };
   const choose = (ref: string) => {
-    setChar((c) => addClass(c, ref));
+    setChar((c) => (replace ? replaceClass(c, replace, ref) : addClass(c, ref)));
     onAdded?.(ref);
     onClose?.();
   };
@@ -57,7 +58,7 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
                 {sourceAbbr(view, c.source)} · d{c.hd?.faces ?? '?'}
               </div>
               {have ? (
-                <div className="req ok">✓ already taken ({classLevel(char, ref)})</div>
+                <div className="req ok">{ref === replace ? '● current class' : `✓ already taken (${classLevel(char, ref)})`}</div>
               ) : isMulti ? (
                 problem ? (
                   <div className="req no">✗ needs {problem}</div>
@@ -76,7 +77,7 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
   const problem = cls && isMulti ? multiclassProblem(cls, scores) : null;
   const button = cls && (
     <button className="btn" disabled={have || char.levels.length >= 20} onClick={() => choose(focus!)}>
-      {have ? `${cls.name} already taken` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
+      {focus === replace ? `Your current class` : have ? `${cls.name} already taken` : replace ? `Switch to ${cls.name}` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
     </button>
   );
   const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}. You can still add it, but it will be flagged.</div>;
@@ -120,8 +121,20 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
     return (
       <div className="panel cp">
         <div className="pad" style={{ paddingBottom: 0 }}>
-          <h3>Choose your starting class</h3>
-          <p className="small muted">Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.</p>
+          <div className="row wrap" style={{ gap: 10 }}>
+            <h3>{replacing && char.classes.length > 1 ? `Choose a class instead of ${replacing.name}` : replacing ? 'Choose your class' : 'Choose your starting class'}</h3>
+            <div className="spacer" />
+            {replacing && (
+              <button className="btn secondary sm" onClick={onClose}>
+                Keep {replacing.name}
+              </button>
+            )}
+          </div>
+          <p className="small muted">
+            {replacing
+              ? `Picking another class keeps your ${replacing.name} levels where they are; its subclass and the choices you made for it are cleared.`
+              : 'Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.'}
+          </p>
         </div>
         <div className="cp-split">
           {grid}
@@ -133,10 +146,14 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
 
   return (
     <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="panel modal cp cp-modal" role="dialog" aria-label="Add a class">
+      <div className="panel modal cp cp-modal" role="dialog" aria-label={replacing ? `Change ${replacing.name}` : 'Add a class'}>
         <div className="modal-head">
-          <h2>Add a class</h2>
-          <span className="muted small">Multiclassing needs 13+ in the main ability of your current classes and the new one.</span>
+          <h2>{replacing ? `Change ${replacing.name}` : 'Add a class'}</h2>
+          <span className="muted small">
+            {replacing
+              ? `Your ${replacing.name} levels stay where they are in your level order. Its subclass and the choices you made for it are cleared.`
+              : 'Multiclassing needs 13+ in the main ability of your current classes and the new one.'}
+          </span>
           <div className="spacer" />
           <button className="btn secondary sm" onClick={onClose}>
             Close
@@ -160,6 +177,7 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
 export function ClassesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
   const [picker, setPicker] = useState(false);
+  const [replacing, setReplacing] = useState<string | null>(null);
   const [tab, setTab] = useState<string | undefined>();
   const [reorder, setReorder] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
@@ -222,9 +240,24 @@ export function ClassesStep() {
   });
 
   if (!char.levels.length) return <ClassPicker inline />;
+  if (replacing && order.includes(replacing))
+    return (
+      <ClassPicker
+        inline
+        replace={replacing}
+        onClose={() => setReplacing(null)}
+        onAdded={(ref) => {
+          setTab(ref);
+          setReplacing(null);
+        }}
+      />
+    );
 
   return (
     <>
+      <button className="backlink" onClick={() => active && setReplacing(active)}>
+        ‹ Back to choose class{order.length > 1 ? ` (${view.findClass(active)?.name ?? ''})` : ''}
+      </button>
       <div className="panel lv-order">
         <div className="lo-head">
           <b>Level order</b>
@@ -313,7 +346,9 @@ export function ClassesStep() {
         </div>
       )}
 
-      {active && <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} isFirst={order[0] === active} multi={order.length > 1} />}
+      {active && (
+        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} isFirst={order[0] === active} multi={order.length > 1} />
+      )}
       {picker && <ClassPicker onClose={() => setPicker(false)} onAdded={(ref) => setTab(ref)} />}
     </>
   );

@@ -264,23 +264,103 @@ export function ClassInfoBody({ cls, children }: { cls: Any; children?: ReactNod
   );
 }
 
-/** Desktop side panel version: art banner with the name on it, then the same body. */
-export function ClassInfoPanel({ cls, action, note }: { cls: Any; action?: ReactNode; note?: ReactNode }) {
-  const { view, ui } = useApp();
-  const art = fluffArt(view, 'class', cls);
+/** Desktop side panel: art banner with the name on it, the action button, then the body. */
+export function InfoPanel({ art, eyebrow, title, action, note, children }: { art?: ArtRef; eyebrow: ReactNode; title: string; action?: ReactNode; note?: ReactNode; children: ReactNode }) {
+  const { ui } = useApp();
   return (
     <div className="class-info">
       <div className="ci-banner">
-        {ui.showArt && <Art art={art} show mono={initials(cls.name)} credit />}
+        {ui.showArt && <Art art={art} show mono={initials(title)} credit />}
         <div className="sh-title">
-          <div className="eyebrow">{sourceName(view, cls.source)}</div>
-          <h1>{cls.name}</h1>
+          <div className="eyebrow">{eyebrow}</div>
+          <h1>{title}</h1>
         </div>
       </div>
       <div className="ci-act">{action}</div>
       {note}
-      <ClassInfoBody cls={cls} />
+      {children}
     </div>
+  );
+}
+
+export function ClassInfoPanel({ cls, action, note }: { cls: Any; action?: ReactNode; note?: ReactNode }) {
+  const { view } = useApp();
+  return (
+    <InfoPanel art={fluffArt(view, 'class', cls)} eyebrow={sourceName(view, cls.source)} title={cls.name} action={action} note={note}>
+      <ClassInfoBody cls={cls} />
+    </InfoPanel>
+  );
+}
+
+/* ---------------------------------------------------------------- species */
+
+const SIZE: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', H: 'Huge', G: 'Gargantuan' };
+
+export function speciesFacts(race: Any) {
+  const sp = race.speed;
+  const walk = typeof sp === 'number' ? sp : sp?.walk ?? 30;
+  const extra = typeof sp === 'object' && sp ? Object.entries(sp).filter(([k, v]) => k !== 'walk' && (typeof v === 'number' || v === true)).map(([k, v]) => `${titleCase(k)}${typeof v === 'number' ? ` ${v}` : ''}`) : [];
+  return {
+    size: (race.size ?? ['M']).map((x: string) => SIZE[x] ?? x).join(' or '),
+    speed: `${walk} ft`,
+    extra,
+    darkvision: race.darkvision as number | undefined,
+  };
+}
+
+/** Body of the species info: description, size/speed/darkvision line, traits (first lines → full text), lineages. */
+export function SpeciesInfoBody({ race, lineages }: { race: Any; lineages: string[] }) {
+  const { view } = useApp();
+  const f = speciesFacts(race);
+  const lore = firstPara(view.fluffOf('race', race)?.entries);
+  const traits = (race.entries ?? []).filter((e: any) => e && typeof e === 'object' && e.name);
+  return (
+    <>
+      {lore && <p className="lead">{lore}</p>}
+      <div className="statline">
+        <div>
+          <b>{f.size}</b>
+          <small>Size</small>
+        </div>
+        <div>
+          <b>{f.speed}</b>
+          <small>Speed</small>
+        </div>
+        <div>
+          <b>{f.darkvision ? `${f.darkvision} ft` : '—'}</b>
+          <small>Darkvision</small>
+        </div>
+      </div>
+      {f.extra.length > 0 && (
+        <dl className="train" style={{ marginBottom: 14 }}>
+          <dt>Also</dt>
+          <dd>{f.extra.join(', ')}</dd>
+        </dl>
+      )}
+      {traits.length > 0 && (
+        <div className="sh-sec">
+          <h3>Traits</h3>
+          {traits.map((t: any, i: number) => (
+            <FeatureRow key={i} name={stripTags(t.name)} entries={t.entries ?? []} />
+          ))}
+        </div>
+      )}
+      {lineages.length > 0 && (
+        <div className="sh-sec">
+          <h3>{race.edition === 'one' ? 'Lineage' : 'Subrace / variant'}</h3>
+          <p className="subs-line">
+            You choose one after picking {race.name}:{' '}
+            {lineages.map((n, i) => (
+              <span key={i}>
+                {i > 0 && ', '}
+                <b>{n}</b>
+              </span>
+            ))}
+            .
+          </p>
+        </div>
+      )}
+    </>
   );
 }
 

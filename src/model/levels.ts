@@ -88,3 +88,18 @@ export function autoOrder(c: Character): Character {
   const levels = order.flatMap((ref) => c.levels.filter((l) => l.cls === ref));
   return { ...c, levels };
 }
+
+/**
+ * Swap one class for another, keeping its levels where they are in the level order.
+ * The old class's subclass, HP rolls and choices (skills, features, spells) are cleared.
+ */
+export function replaceClass(c: Character, from: string, to: string): Character {
+  if (from === to || c.classes.some((p) => p.ref === to)) return c;
+  const owned = (id: string) => id.startsWith(`cls:${from}:`) || id.startsWith(`spells:${from}:`) || id.startsWith(`sub:${from}:`);
+  return {
+    ...c,
+    classes: c.classes.map((p) => (p.ref === from ? { ref: to } : p)),
+    levels: c.levels.map((l) => (l.cls === from ? { ...l, cls: to, hp: undefined } : l)),
+    choices: Object.fromEntries(Object.entries(c.choices).filter(([k]) => !owned(k))),
+  };
+}

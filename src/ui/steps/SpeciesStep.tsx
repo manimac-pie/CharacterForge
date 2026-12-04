@@ -7,6 +7,14 @@ import { AppliedList, MasterList, StepChoices, sourceAbbr, sourceName } from './
 
 const SIZE: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large' };
 
+/** What picking this lineage settles, shown on its button (e.g. the resistance it grants). */
+function lineageGives(v: { resist?: unknown[] }, base: { resist?: unknown[] }): string {
+  const own = (v.resist ?? []).filter((r): r is string => typeof r === 'string');
+  const baseFixed = (base.resist ?? []).filter((r): r is string => typeof r === 'string');
+  const extra = own.filter((r) => !baseFixed.includes(r));
+  return extra.map((r) => r[0].toUpperCase() + r.slice(1)).join(', ');
+}
+
 export function SpeciesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
   const [tab, setTab] = useState<'traits' | 'lore'>('traits');
@@ -82,6 +90,7 @@ export function SpeciesStep() {
                       onClick={() => setChar((c) => ({ ...c, speciesVariant: c.speciesVariant === v.value ? undefined : v.value }))}
                     >
                       {v.label}
+                      {lineageGives(v.entity, base) && <small>{lineageGives(v.entity, base)}</small>}
                       {v.entity.source !== base.source && <small>{sourceAbbr(view, v.entity.source)}</small>}
                     </button>
                   ))}

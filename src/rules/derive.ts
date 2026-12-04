@@ -4,7 +4,7 @@ import type { DataView } from '../data/view';
 import { ABILITIES, type Ability, type Any, SKILLS, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
 import type { Character, InventoryItem } from '../model/character';
 import { levelIndexInfo } from '../model/levels';
-import { type Analysis, analyze } from './analyze';
+import { type Analysis, analyze, preparesOwn } from './analyze';
 import { AC_CALCS } from './foundry';
 import { computeSlots, maxSpellLevel } from './spellcasting';
 import type { FeatureEntry, StepId } from './types';
@@ -263,7 +263,8 @@ export function derive(char: Character, view: DataView): Sheet {
       attack: pb + m(ab),
       cantrips,
       spells: list,
-      prepared: new Set((spellbook ? prepared : list).map(refOf)),
+      // Known casters (2014 Bard, Sorcerer, Ranger, Warlock) don't prepare spells, so nothing is marked prepared.
+      prepared: new Set((spellbook ? (preparesOwn(char, st.ref) ? [] : prepared) : known.length ? [] : list).map(refOf)),
       spellbook,
     });
   }

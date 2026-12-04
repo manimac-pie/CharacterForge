@@ -68,3 +68,27 @@ describe.runIf(process.env.INTEGRATION)('pdf detail pages option', () => {
     expect(without.getPageCount()).toBe(3);
   });
 });
+
+describe.runIf(process.env.INTEGRATION)('pdf hit points and wizard prepare-yourself option', () => {
+  it('fills max HP only; wizard can leave prepared spells to the player', async () => {
+    const data = await realData();
+    const settings = defaultSettings('2024');
+    const view = makeView(data, settings);
+    const c = newCharacter(settings);
+    c.classes = [{ ref: 'Wizard|XPHB' }];
+    c.levels = [{ cls: 'Wizard|XPHB' }];
+    c.choices['spells:Wizard|XPHB:book'] = ['Magic Missile|XPHB', 'Shield|XPHB'];
+    c.choices['spells:Wizard|XPHB:prepared'] = ['Magic Missile|XPHB'];
+    c.choices['spells:Wizard|XPHB:prepared-manual'] = ['1'];
+    const sheet = derive(c, view);
+    expect(sheet.analysis.specs.some((s) => s.id === 'spells:Wizard|XPHB:prepared')).toBe(false);
+    expect(sheet.warnings.some((w) => /Prepare/.test(w.text))).toBe(false);
+    expect(sheet.spellcasting[0].prepared.size).toBe(0);
+    const t = readFileSync('public/character-sheet.pdf');
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.load(await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false }));
+    const form = doc.getForm();
+    expect(form.getTextField('HPMax').getText()).toBe(String(sheet.hpMax));
+    expect(form.getTextField('HPCurrent').getText() ?? '').toBe('');
+  });
+});

@@ -77,7 +77,7 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
           {spec.options.map((o) => {
             const on = value.includes(o.value);
             return (
-              <button key={o.value} className={`chip ${on ? 'on' : ''}`} disabled={!on && spec.count > 1 && validCount >= spec.count} onClick={() => toggle(o.value)} title={o.detail}>
+              <button key={o.value} className={`chip ${on ? 'on' : ''}`} disabled={!on && (o.disabled || (spec.count > 1 && validCount >= spec.count))} onClick={() => toggle(o.value)} title={o.detail}>
                 {o.label}
                 {o.detail && <small>{o.detail}</small>}
               </button>

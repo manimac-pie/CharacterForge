@@ -202,7 +202,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
               </div>
             );
             const selectedHere = g.list.filter((x) => s.sources.includes(x.id)).length;
-            if (g.id === 'core' || g.id === 'supplement' || g.id === 'homebrew')
+            if (g.id === 'core' || g.id === 'homebrew')
               return (
                 <div className="book-group" key={g.id}>
                   <h4>{g.label}</h4>
@@ -210,7 +210,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
                 </div>
               );
             return (
-              <details className="book-group" key={`${g.id}-${filter ? 'f' : ''}`} open={!!filter || selectedHere > 0}>
+              <details className="book-group" key={`${g.id}-${filter ? 'f' : ''}`} open={!!filter}>
                 <summary>
                   <h4>
                     {g.label} · {g.list.length}

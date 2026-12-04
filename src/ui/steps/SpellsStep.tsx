@@ -1,9 +1,10 @@
 import { ABILITY_NAMES, type Ability, signed } from '../../data/util';
 import { ChoiceList } from '../Choice';
+import { preparesOwn } from '../../rules/analyze';
 import { useApp } from '../context';
 
 export function SpellsStep() {
-  const { sheet, char } = useApp();
+  const { sheet, char, setChoice } = useApp();
   const specs = sheet.analysis.specs.filter((s) => s.step === 'spells');
   const classRefs = sheet.analysis.classes.filter((c) => c.caster).map((c) => c.ref);
   const otherSpecs = specs.filter((s) => !classRefs.some((r) => s.id.startsWith(`spells:${r}:`) || s.id.startsWith(`sub:${r}:`)));
@@ -58,6 +59,16 @@ export function SpellsStep() {
                 )}
               </div>
               <ChoiceList specs={own} emptyText="No spells to choose at this level." />
+              {sc?.spellbook && (
+                <label className="check small" style={{ marginTop: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={preparesOwn(char, st.ref)}
+                    onChange={(e) => setChoice(`spells:${st.ref}:prepared-manual`, e.target.checked ? ['1'] : [])}
+                  />
+                  Leave prepared spells for me to fill in (your spellbook spells are left unticked on the sheet)
+                </label>
+              )}
             </div>
           );
         })}

@@ -23,6 +23,10 @@ export interface ChoiceSpec {
   weights?: number[];
   /** Picks must be distinct (default true). */
   distinct?: boolean;
+  /** Optional choices never show up as "to do". */
+  optional?: boolean;
+  /** Proficiency category of the options, used to flag duplicates ('mixed' = values prefixed "skill:" / "tool:" / "lang:"). */
+  profCat?: 'skill' | 'tool' | 'language' | 'save' | 'expertise' | 'mixed';
   kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item';
 }
 

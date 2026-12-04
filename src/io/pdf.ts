@@ -112,7 +112,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   text(COMBAT.initiative, signed(sheet.initiative));
   text(COMBAT.speed, sheet.speed.replace(/ ft/g, ''));
   text(COMBAT.hpMax, sheet.hpMax);
-  text(COMBAT.hpCurrent, sheet.hpMax);
+  // Current HP is left blank for players to track themselves.
   text(COMBAT.hdTotal, sheet.hitDice);
   text(COMBAT.hd, sheet.hitDice);
   text(COMBAT.passive, sheet.passivePerception);

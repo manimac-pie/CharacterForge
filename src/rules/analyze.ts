@@ -53,6 +53,8 @@ interface Ctx {
   depth: number;
   hasCasting: boolean;
   env: FormulaEnv;
+  /** Where each proficiency came from: fixed grants and choices (used to flag duplicates). */
+  profSrc: { cat: string; value: string; owner: string; label: string; step: StepId }[];
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -75,7 +77,7 @@ function addSpec(ctx: Ctx, spec: ChoiceSpec): string[] {
   if (!spec.options.length || spec.count <= 0) return [];
   ctx.specs.push(spec);
   const vals = selected(ctx, spec);
-  if (vals.filter(Boolean).length < Math.min(spec.count, spec.options.filter((o) => !o.disabled).length)) {
+  if (!spec.optional && vals.filter(Boolean).length < Math.min(spec.count, spec.options.filter((o) => !o.disabled).length)) {
     ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${spec.label}` });
   }
   return vals;
@@ -274,8 +276,10 @@ function profChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks
         count,
         kind: cat === 'skill' || cat === 'tool' || cat === 'language' ? cat : cat === 'expertise' ? 'skill' : 'generic',
         options: optionsFor(cat, uniq(expanded)),
+        ...profTag(cat),
       });
       vals.forEach((x) => set.add(x));
+      recordProfs(ctx, cat, vals, `${id}:${cat}:${n - 1}`, section, step);
       out.push(...vals);
     } else if (k.startsWith('any') || k === 'other') {
       const count = typeof v === 'number' ? v : 1;
@@ -287,16 +291,103 @@ function profChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks
         count,
         kind: cat === 'skill' || cat === 'tool' || cat === 'language' ? cat : cat === 'expertise' ? 'skill' : 'generic',
         options: optionsFor(cat, universe(ctx, cat, k)),
+        ...profTag(cat),
       });
       vals.forEach((x) => set.add(x));
+      recordProfs(ctx, cat, vals, `${id}:${cat}:${n - 1}`, section, step);
       out.push(...vals);
     } else if (v) {
       const p = normProf(cat, k);
       set.add(p);
       out.push(p);
+      recordProfs(ctx, cat, [p], `fixed:${id}`, section, step);
     }
   }
   return out;
+}
+
+const PROF_CATS = new Set(['skill', 'tool', 'language', 'save', 'expertise']);
+function profTag(cat: ProfCat): Partial<ChoiceSpec> {
+  return PROF_CATS.has(cat) ? { profCat: cat as ChoiceSpec['profCat'] } : {};
+}
+
+function recordProfs(ctx: Ctx, cat: string, values: string[], owner: string, label: string, step: StepId) {
+  if (!PROF_CATS.has(cat)) return;
+  // Name the actual source: "Sage" instead of "Background", "Half-Orc" instead of "Species".
+  const named =
+    label === 'Background' ? ctx.view.findBackground(ctx.char.background)?.name ?? label : label === 'Species' ? ctx.view.findRace(ctx.char.species)?.name ?? label : label.replace(/: starting proficiencies$/, '');
+  for (const v of values) if (v) ctx.profSrc.push({ cat, value: v.toLowerCase(), owner, label: named, step });
+}
+
+/** "skill:arcana" → ['skill', 'arcana'] for mixed choices; otherwise [cat, value]. */
+function splitProf(cat: NonNullable<ChoiceSpec['profCat']>, value: string): [string, string] {
+  if (cat !== 'mixed') return [cat, value.toLowerCase()];
+  const [t, v] = value.split(':');
+  return [t === 'lang' ? 'language' : t, (v ?? '').toLowerCase()];
+}
+
+/**
+ * Proficiencies don't stack: grey out options you already have from elsewhere, flag a pick that
+ * duplicates another source, keep Expertise to proficient skills (once each), and offer an optional
+ * replacement when two fixed grants overlap (PHB: choose a different proficiency of the same kind).
+ */
+function finalizeProficiencies(ctx: Ctx) {
+  const order = new Map(ctx.specs.map((s, i) => [s.id, i]));
+  const earlier = (owner: string, specId: string) => owner.startsWith('fixed:') || (order.get(owner) ?? 1e9) < (order.get(specId) ?? 0);
+  for (const spec of [...ctx.specs]) {
+    if (!spec.profCat) continue;
+    const mine = new Set(ctx.char.choices[spec.id] ?? []);
+    for (const o of spec.options) {
+      const [cat, val] = splitProf(spec.profCat, o.value);
+      const other = ctx.profSrc.find((r) => r.cat === cat && r.value === val && r.owner !== spec.id);
+      if (cat === 'expertise') {
+        if (mine.has(o.value)) continue;
+        if (other) {
+          o.disabled = true;
+          o.detail = `already has Expertise (${other.label})`;
+        } else if (!ctx.g.skills.has(val) && SKILL_NAMES.includes(val)) {
+          o.disabled = true;
+          o.detail = 'not proficient';
+        } else o.detail = undefined;
+        continue;
+      }
+      if (!other) continue;
+      if (!mine.has(o.value)) {
+        o.disabled = true;
+        o.detail = `already proficient · ${other.label}`;
+      } else if (earlier(other.owner, spec.id)) {
+        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.label} is already granted by ${other.label}, choose a different one` });
+      }
+    }
+  }
+  // Two fixed grants of the same skill/tool: optionally pick a different one instead.
+  const fixed = ctx.profSrc.filter((r) => r.owner.startsWith('fixed:') && (r.cat === 'skill' || r.cat === 'tool'));
+  const seen = new Map<string, (typeof fixed)[number]>();
+  for (const r of fixed) {
+    const key = `${r.cat}:${r.value}`;
+    const first = seen.get(key);
+    if (!first) {
+      seen.set(key, r);
+      continue;
+    }
+    if (first.owner === r.owner) continue;
+    const cat = r.cat as 'skill' | 'tool';
+    const have = cat === 'skill' ? ctx.g.skills : ctx.g.tools;
+    const universeList = cat === 'skill' ? SKILL_NAMES : universe(ctx, 'tool', 'anyTool');
+    const specId = `dup:${key}`;
+    const picked = ctx.char.choices[specId] ?? [];
+    const vals = addSpec(ctx, {
+      id: specId,
+      step: r.step,
+      section: 'Duplicate proficiencies',
+      label: `${titleCase(r.value)} comes from both ${first.label} and ${r.label}, so you may choose a different ${cat} instead`,
+      count: 1,
+      optional: true,
+      kind: cat,
+      options: optionsFor(cat, universeList).map((o) => (have.has(o.value) && !picked.includes(o.value) ? { ...o, disabled: true, detail: 'already proficient' } : o)),
+    });
+    vals.forEach((v) => have.add(v));
+  }
 }
 
 /** Class starting proficiency strings ("light", "{@item shield|phb|shields}", "simple"). */
@@ -507,7 +598,11 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
       if (ch.from?.includes('anySkill')) opts.push(...skillOptions().map((o) => ({ ...o, value: `skill:${o.value}`, label: `${o.label} (skill)` })));
       if (ch.from?.includes('anyTool')) opts.push(...universe(ctx, 'tool', 'anyTool').map((t) => ({ value: `tool:${t}`, label: `${titleCase(t)} (tool)` })));
       if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: `${l} (language)` })));
-      const vals = addSpec(ctx, { id: `${id}:stl`, step, section, label: `Choose ${count} skills or tools`, count, kind: 'generic', options: opts });
+      const vals = addSpec(ctx, { id: `${id}:stl`, step, section, label: `Choose ${count} skills or tools`, count, kind: 'generic', options: opts, profCat: 'mixed' });
+      for (const v of vals) {
+        const [t, name] = v.split(':');
+        recordProfs(ctx, t === 'lang' ? 'language' : t, [name], `${id}:stl`, section, step);
+      }
       for (const v of vals) {
         const [t, name] = v.split(':');
         if (t === 'skill') ctx.g.skills.add(name);
@@ -518,8 +613,9 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
   }
   if (Array.isArray(f.expertise)) {
     const count = Object.values(f.expertise[0] ?? {}).reduce((s: number, v) => s + (typeof v === 'number' ? v : 1), 0) || 1;
-    const vals = addSpec(ctx, { id: `${id}:expertise`, step, section, label: `Choose ${count} skill${count > 1 ? 's' : ''} for Expertise`, count, kind: 'skill', options: skillOptions() });
+    const vals = addSpec(ctx, { id: `${id}:expertise`, step, section, label: `Choose ${count} skill${count > 1 ? 's' : ''} for Expertise`, count, kind: 'skill', options: skillOptions(), profCat: 'expertise' });
     vals.forEach((s) => ctx.g.expertise.add(s));
+    recordProfs(ctx, 'expertise', vals, `${id}:expertise`, section, step);
   }
   if (Array.isArray(f.feats)) featChoices(ctx, `${id}:feats`, step, section, f.feats);
   additionalSpells(ctx, `${id}:spells`, step, section, f.additionalSpells, ctx.totalLevel, `${f.name} feat`);
@@ -657,7 +753,14 @@ export function mergeSubrace(race: Any, sub: Any): Any {
 
 export function variantOptions(race: Any): { value: string; label: string; entity: Any }[] {
   const subs = (race?.subraces ?? []).map((s: Any) => ({ value: s.name ? `${s.name}|${s.source}` : `|${s.source}`, label: s.name || 'Standard', entity: s }));
-  const vers = (race?.versions ?? []).map((v: Any) => ({ value: v.name, label: String(v.name).replace(new RegExp(`^${race.name}[;,]?\\s*`), '') || v.name, entity: v }));
+  const vers = (race?.versions ?? []).map((v: Any) => ({
+    value: v.name,
+    label:
+      String(v.name)
+        .replace(new RegExp(`^${race.name}[;,]?\\s*`), '')
+        .replace(/^\((.*)\)$/, '$1') || v.name,
+    entity: v,
+  }));
   return [...subs, ...vers];
 }
 
@@ -706,7 +809,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       return ref ? scaleFromClass(view.findClass(ref), id, classLevel(char, ref)) : undefined;
     },
   };
-  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env };
+  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, profSrc: [] };
   const is2024 = char.settings.edition === '2024';
 
   // ---- Species
@@ -739,9 +842,12 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     profChoices(ctx, 'species:tools', 'species', sec, species.toolProficiencies, 'tool');
     profChoices(ctx, 'species:weapons', 'species', sec, species.weaponProficiencies, 'weapon');
     profChoices(ctx, 'species:armor', 'species', sec, species.armorProficiencies, 'armor');
-    damageList(ctx, 'species:resist', 'species', sec, species.resist, g.resist, 'damage resistance');
-    damageList(ctx, 'species:immune', 'species', sec, species.immune, g.immune, 'damage immunity');
-    damageList(ctx, 'species:ci', 'species', sec, species.conditionImmune, g.conditionImmune, 'condition immunity');
+    // Until a lineage/ancestry is picked, its defenses aren't known (e.g. Tiefling legacy → resistance).
+    if (!needsVariant) {
+      damageList(ctx, 'species:resist', 'species', sec, species.resist, g.resist, 'damage resistance');
+      damageList(ctx, 'species:immune', 'species', sec, species.immune, g.immune, 'damage immunity');
+      damageList(ctx, 'species:ci', 'species', sec, species.conditionImmune, g.conditionImmune, 'condition immunity');
+    }
     featChoices(ctx, 'species:feats', 'species', sec, species.feats, species);
     // Until a lineage/subrace is picked, its spells aren't known yet.
     if (!needsVariant) additionalSpells(ctx, 'species:spells', 'species', sec, species.additionalSpells, Math.max(1, ctx.totalLevel), species.name);
@@ -979,7 +1085,8 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${counts.cantrips} cantrips`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(spellOption) });
     if (counts.spellbook) {
       const book = addSpec(ctx, { id: `spells:${st.ref}:book`, step: 'spells', section: sec, label: `Spellbook: choose ${counts.known} spells`, count: counts.known, kind: 'spell', options: upTo });
-      addSpec(ctx, {
+      // Players may leave preparing to themselves (ticking the circles on the sheet during play).
+      if (!preparesOwn(char, st.ref)) addSpec(ctx, {
         id: `spells:${st.ref}:prepared`,
         step: 'spells',
         section: sec,
@@ -1003,6 +1110,8 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       if (problem) ctx.warnings.push({ step: 'class', text: `${st.cls.name} multiclass requirement not met: ${problem}` });
     }
   }
+
+  finalizeProficiencies(ctx);
 
   // Equipment
   const gear = equipmentChoices(ctx.view, char, classes[0]?.cls, bg, (spec) => addSpec(ctx, spec));
@@ -1151,6 +1260,11 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
       applyFoundry(ctx, foundryOf.get(v), `${base}:opt${i}:${v}`, 'class', section, st.level, `${name}: ${v}`);
     });
   });
+}
+
+/** "Leave prepared spells for me to fill in" for spellbook casters (Wizard). */
+export function preparesOwn(char: Character, classRef: string): boolean {
+  return (char.choices[`spells:${classRef}:prepared-manual`] ?? [])[0] === '1';
 }
 
 export function multiclassProblem(cls: Any, scores: Record<Ability, number>): string | null {

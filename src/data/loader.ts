@@ -44,6 +44,8 @@ export interface GameData {
   spellLookup: Any;
   items: Any[];
   languages: Any[];
+  /** Weapon mastery properties (2024): Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex. */
+  itemMasteries: Any[];
   /** 5etools' Foundry VTT data: structured entryData + active effects for features that are only text elsewhere. */
   foundry: {
     classFeature: Map<string, Any>;
@@ -356,6 +358,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     spellLookup: raw['generated/gendata-spell-source-lookup.json'] ?? {},
     items,
     languages: get('languages.json', 'language'),
+    itemMasteries: get('items-base.json', 'itemMastery'),
     fluff: {
       race: fluffMap(get('fluff-races.json', 'raceFluff')),
       background: fluffMap(get('fluff-backgrounds.json', 'backgroundFluff')),

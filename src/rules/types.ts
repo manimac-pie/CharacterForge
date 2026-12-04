@@ -80,6 +80,8 @@ export interface Grants {
   mediumDexMax: number;
   /** "Darkvision X ft, or +Y ft if you already have it." */
   darkvisionExtend: { base: number; extra: number }[];
+  /** Weapon masteries chosen (2024): weapon ref + its mastery property. */
+  weaponMasteries: { weapon: string; weaponName: string; mastery: string }[];
   /** Human-readable list of automatic effects that were applied, for display. */
   applied: { from: string; text: string }[];
 }
@@ -114,6 +116,7 @@ export function emptyGrants(): Grants {
     acBonusHeavy: 0,
     mediumDexMax: 2,
     darkvisionExtend: [],
+    weaponMasteries: [],
     applied: [],
   };
 }

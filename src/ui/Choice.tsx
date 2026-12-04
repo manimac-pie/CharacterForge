@@ -178,9 +178,9 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
           );
         })}
       </div>
-      {hasInfo && (
-        <div className={`opt-info entries ${info ? '' : 'hint'}`}>
-          {info ? <OptionInfo info={info} chosen={value.includes(shown!.value)} /> : <span>Hover or tap an option to read about it.</span>}
+      {hasInfo && info && (
+        <div className="opt-info entries">
+          <OptionInfo info={info} chosen={value.includes(shown!.value)} />
         </div>
       )}
     </>
@@ -229,7 +229,8 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
   const list = spec.options.filter(
     (o) => (!q || o.label.toLowerCase().includes(q.toLowerCase())) && (!onlySel || value.includes(o.value)) && (!level || o.detail === level),
   );
-  const shown = focus ?? spec.options.find((o) => value.includes(o.value));
+  // Nothing clicked yet: show the last chosen option, else the first one.
+  const shown = focus ?? spec.options.find((o) => value.includes(o.value)) ?? list[0];
   const selectedLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
   return (
     <>
@@ -285,7 +286,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
           </ul>
         </div>
         <div className="desc entries">
-          {shown ? <OptionInfo info={infoOf(shown) ?? { name: shown.label }} chosen={value.includes(shown.value)} /> : <span className="muted">Click a name to read its description. Tick the box to choose it.</span>}
+          {shown && <OptionInfo info={infoOf(shown) ?? { name: shown.label }} chosen={value.includes(shown.value)} />}
         </div>
       </div>
       {selectedLabels.length > 0 && <div className="selected-line muted">Chosen: {selectedLabels.join(', ')}</div>}

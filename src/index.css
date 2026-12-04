@@ -724,3 +724,36 @@ details.book-group[open] > summary::after { content: ' ▾'; }
   .sc-done { grid-template-columns: 1fr; }
   .sc-done .act { grid-column: 1; grid-row: auto; flex-direction: row; flex-wrap: wrap; }
 }
+
+/* ---- class picker: click a class to read it, then Choose ---- */
+.cp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 430px); align-items: start; }
+.cp .class-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.pick.on { border-color: var(--line-strong); box-shadow: 0 0 0 2px var(--line-strong); }
+.pick:not(.on):hover { border-color: var(--muted); }
+.cp-info { position: sticky; top: calc(var(--topbar-h, 56px) + 12px); max-height: calc(100vh - var(--topbar-h, 56px) - 24px); overflow: auto; border-left: 1px solid var(--border); padding: 18px 20px; scroll-margin-top: calc(var(--topbar-h, 56px) + 8px); }
+.class-info .ci-art { height: 170px; border-radius: 10px; margin-bottom: 12px; }
+.class-info .ci-art img { object-position: center 18%; }
+.ci-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.ci-head h2 { font-size: 26px; margin-bottom: 4px; }
+.class-info .facts { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); margin: 12px 0; }
+.fact.wide { grid-column: 1 / -1; }
+.ci-sub { font-size: 16px; margin: 12px 0 4px; }
+.cp-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+.cp-info .warnbox { margin-top: 10px; }
+.cp-modal { width: min(1200px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.cp-modal .cp-split { flex: 1; min-height: 0; }
+.cp-modal .class-grid, .cp-modal .cp-info { overflow: auto; max-height: calc(88vh - 70px); }
+.cp-modal .cp-info { position: static; }
+@media (max-width: 900px) {
+  .cp-split { grid-template-columns: minmax(0, 1fr); }
+  .cp .class-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+  .cp .pick .art { height: 90px; }
+  .cp-info { position: static; max-height: none; border-left: 0; border-top: 1px solid var(--border); padding: 14px; }
+  .class-info .ci-art { height: 130px; }
+  .cp-foot { justify-content: stretch; }
+  .cp-foot .btn { width: 100%; padding: 11px; }
+  .modal-back:has(.cp-modal) { padding: 10px; }
+  .cp-modal { max-height: 94vh; overflow: auto; }
+  .cp-modal .cp-split { overflow: visible; }
+  .cp-modal .class-grid, .cp-modal .cp-info { max-height: none; overflow: visible; }
+}

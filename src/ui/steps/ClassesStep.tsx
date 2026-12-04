@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
@@ -9,7 +9,7 @@ import { Choice, ChoiceList } from '../Choice';
 import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
+import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
 import { focusChoice } from '../focus';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
@@ -23,35 +23,37 @@ function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, nu
 
 function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdded?: (ref: string) => void; inline?: boolean }) {
   const { view, char, setChar, sheet, ui } = useApp();
-  const [hover, setHover] = useState<Any | undefined>();
   const scores = scoresOf(sheet);
   const isMulti = char.levels.length > 0;
   const current = char.classes.map((c) => c.ref);
+  const [focus, setFocus] = useState<string | undefined>(() => view.classes.map(refOf).find((r) => !current.includes(r)));
   const existingProblems = isMulti ? sheet.analysis.classes.map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
+  const cls = focus ? view.findClass(focus) : undefined;
+
+  const show = (ref: string) => {
+    setFocus(ref);
+    // Phones stack the info under the grid: bring it into view.
+    if (window.matchMedia('(max-width: 900px)').matches) setTimeout(() => document.querySelector('.cp-info')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
+  const choose = (ref: string) => {
+    setChar((c) => addClass(c, ref));
+    onAdded?.(ref);
+    onClose?.();
+  };
 
   const grid = (
     <div className="class-grid">
-      {view.classes.map((cls) => {
-        const ref = refOf(cls);
+      {view.classes.map((c) => {
+        const ref = refOf(c);
         const have = current.includes(ref);
-        const problem = isMulti ? multiclassProblem(cls, scores) : null;
+        const problem = isMulti ? multiclassProblem(c, scores) : null;
         return (
-          <button
-            key={ref}
-            className={`pick ${have ? 'have' : ''} ${problem ? 'no' : ''}`}
-            disabled={have || char.levels.length >= 20}
-            onMouseEnter={() => setHover(cls)}
-            onClick={() => {
-              setChar((c) => addClass(c, ref));
-              onAdded?.(ref);
-              onClose?.();
-            }}
-          >
-            <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} />
+          <button key={ref} className={`pick ${have ? 'have' : ''} ${problem ? 'no' : ''} ${focus === ref ? 'on' : ''}`} aria-pressed={focus === ref} onClick={() => show(ref)}>
+            <Art art={fluffArt(view, 'class', c)} show={ui.showArt} mono={initials(c.name)} />
             <div className="b">
-              <b>{cls.name}</b>
+              <b>{c.name}</b>
               <div className="xs muted">
-                {sourceAbbr(view, cls.source)} · d{cls.hd?.faces ?? '?'}
+                {sourceAbbr(view, c.source)} · d{c.hd?.faces ?? '?'}
               </div>
               {have ? (
                 <div className="req ok">✓ already taken ({classLevel(char, ref)})</div>
@@ -69,28 +71,42 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
     </div>
   );
 
-  const preview = hover && (
-    <div className="pad entries" style={{ borderTop: '1px solid var(--border)' }}>
-      <h3>{hover.name}</h3>
-      <Lore fluff={view.fluffOf('class', hover)} view={view} max={1} />
+  const have = !!focus && current.includes(focus);
+  const problem = cls && isMulti ? multiclassProblem(cls, scores) : null;
+  const button = cls && (
+    <button className="btn" disabled={have || char.levels.length >= 20} onClick={() => choose(focus!)}>
+      {have ? `${cls.name} already taken` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
+    </button>
+  );
+  const infoPanel = (
+    <div className="cp-info">
+      {cls ? (
+        <>
+          <ClassInfo cls={cls} action={button} />
+          {problem && <div className="warnbox">Multiclassing into {cls.name} needs {problem}. You can still add it, but it will be flagged.</div>}
+          <div className="cp-foot">{button}</div>
+        </>
+      ) : null}
     </div>
   );
 
   if (inline)
     return (
-      <div className="panel">
+      <div className="panel cp">
         <div className="pad" style={{ paddingBottom: 0 }}>
           <h3>Choose your starting class</h3>
           <p className="small muted">Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.</p>
         </div>
-        {grid}
-        {preview}
+        <div className="cp-split">
+          {grid}
+          {infoPanel}
+        </div>
       </div>
     );
 
   return (
     <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="panel modal" role="dialog" aria-label="Add a class">
+      <div className="panel modal cp cp-modal" role="dialog" aria-label="Add a class">
         <div className="modal-head">
           <h2>Add a class</h2>
           <span className="muted small">Multiclassing needs 13+ in the main ability of your current classes and the new one.</span>
@@ -104,9 +120,99 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
             Your current classes must also qualify: {existingProblems.map((p) => `${p.name} needs ${p.problem}`).join('; ')}
           </div>
         )}
-        {grid}
-        {preview}
+        <div className="cp-split">
+          {grid}
+          {infoPanel}
+        </div>
       </div>
+    </div>
+  );
+}
+
+const cleanProf = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? x?.full ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
+
+/** A class at a glance: facts, book lore and its level 1 features (book text). */
+function ClassInfo({ cls, action }: { cls: Any; action?: ReactNode }) {
+  const { view, ui } = useApp();
+  const sp = cls.startingProficiencies ?? {};
+  const skills = (sp.skills ?? [])[0];
+  const skillText = skills?.choose
+    ? `Choose ${skills.choose.count ?? 1}: ${(skills.choose.from ?? []).map((s: string) => titleCase(s)).join(', ')}`
+    : skills?.any
+      ? `Choose any ${skills.any}`
+      : '';
+  const primary = (cls.primaryAbility ?? []).map((o: Record<string, boolean>) => Object.keys(o).map((k) => ABILITY_NAMES[k as Ability] ?? k).join(' and ')).join(' or ');
+  const subLevel = (cls.classFeatures ?? []).map((f: Any) => (typeof f === 'string' ? undefined : f.gainSubclassFeature ? parseClassFeatureRef(f.classFeature).level : undefined)).find(Boolean);
+  const lvl1 = (cls.classFeatures ?? [])
+    .map((f: Any) => parseClassFeatureRef(typeof f === 'string' ? f : f.classFeature))
+    .filter((p: { level: number }) => p.level === 1)
+    .map((p: { name: string; className: string; classSource: string; level: number; source: string }) => view.data.classFeatures.get(classFeatureKey(p.name, p.className, p.classSource, p.level, p.source)) ?? { name: p.name });
+  const art = fluffArt(view, 'class', cls);
+  return (
+    <div className="class-info">
+      {ui.showArt && art && <Art className="ci-art" art={art} show fade credit />}
+      <div className="ci-head">
+        <div>
+          <h2>{cls.name}</h2>
+          <span className="tag acc">{sourceName(view, cls.source)}</span>
+        </div>
+        <div className="spacer" />
+        {action}
+      </div>
+      <div className="facts">
+        <div className="fact">
+          <small>Hit die</small>
+          <b>d{cls.hd?.faces}</b>
+        </div>
+        {primary && (
+          <div className="fact">
+            <small>Primary ability</small>
+            <b>{primary}</b>
+          </div>
+        )}
+        <div className="fact">
+          <small>Saving throws</small>
+          <b>{(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a] ?? a).join(', ')}</b>
+        </div>
+        <div className="fact">
+          <small>Armor</small>
+          <b>{(sp.armor ?? []).map(cleanProf).join(', ') || 'None'}</b>
+        </div>
+        <div className="fact">
+          <small>Weapons</small>
+          <b>{(sp.weapons ?? []).map(cleanProf).join(', ') || 'None'}</b>
+        </div>
+        {skillText && (
+          <div className="fact wide">
+            <small>Skills</small>
+            <b>{skillText}</b>
+          </div>
+        )}
+        {subLevel && (
+          <div className="fact">
+            <small>{cls.subclassTitle ?? 'Subclass'}</small>
+            <b>at level {subLevel}</b>
+          </div>
+        )}
+      </div>
+      <div className="entries">
+        <Lore fluff={view.fluffOf('class', cls)} view={view} max={2} />
+      </div>
+      {lvl1.length > 0 && (
+        <>
+          <h4 className="ci-sub">Level 1 features</h4>
+          <div className="feature-list">
+            {lvl1.map((f: Any, i: number) => (
+              <details key={i}>
+                <summary>{f.name}</summary>
+                <div className="entries">
+                  <Entries entries={f.entries ?? []} view={view} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -596,7 +702,7 @@ function SubclassReader({ classRef }: { classRef: string }) {
     <div className={`sc ${chosen ? '' : 'need'}`} data-choice={`subclass:${classRef}`}>
       <div className="sc-head">
         <span className="t">{chosen ? title : `Choose your ${title}`}</span>
-        {browsing && <span className="muted xs">{subs.length} in your books · pick one to read it</span>}
+        {browsing && <span className="muted xs">{subs.length} in your books</span>}
         <div className="spacer" />
         {chosen ? (
           <button className="btn secondary xs" onClick={() => setMode('done')}>
@@ -683,9 +789,7 @@ function SubclassReader({ classRef }: { classRef: string }) {
             </div>
           </div>
         </div>
-      ) : (
-        browsing && <p className="xs muted" style={{ margin: '0 14px 12px' }}>Pick a {title.toLowerCase()} above to read all of its features.</p>
-      )}
+      ) : null}
     </div>
   );
 }

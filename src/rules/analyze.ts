@@ -1046,9 +1046,9 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((w) => {
           const m = masteryOf(w);
-          const rule = view.data.itemMasteries.find((x) => x.name === m && x.source === 'XPHB') ?? view.data.itemMasteries.find((x) => x.name === m);
           const ok = proficient(w);
-          return { value: refOf(w), label: w.name, detail: ok ? m : `${m} · not proficient`, disabled: !ok, entity: { name: `${w.name}: ${m}`, source: rule?.source ?? w.source, entries: rule?.entries ?? [] } };
+          // The weapon itself: the UI shows its stats plus the mastery property's text.
+          return { value: refOf(w), label: w.name, detail: ok ? m : `${m} · not proficient`, disabled: !ok, entity: w };
         });
       const vals = addSpec(ctx, {
         id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,

@@ -213,7 +213,7 @@ function TodoStrip({ step }: { step: WizardStep }) {
       {warnings.slice(0, 8).map((w, i) => {
         const spec = specFor(w.text);
         return (
-          <button key={i} onClick={() => (spec ? focusChoice(spec.id) : window.scrollTo({ top: 0, behavior: 'smooth' }))}>
+          <button key={i} onClick={() => (spec ? focusChoice(spec.id) : subclassTarget(w.text, sheet) ? focusChoice(subclassTarget(w.text, sheet)!) : window.scrollTo({ top: 0, behavior: 'smooth' }))}>
             {shorten(w.text)}
           </button>
         );
@@ -221,6 +221,13 @@ function TodoStrip({ step }: { step: WizardStep }) {
       {warnings.length > 8 && <span>+{warnings.length - 8} more</span>}
     </div>
   );
+}
+
+/** "Ranger: choose a Ranger Subclass" → the subclass choice on that class's timeline row. */
+function subclassTarget(text: string, sheet: ReturnType<typeof useApp>['sheet']): string | undefined {
+  const m = /^(.+?): choose a /.exec(text);
+  const st = m ? sheet.analysis.classes.find((c) => c.cls.name === m[1]) : undefined;
+  return st ? `subclass:${st.ref}` : undefined;
 }
 
 function shorten(text: string): string {

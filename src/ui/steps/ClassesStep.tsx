@@ -150,7 +150,10 @@ export function ClassesStep() {
   useEffect(() => {
     const onFocus = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      const row = info.findIndex((li) => rowSpecs(li.cls, li.clsLevel).some((sp) => sp.id === id));
+      const subFor = id.startsWith('subclass:') ? id.slice('subclass:'.length) : null;
+      const row = subFor
+        ? info.findIndex((li) => li.cls === subFor && sheet.analysis.classes.find((c) => c.ref === li.cls)?.subclassLevel === li.clsLevel)
+        : info.findIndex((li) => rowSpecs(li.cls, li.clsLevel).some((sp) => sp.id === id));
       if (row >= 0) setOpen((o) => ({ ...o, [row]: true }));
     };
     window.addEventListener('cf-focus', onFocus);
@@ -215,15 +218,14 @@ export function ClassesStep() {
                   <span className="tag">{sourceAbbr(view, cls.source)}</span>
                   {order.length > 1 && (problem ? <span className="tag warn">✗ {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
                 </div>
-                {subLevel && lvl >= subLevel ? (
-                  <button className="btn sm secondary sub-btn" style={needsSub ? { borderColor: 'var(--warn)', color: 'var(--warn)' } : undefined} onClick={() => setSubPicker(ref)}>
-                    {sub ? <span className="nm">{sub.name}</span> : `Choose ${cls.subclassTitle ?? 'subclass'}`}
-                    <span className="muted">▾</span>
-                  </button>
+                {sub ? (
+                  <span className="small sub-name" title={sub.name}>
+                    {sub.name}
+                  </span>
                 ) : (
-                  <button className="link xs" style={{ textAlign: 'left' }} onClick={() => setSubPicker(ref)}>
-                    {cls.subclassTitle ?? 'Subclass'} at level {subLevel ?? '—'} · preview options
-                  </button>
+                  <span className="xs" style={{ color: needsSub ? 'var(--warn)' : 'var(--muted)' }}>
+                    {needsSub ? `Choose a ${cls.subclassTitle ?? 'subclass'} at ${cls.name} ${subLevel} below` : `${cls.subclassTitle ?? 'Subclass'} at ${cls.name} level ${subLevel ?? '—'}`}
+                  </span>
                 )}
               </div>
             </div>
@@ -379,7 +381,7 @@ export function ClassesStep() {
                       {mcGained && <> · gains {describeGained(mcGained)}</>}
                     </div>
                   )}
-                  {needsSub && <div className="warnbox">Choose a {cls.subclassTitle ?? 'subclass'} on the {cls.name} card above.</div>}
+                  {st?.subclassLevel === li.clsLevel && <SubclassChoice classRef={li.cls} onBrowse={() => setSubPicker(li.cls)} />}
                   {rs.map((s) => (
                     <Choice key={s.id} spec={s} />
                   ))}
@@ -581,6 +583,67 @@ function SubclassPicker({ classRef, onClose }: { classRef: string; onClose: () =
             )}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Pick the subclass right on the timeline row where it's gained. */
+function SubclassChoice({ classRef, onBrowse }: { classRef: string; onBrowse: () => void }) {
+  const { view, char, setChar } = useApp();
+  const cls = view.findClass(classRef);
+  const current = char.classes.find((p) => p.ref === classRef)?.subclass;
+  const [editing, setEditing] = useState(!current);
+  if (!cls) return null;
+  const subs = view.subclassesOf(cls);
+  const title = cls.subclassTitle ?? 'Subclass';
+  const chosen = current ? subs.find((x) => `${x.name}|${x.source}` === current) ?? (cls.subclasses ?? []).find((x: Any) => `${x.name}|${x.source}` === current) : undefined;
+  const pick = (v: string | undefined) => {
+    setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: v } : p)) }));
+    if (v) setEditing(false);
+  };
+  if (chosen && !editing)
+    return (
+      <div className="choice collapsed" data-choice={`subclass:${classRef}`}>
+        <div className="q">
+          <span>
+            ✓ {title}: <span className="val">{chosen.name}</span>
+          </span>
+          <span className="cnt">
+            <button className="link" onClick={() => setEditing(true)}>
+              change
+            </button>
+            {' · '}
+            <button className="link" onClick={onBrowse}>
+              details
+            </button>
+          </span>
+        </div>
+      </div>
+    );
+  return (
+    <div className={`choice ${chosen ? '' : 'need'}`} data-choice={`subclass:${classRef}`}>
+      <div className="q">
+        Choose your {title}
+        <span className={`cnt ${chosen ? 'done' : ''}`}>
+          {chosen ? '✓ 1 / 1' : '0 / 1'}
+          {' · '}
+          <button className="link" onClick={onBrowse}>
+            Read about them
+          </button>
+        </span>
+      </div>
+      <div className="chips">
+        {subs.map((x) => {
+          const v = `${x.name}|${x.source}`;
+          return (
+            <button key={v} className={`chip ${current === v ? 'on' : ''}`} onClick={() => pick(current === v ? undefined : v)}>
+              {x.name}
+              <small>{sourceAbbr(view, x.source)}</small>
+            </button>
+          );
+        })}
+        {!subs.length && <span className="muted small">No {title.toLowerCase()} options in your enabled books.</span>}
       </div>
     </div>
   );

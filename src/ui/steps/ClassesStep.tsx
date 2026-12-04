@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
@@ -9,8 +9,8 @@ import { Choice, ChoiceList } from '../Choice';
 import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
-import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
 import { focusChoice } from '../focus';
+import { ClassInfoBody, ClassInfoPanel, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -30,10 +30,11 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
   const existingProblems = isMulti ? sheet.analysis.classes.map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
   const cls = focus ? view.findClass(focus) : undefined;
 
+  const phone = useIsPhone();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const show = (ref: string) => {
     setFocus(ref);
-    // Phones stack the info under the grid: bring it into view.
-    if (window.matchMedia('(max-width: 900px)').matches) setTimeout(() => document.querySelector('.cp-info')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    if (phone) setSheetOpen(true);
   };
   const choose = (ref: string) => {
     setChar((c) => addClass(c, ref));
@@ -78,16 +79,41 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
       {have ? `${cls.name} already taken` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
     </button>
   );
-  const infoPanel = (
+  const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}. You can still add it, but it will be flagged.</div>;
+  const infoPanel = !phone && (
     <div className="cp-info">
       {cls ? (
         <>
-          <ClassInfo cls={cls} action={button} />
-          {problem && <div className="warnbox">Multiclassing into {cls.name} needs {problem}. You can still add it, but it will be flagged.</div>}
+          <ClassInfoPanel cls={cls} action={button} note={warn} />
           <div className="cp-foot">{button}</div>
         </>
       ) : null}
     </div>
+  );
+  const list = view.classes.map(refOf);
+  const at = focus ? list.indexOf(focus) : -1;
+  const classSheet = phone && sheetOpen && cls && (
+    <Sheet
+      art={fluffArt(view, 'class', cls)}
+      eyebrow={sourceName(view, cls.source)}
+      title={cls.name}
+      pos={{ i: at, n: list.length }}
+      onPrev={at > 0 ? () => setFocus(list[at - 1]) : undefined}
+      onNext={at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
+      onClose={() => setSheetOpen(false)}
+      footer={
+        <>
+          <div className="mini">
+            <b>{cls.name}</b>
+            d{cls.hd?.faces} · {classFacts(view, cls).primary}
+          </div>
+          {button}
+        </>
+      }
+    >
+      {warn}
+      <ClassInfoBody cls={cls} />
+    </Sheet>
   );
 
   if (inline)
@@ -101,6 +127,7 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
           {grid}
           {infoPanel}
         </div>
+        {classSheet}
       </div>
     );
 
@@ -124,95 +151,8 @@ function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdd
           {grid}
           {infoPanel}
         </div>
+        {classSheet}
       </div>
-    </div>
-  );
-}
-
-const cleanProf = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? x?.full ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
-
-/** A class at a glance: facts, book lore and its level 1 features (book text). */
-function ClassInfo({ cls, action }: { cls: Any; action?: ReactNode }) {
-  const { view, ui } = useApp();
-  const sp = cls.startingProficiencies ?? {};
-  const skills = (sp.skills ?? [])[0];
-  const skillText = skills?.choose
-    ? `Choose ${skills.choose.count ?? 1}: ${(skills.choose.from ?? []).map((s: string) => titleCase(s)).join(', ')}`
-    : skills?.any
-      ? `Choose any ${skills.any}`
-      : '';
-  const primary = (cls.primaryAbility ?? []).map((o: Record<string, boolean>) => Object.keys(o).map((k) => ABILITY_NAMES[k as Ability] ?? k).join(' and ')).join(' or ');
-  const subLevel = (cls.classFeatures ?? []).map((f: Any) => (typeof f === 'string' ? undefined : f.gainSubclassFeature ? parseClassFeatureRef(f.classFeature).level : undefined)).find(Boolean);
-  const lvl1 = (cls.classFeatures ?? [])
-    .map((f: Any) => parseClassFeatureRef(typeof f === 'string' ? f : f.classFeature))
-    .filter((p: { level: number }) => p.level === 1)
-    .map((p: { name: string; className: string; classSource: string; level: number; source: string }) => view.data.classFeatures.get(classFeatureKey(p.name, p.className, p.classSource, p.level, p.source)) ?? { name: p.name });
-  const art = fluffArt(view, 'class', cls);
-  return (
-    <div className="class-info">
-      {ui.showArt && art && <Art className="ci-art" art={art} show fade credit />}
-      <div className="ci-head">
-        <div>
-          <h2>{cls.name}</h2>
-          <span className="tag acc">{sourceName(view, cls.source)}</span>
-        </div>
-        <div className="spacer" />
-        {action}
-      </div>
-      <div className="facts">
-        <div className="fact">
-          <small>Hit die</small>
-          <b>d{cls.hd?.faces}</b>
-        </div>
-        {primary && (
-          <div className="fact">
-            <small>Primary ability</small>
-            <b>{primary}</b>
-          </div>
-        )}
-        <div className="fact">
-          <small>Saving throws</small>
-          <b>{(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a] ?? a).join(', ')}</b>
-        </div>
-        <div className="fact">
-          <small>Armor</small>
-          <b>{(sp.armor ?? []).map(cleanProf).join(', ') || 'None'}</b>
-        </div>
-        <div className="fact">
-          <small>Weapons</small>
-          <b>{(sp.weapons ?? []).map(cleanProf).join(', ') || 'None'}</b>
-        </div>
-        {skillText && (
-          <div className="fact wide">
-            <small>Skills</small>
-            <b>{skillText}</b>
-          </div>
-        )}
-        {subLevel && (
-          <div className="fact">
-            <small>{cls.subclassTitle ?? 'Subclass'}</small>
-            <b>at level {subLevel}</b>
-          </div>
-        )}
-      </div>
-      <div className="entries">
-        <Lore fluff={view.fluffOf('class', cls)} view={view} max={2} />
-      </div>
-      {lvl1.length > 0 && (
-        <>
-          <h4 className="ci-sub">Level 1 features</h4>
-          <div className="feature-list">
-            {lvl1.map((f: Any, i: number) => (
-              <details key={i}>
-                <summary>{f.name}</summary>
-                <div className="entries">
-                  <Entries entries={f.entries ?? []} view={view} />
-                </div>
-              </details>
-            ))}
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -591,38 +531,6 @@ function ClassDetail({ refStr }: { refStr: string }) {
   );
 }
 
-/** Turns refSubclassFeature entries into the referenced feature's own text (name + entries), recursively. */
-function expandSubclassRefs(view: ReturnType<typeof useApp>['view'], entries: any, depth = 0): any {
-  if (depth > 4 || !Array.isArray(entries)) return entries;
-  return entries.map((e: any) => {
-    if (e && typeof e === 'object' && e.type === 'refSubclassFeature') {
-      const p = parseSubclassFeatureRef(e.subclassFeature);
-      const f = view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
-      return { type: 'entries', name: f?.name ?? p.name, entries: expandSubclassRefs(view, f?.entries ?? [], depth + 1) };
-    }
-    if (e && typeof e === 'object' && Array.isArray(e.entries)) return { ...e, entries: expandSubclassRefs(view, e.entries, depth + 1) };
-    return e;
-  });
-}
-
-/** First line of a subclass's intro when it's a short tagline (2024: "Create Explosive Elemental Effects"). */
-function subclassParts(view: ReturnType<typeof useApp>['view'], sub: Any) {
-  const feats = (sub?.subclassFeatures ?? []).map((r: string) => {
-    const p = parseSubclassFeatureRef(r);
-    const f = view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
-    return { level: p.level, name: f?.name ?? p.name, entries: (f?.entries ?? []) as any[] };
-  });
-  const first = feats[0];
-  const lead = first?.entries[0];
-  const tagline = typeof lead === 'string' && lead.length < 70 && !/[.]$/.test(lead.trim()) ? lead.replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1') : undefined;
-  // Feature names gained at each level (the header at the first level lists the real features by reference)
-  const named = feats.flatMap((f: { level: number; name: string; entries: any[] }, i: number) => {
-    const refs = f.entries.filter((e) => e && typeof e === 'object' && e.type === 'refSubclassFeature').map((e) => ({ level: f.level, name: parseSubclassFeatureRef(e.subclassFeature).name }));
-    return i === 0 && refs.length ? refs : [{ level: f.level, name: f.name }];
-  });
-  return { feats, tagline, named };
-}
-
 /** The subclass choice: cards to compare, an inline reader with every feature by level, and a short summary once chosen. */
 function SubclassReader({ classRef }: { classRef: string }) {
   const { view, char, setChar } = useApp();
@@ -631,6 +539,8 @@ function SubclassReader({ classRef }: { classRef: string }) {
   const [mode, setMode] = useState<'browse' | 'read' | 'done'>(current ? 'done' : 'browse');
   const [focus, setFocus] = useState<string>(current ?? '');
   const [q, setQ] = useState('');
+  const phone = useIsPhone();
+  const [sheetOpen, setSheetOpen] = useState(false);
   useEffect(() => {
     const onFocus = (e: Event) => (e as CustomEvent<string>).detail === `subclass:${classRef}` && !current && setMode('browse');
     window.addEventListener('cf-focus', onFocus);
@@ -645,7 +555,47 @@ function SubclassReader({ classRef }: { classRef: string }) {
   const choose = (v: string | undefined) => {
     setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: v } : p)) }));
     setMode(v ? 'done' : 'browse');
+    setSheetOpen(false);
   };
+  const open = (v: string) => {
+    setFocus(v);
+    if (phone) setSheetOpen(true);
+  };
+  const keys = subs.map(key);
+  const fi = keys.indexOf(focus);
+  const fsub = subs[fi];
+  const subSheet = phone && sheetOpen && fsub && (
+    <Sheet
+      art={fluffArt(view, 'class', cls)}
+      dim
+      eyebrow={`${title} · ${sourceAbbr(view, fsub.source)}`}
+      title={fsub.name}
+      tagline={subclassParts(view, fsub).tagline}
+      pos={{ i: fi, n: keys.length }}
+      onPrev={fi > 0 ? () => setFocus(keys[fi - 1]) : undefined}
+      onNext={fi < keys.length - 1 ? () => setFocus(keys[fi + 1]) : undefined}
+      onClose={() => setSheetOpen(false)}
+      footer={
+        <>
+          <div className="mini">
+            <b>{fsub.name}</b>
+            {cls.name} {lvl}
+          </div>
+          {current === focus ? (
+            <button className="btn chosen" onClick={() => choose(undefined)}>
+              ✓ Chosen · clear
+            </button>
+          ) : (
+            <button className="btn" onClick={() => choose(focus)}>
+              Choose {fsub.name}
+            </button>
+          )}
+        </>
+      }
+    >
+      <SubclassBody sub={fsub} className={cls.name} level={lvl} />
+    </Sheet>
+  );
 
   if (chosen && mode === 'done') {
     const { tagline, named } = subclassParts(view, chosen);
@@ -673,8 +623,11 @@ function SubclassReader({ classRef }: { classRef: string }) {
             <button
               className="btn secondary xs"
               onClick={() => {
-                setFocus(current!);
-                setMode('read');
+                if (phone) open(current!);
+                else {
+                  setFocus(current!);
+                  setMode('read');
+                }
               }}
             >
               Read {chosen.name}
@@ -690,6 +643,7 @@ function SubclassReader({ classRef }: { classRef: string }) {
             </button>
           </div>
         </div>
+        {subSheet}
       </div>
     );
   }
@@ -724,7 +678,7 @@ function SubclassReader({ classRef }: { classRef: string }) {
               const v = key(x);
               const tl = subclassParts(view, x).tagline;
               return (
-                <button key={v} className={`sc-card ${focus === v ? 'focus' : ''}`} onClick={() => setFocus(focus === v ? '' : v)} aria-expanded={focus === v}>
+                <button key={v} className={`sc-card ${focus === v && !phone ? 'focus' : ''}`} onClick={() => (phone ? open(v) : setFocus(focus === v ? '' : v))} aria-expanded={focus === v}>
                   <b>{x.name}</b>
                   {tl && <i>{tl}</i>}
                   {current === v ? <span className="ck">✓ your choice</span> : <span className="xs muted">{sourceAbbr(view, x.source)}</span>}
@@ -735,7 +689,7 @@ function SubclassReader({ classRef }: { classRef: string }) {
           </div>
         </>
       )}
-      {sub && parts ? (
+      {sub && parts && !phone ? (
         <div className="sc-read">
           <div className="sc-read-head">
             <h3>{sub.name}</h3>
@@ -752,44 +706,12 @@ function SubclassReader({ classRef }: { classRef: string }) {
               </button>
             )}
           </div>
-          <div className="sc-read-body entries">
-            <div className="track">
-              {parts.feats.map((f: { level: number; name: string; entries: any[] }, i: number) => {
-                const later = f.level > lvl;
-                const body = expandSubclassRefs(view, i === 0 && parts.tagline ? f.entries.slice(1) : f.entries);
-                const prev = parts.feats[i - 1];
-                return (
-                  <div key={i} className={`tk ${later ? 'later' : ''}`}>
-                    {(!prev || prev.level !== f.level) && <span className="badge">Lv {f.level}</span>}
-                    {i === 0 ? (
-                      <>
-                        <div className="tk-when">{later ? `at ${cls.name} ${f.level}` : 'you get this now'}</div>
-                        <Entries entries={body} view={view} />
-                      </>
-                    ) : later ? (
-                      <details>
-                        <summary>
-                          <span className="tk-name">{f.name}</span>
-                          <small>at {cls.name} {f.level}</small>
-                        </summary>
-                        <Entries entries={body} view={view} />
-                      </details>
-                    ) : (
-                      <>
-                        <div className="tk-name">
-                          {f.name} <small>you get this now</small>
-                        </div>
-                        <Entries entries={body} view={view} />
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-              {!parts.feats.length && <p className="muted">This {title.toLowerCase()} has no feature text in the data.</p>}
-            </div>
+          <div className="sc-read-body sh-content">
+            <SubclassBody sub={sub} className={cls.name} level={lvl} />
           </div>
         </div>
       ) : null}
+      {subSheet}
     </div>
   );
 }

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Character Forge — picking a class / subclass on phones</title>
+<style>
+:root { --bg:#181818; --panel:#1f1b1b; --panel-2:#291f1f; --panel-3:#332626; --ink:#ece4fd; --muted:#b3a896; --head:#e7dcfe; --accent:#4e0a0a; --accent-ink:#e7dcfe; --accent-soft:#310000; --line:#ccc0ae; --border:#3a2f2c; --ok:#86b88d; --warn:#e3b578; }
+.light { --bg:#d6ccbd; --panel:#f8f4ee; --panel-2:#eee7dc; --panel-3:#e4dacb; --ink:#181818; --muted:#625849; --head:#310000; --accent:#4e0a0a; --accent-ink:#e7dcfe; --accent-soft:#e7dcfe; --line:#4e0a0a; --border:#c3b6a2; --ok:#2f6b3a; --warn:#8a4b00; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0c0f; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #ccc; }
+.top { position: sticky; top: 0; z-index: 50; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 10px 18px; background: #0b0c0f; border-bottom: 1px solid #222; font-size: 13px; }
+.top b { color: #fff; }
+.top button { font: inherit; color: #ccc; background: #1a1c22; border: 1px solid #2c2f38; padding: 5px 11px; border-radius: 6px; cursor: pointer; }
+.top button.on { background: #e7dcfe; color: #310000; border-color: #e7dcfe; }
+.row3 { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; padding: 22px 12px 40px; }
+.col { width: 375px; }
+.col h2 { color: #fff; font: 600 16px system-ui; margin: 0 0 4px; }
+.col p.d { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; color: #aaa; min-height: 72px; }
+.phone { width: 375px; height: 760px; border-radius: 36px; border: 10px solid #26272c; background: var(--bg); position: relative; overflow: hidden; color: var(--ink); font-size: 14px; line-height: 1.45; box-shadow: 0 20px 50px #0008; }
+.scr { position: absolute; inset: 0 0 64px; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
+.bar { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: #310000; color: #e7dcfe; font-family: Palatino, Georgia, serif; font-weight: 700; font-size: 17px; position: sticky; top: 0; z-index: 5; }
+.nav { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: var(--panel); border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; padding: 0 14px; z-index: 6; }
+.nav .dots { display: flex; gap: 5px; } .nav .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--border); } .nav .dots i.on { width: 18px; border-radius: 4px; background: var(--line); }
+.btn { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--line); }
+.btn.sec { background: transparent; color: var(--ink); border-color: var(--border); }
+.btn.full { width: 100%; padding: 12px; font-size: 15px; }
+.pad { padding: 14px; }
+h1, h3, h4 { margin: 0; font-family: Palatino, Georgia, serif; color: var(--head); }
+h1 { font-size: 24px; margin-bottom: 4px; }
+.muted { color: var(--muted); } .xs { font-size: 11.5px; } .small { font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); }
+.tag.ok { color: var(--ok); border-color: currentColor; background: transparent; }
+/* class cards */
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 14px 14px; }
+.card { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--panel); cursor: pointer; text-align: left; padding: 0; font: inherit; color: inherit; }
+.card .art { height: 86px; background: var(--panel-3) center 18% / cover; }
+.card .b { padding: 6px 9px 8px; }
+.card b { font-family: Palatino, Georgia, serif; font-size: 15px; color: var(--head); }
+.card.on { border-color: var(--line); box-shadow: 0 0 0 2px var(--line); }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 10px 0; }
+.fact { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
+.fact.w { grid-column: 1 / -1; }
+.fact small { display: block; font-size: 9.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.fact b { font-size: 13px; }
+.lore { font-family: Palatino, Georgia, serif; font-style: italic; color: var(--muted); border-left: 3px solid var(--line); padding-left: 10px; margin: 8px 0; font-size: 13.5px; }
+.feats { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 4px; }
+.feats span { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); }
+/* option 1: expand in place */
+.expand { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); overflow: hidden; animation: grow .22s ease; }
+.expand .hero { height: 120px; background: var(--panel-3) center 18% / cover; position: relative; }
+.expand .hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 40%, var(--panel-2)); }
+.expand .in { padding: 0 12px 12px; margin-top: -26px; position: relative; }
+.expand .hd { display: flex; align-items: center; gap: 8px; }
+.x { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--ink); cursor: pointer; font-size: 14px; }
+@keyframes grow { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+/* option 2: bottom sheet */
+.shade { position: absolute; inset: 0; background: #000a; z-index: 20; animation: fade .2s; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 88%; background: var(--panel); border-radius: 20px 20px 0 0; z-index: 21; display: flex; flex-direction: column; animation: up .25s ease; box-shadow: 0 -10px 30px #0009; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--border); margin: 8px auto 4px; flex: none; }
+.sheet .sb { flex: 1; overflow-y: auto; padding: 0 14px 14px; }
+.sheet .sf { flex: none; padding: 10px 14px 14px; border-top: 1px solid var(--border); background: var(--panel); display: flex; gap: 8px; }
+.sheet .hero { height: 150px; border-radius: 12px; background: var(--panel-3) center 18% / cover; margin-bottom: 10px; }
+.sheet .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.sheet .nav2 { display: flex; justify-content: space-between; align-items: center; padding: 0 14px 6px; flex: none; }
+@keyframes up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+/* option 3: tabs */
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 14px 10px; scrollbar-width: none; position: sticky; top: 48px; background: var(--bg); z-index: 4; padding-top: 8px; }
+.tab { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.tab i { width: 28px; height: 28px; border-radius: 50%; background: var(--panel-3) center 18% / cover; }
+.tab.on { background: var(--accent); color: var(--accent-ink); border-color: var(--line); font-weight: 600; }
+.tab.noart { padding: 6px 13px; }
+.pane { margin: 0 14px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.pane .hero { height: 150px; background: var(--panel-3) center 18% / cover; }
+.pane .in { padding: 12px; }
+.pane .hd { display: flex; align-items: center; gap: 8px; }
+.swipe { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0 8px; }
+/* subclass */
+.scard { border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); padding: 9px 11px; cursor: pointer; text-align: left; font: inherit; color: inherit; display: flex; flex-direction: column; gap: 3px; }
+.scard b { font-family: Palatino, Georgia, serif; font-size: 15.5px; color: var(--head); }
+.scard i { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.scard.on { border-color: var(--line); box-shadow: 0 0 0 2px var(--line); }
+.scard .ck { font-size: 11px; color: var(--ok); font-weight: 600; }
+.trk { margin-top: 8px; }
+.tk { padding: 6px 0 8px; border-top: 1px dashed var(--border); }
+.tk:first-child { border-top: 0; }
+.tk .bd { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); border: 1px solid var(--line); margin-right: 6px; }
+.tk.later .bd { background: var(--panel); color: var(--muted); border-color: var(--border); }
+.tk.later { opacity: .75; }
+.tk h4 { display: inline; font-size: 14.5px; }
+.tk p { margin: 5px 0 0; font-size: 13px; }
+.tk small { color: var(--muted); font-size: 11px; }
+.ctx { margin: 0 14px 10px; padding: 9px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); font-size: 12.5px; }
+.done { margin: 0 14px 12px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); }
+.done .nm { font-family: Palatino, Georgia, serif; font-weight: 700; font-size: 18px; color: var(--head); }
+</style>
+</head>
+<body>
+<div class="top">
+  <b>Picking a class / subclass on a phone</b>
+  <span>Show:</span><button data-scr="class" class="on">Choose a class</button><button data-scr="sub">Choose a subclass (Wizard 3)</button>
+  <span style="margin-left:12px">Mode:</span><button data-mode="dark" class="on">Dark</button><button data-mode="light">Light</button>
+  <span style="margin-left:auto;color:#888">Tap a class/subclass in each phone. Real 2024 PHB data.</span>
+</div>
+<div class="row3" id="row"></div>
+<script>
+const IMG = 'https://raw.githubusercontent.com/5etools-mirror-3/5etools-img/main/classes/XPHB/';
+const CLASSES = [{"name": "Barbarian", "hd": 12, "primary": "Strength", "saves": "Strength, Constitution", "armor": "Light, Medium, Shield", "weapons": "Simple, Martial", "skills": "Choose 2: Animal Handling, Athletics, Intimidation, Nature, Perception, Survival", "sub": 3, "subTitle": "Barbarian Subclass", "lvl1": ["Rage", "Unarmored Defense", "Weapon Mastery"], "lore": ["Barbarians are mighty warriors who are powered by primal forces of the multiverse that manifest as a Rage. More than a mere emotion—and not limited to anger—this Rage is an incarnation of a predator's ferocity, a storm's fury, and a sea's turmoil."]}, {"name": "Bard", "hd": 8, "primary": "Charisma", "saves": "Dexterity, Charisma", "armor": "Light", "weapons": "Simple", "skills": "Choose any 3", "sub": 3, "subTitle": "Bard Subclass", "lvl1": ["Bardic Inspiration", "Spellcasting"], "lore": ["Invoking magic through music, dance, and verse, Bards are expert at inspiring others, soothing hurts, disheartening foes, and creating illusions. Bards believe the multiverse was spoken into existence and that remnants of its Words of Creation still resound and glimmer on every plane of existence. Bardic magic attempts to harness those words, which transcend any language."]}, {"name": "Cleric", "hd": 8, "primary": "Wisdom", "saves": "Wisdom, Charisma", "armor": "Light, Medium, Shield", "weapons": "Simple", "skills": "Choose 2: History, Insight, Medicine, Persuasion, Religion", "sub": 3, "subTitle": "Cleric Subclass", "lvl1": ["Spellcasting", "Divine Order"], "lore": ["Clerics draw power from the realms of the gods and harness it to work miracles. Blessed by a deity, a pantheon, or another immortal entity, a Cleric can reach out to the divine magic of the Outer Planes—where gods dwell—and channel it to bolster people and battle foes."]}, {"name": "Druid", "hd": 8, "primary": "Wisdom", "saves": "Intelligence, Wisdom", "armor": "Light, Shield", "weapons": "Simple", "skills": "Choose 2: Arcana, Animal Handling, Insight, Medicine, Nature, Perception, Religion, Survival", "sub": 3, "subTitle": "Druid Subclass", "lvl1": ["Druidic", "Primal Order", "Spellcasting"], "lore": ["Druids belong to ancient orders that call on the forces of nature. Harnessing the magic of animals, plants, and the four elements, Druids heal, transform into animals, and wield elemental destruction."]}, {"name": "Fighter", "hd": 10, "primary": "Strength or Dexterity", "saves": "Strength, Constitution", "armor": "Light, Medium, Heavy, Shield", "weapons": "Simple, Martial", "skills": "Choose 2: Acrobatics, Animal Handling, Athletics, History, Insight, Intimidation, Persuasion, Perception, Survival", "sub": 3, "subTitle": "Fighter Subclass", "lvl1": ["Fighting Style", "Second Wind", "Weapon Mastery"], "lore": ["Fighters rule many battlefields. Questing knights, royal champions, elite soldiers, and hardened mercenaries—as Fighters, they all share an unparalleled prowess with weapons and armor. And they are well acquainted with death, both meting it out and defying it."]}, {"name": "Monk", "hd": 8, "primary": "Dexterity and Wisdom", "saves": "Strength, Dexterity", "armor": "None", "weapons": "Simple, Martial Weapons That Have The Light Property", "skills": "Choose 2: Acrobatics, Athletics, History, Insight, Religion, Stealth", "sub": 3, "subTitle": "Monk Subclass", "lvl1": ["Martial Arts", "Unarmored Defense"], "lore": ["Monks use rigorous combat training and mental discipline to align themselves with the multiverse and focus their internal reservoirs of power. Different Monks conceptualize this power in various ways: as breath, energy, life force, essence, or self, for example. Whether channeled as a striking display of martial prowess or as a subtler manifestation of defense and speed, this power infuses all that a Monk does."]}, {"name": "Paladin", "hd": 10, "primary": "Strength and Charisma", "saves": "Wisdom, Charisma", "armor": "Light, Medium, Heavy, Shield", "weapons": "Simple, Martial", "skills": "Choose 2: Athletics, Insight, Intimidation, Medicine, Persuasion, Religion", "sub": 3, "subTitle": "Paladin Subclass", "lvl1": ["Lay on Hands", "Spellcasting", "Weapon Mastery"], "lore": ["Paladins are united by their oaths to stand against the forces of annihilation and corruption. Whether sworn before a god's altar, in a sacred glade before nature spirits, or in a moment of desperation and grief with the dead as the only witnesses, a Paladin's oath is a powerful bond. It is a source of power that turns a devout warrior into a blessed champion."]}, {"name": "Ranger", "hd": 10, "primary": "Dexterity and Wisdom", "saves": "Strength, Dexterity", "armor": "Light, Medium, Shield", "weapons": "Simple, Martial", "skills": "Choose 3: Animal Handling, Athletics, Insight, Investigation, Nature, Perception, Stealth, Survival", "sub": 3, "subTitle": "Ranger Subclass", "lvl1": ["Spellcasting", "Favored Enemy", "Weapon Mastery"], "lore": ["Far from bustling cities, amid the trees of trackless forests and across wide plains, Rangers keep their unending watch in the wilderness. Rangers learn to track their quarry as a predator does, moving stealthily through the wilds and hiding themselves in brush and rubble."]}, {"name": "Rogue", "hd": 8, "primary": "Dexterity", "saves": "Dexterity, Intelligence", "armor": "Light", "weapons": "Simple, Martial Weapons That Have The Finesse Or Light Property", "skills": "Choose 4: Acrobatics, Athletics, Deception, Insight, Intimidation, Investigation, Perception, Persuasion, Sleight Of Hand, Stealth", "sub": 3, "subTitle": "Rogue Subclass", "lvl1": ["Expertise", "Sneak Attack", "Thieves' Cant", "Weapon Mastery"], "lore": ["Rogues rely on cunning, stealth, and their foes' vulnerabilities to get the upper hand in any situation. They have a knack for finding the solution to just about any problem. A few even learn magical tricks to supplement their other abilities. Many Rogues focus on stealth and deception, while others refine skills that help them in a dungeon environment, such as climbing, finding and disarming traps, and opening locks."]}, {"name": "Sorcerer", "hd": 6, "primary": "Charisma", "saves": "Constitution, Charisma", "armor": "None", "weapons": "Simple", "skills": "Choose 2: Arcana, Deception, Insight, Intimidation, Persuasion, Religion", "sub": 3, "subTitle": "Sorcerer Subclass", "lvl1": ["Spellcasting", "Innate Sorcery"], "lore": ["Sorcerers wield innate magic that is stamped into their being. Some Sorcerers can't name the origin of their power, while others trace it to strange events in their personal or family history. The blessing of a dragon or a dryad at a baby's birth or the strike of lightning from a clear sky might spark a Sorcerer's gift. So too might the gift of a deity, exposure to the strange magic of another plane of existence, or a glimpse into the inner workings of reality. Whatever the origin, the result is an indelible mark on the Sorcerer, a churning magic that can be passed down through generations."]}, {"name": "Warlock", "hd": 8, "primary": "Charisma", "saves": "Wisdom, Charisma", "armor": "Light", "weapons": "Simple", "skills": "Choose 2: Arcana, Deception, History, Intimidation, Investigation, Nature, Religion", "sub": 3, "subTitle": "Warlock Subclass", "lvl1": ["Eldritch Invocations", "Pact Magic", "Eldritch Invocation Options"], "lore": ["Warlocks quest for knowledge that lies hidden in the fabric of the multiverse. They often begin their search for magical power by delving into tomes of forbidden lore, dabbling in invocations meant to attract the power of extraplanar beings, or seeking places of power where the influence of these beings can be felt. In no time, each Warlock is drawn into a binding pact with a powerful patron. Drawing on the ancient knowledge of beings such as angels, archfey, demons, devils, hags, and alien entities of the Far Realm, Warlocks piece together arcane secrets to bolster their own power."]}, {"name": "Wizard", "hd": 6, "primary": "Intelligence", "saves": "Intelligence, Wisdom", "armor": "None", "weapons": "Simple", "skills": "Choose 2: Arcana, History, Insight, Investigation, Medicine, Nature, Religion", "sub": 3, "subTitle": "Wizard Subclass", "lvl1": ["Spellcasting", "Ritual Adept", "Arcane Recovery"], "lore": ["Wizards are defined by their exhaustive study of magic's inner workings. They cast spells of explosive fire, arcing lightning, subtle deception, and spectacular transformations. Their magic conjures monsters from other planes of existence, glimpses the future, or forms protective barriers. Their mightiest spells change one substance into another, call meteors from the sky, or open portals to other worlds."]}];
+const SUBS = {"Abjurer": {"name": "Abjurer", "tag": "Shield Companions and Banish Foes", "intro": ["Your study of magic is focused on spells that block, banish, or protect—ending harmful effects, banishing evil influences, and protecting the weak. Abjurers are sought when baleful spirits require exorcism, when locations must be guarded against magical spying, and when portals to other planes of existence must be closed. Adventuring parties value Abjurers for the protection they provide against a variety of hostile magic and other attacks."], "feats": [{"level": 3, "name": "Abjuration Savant", "p": ["Choose two Wizard spells from the Abjuration school, each of which must be no higher than level 2, and add them to your spellbook for free.", "In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Abjuration school to your spellbook for free. The chosen spell must be of a level for which you have spell slots."]}, {"level": 3, "name": "Arcane Ward", "p": ["You can weave magic around yourself for protection. When you cast an Abjuration spell with a spell slot, you can simultaneously use a strand of the spell's magic to create a magical ward on yourself that lasts until you finish a Long Rest. The ward has a Hit Point maximum equal to twice your Wizard level plus your Intelligence modifier. Whenever you take damage, the ward takes the damage instead, and if you have any Resistances or Vulnerabilities, apply them before reducing the ward's Hit Points. If the damage reduces the ward to 0 Hit Points, you take any remaining damage. While the ward has 0 Hit Points, it can't absorb damage, but its magic remains.", "Whenever you cast an Abjuration spell with a spell slot, the ward regains a number of Hit Points equal to twice the level of the spell slot. Alternatively, as a Bonus Action, you can expend a spell slot, and the ward regains a number of Hit Points equal to twice the level of the spell slot expended.", "Once you create the ward, you can't create it again until you finish a Long Rest."]}, {"level": 6, "name": "Projected Ward", "p": ["When a creature that you can see within 30 feet of yourself takes damage, you can take a Reaction to cause your Arcane Ward to absorb that damage. If this damage reduces the ward to 0 Hit Points, the warded creature takes any remaining damage. If that creature has any Resistances or Vulnerabilities, apply them before reducing the ward's Hit Points."]}, {"level": 10, "name": "Spell Breaker", "p": ["You always have the Counterspell and Dispel Magic spells prepared. In addition, you can cast Dispel Magic as a Bonus Action, and you can add your Proficiency Bonus to its ability check.", "When you cast either spell with a spell slot, that slot isn't expended if the spell fails to stop a spell."]}, {"level": 14, "name": "Spell Resistance", "p": ["You have Advantage on saving throws against spells, and you have Resistance to the damage of spells."]}]}, "Diviner": {"name": "Diviner", "tag": "Learn the Secrets of the Multiverse", "intro": ["The counsel of a Diviner is sought by those who want a clearer understanding of the past, present, and future. As a Diviner, you strive to part the veils of space, time, and consciousness. You work to master spells of discernment, remote viewing, supernatural knowledge, and foresight."], "feats": [{"level": 3, "name": "Divination Savant", "p": ["Choose two Wizard spells from the Divination school, each of which must be no higher than level 2, and add them to your spellbook for free.", "In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Divination school to your spellbook for free. The chosen spell must be of a level for which you have spell slots."]}, {"level": 3, "name": "Portent", "p": ["Glimpses of the future begin to press on your awareness. Whenever you finish a Long Rest, roll two d20s and record the numbers rolled. You can replace any D20 Test made by you or a creature that you can see with one of these foretelling rolls. You must choose to do so before the roll, and you can replace a roll in this way only once per turn.", "Each foretelling roll can be used only once. When you finish a Long Rest, you lose any unused foretelling rolls."]}, {"level": 6, "name": "Expert Divination", "p": ["Casting Divination spells comes so easily to you that it expends only a fraction of your spellcasting efforts. When you cast a Divination spell using a level 2+ spell slot, you regain one expended spell slot. The slot you regain must be of a level lower than the slot you expended and can't be higher than level 5."]}, {"level": 10, "name": "The Third Eye", "p": ["You can increase your powers of perception. As a Bonus Action, choose one of the following benefits, which lasts until you start a Short or Long Rest. You can't use this feature again until you finish a Short or Long Rest.", "**Darkvision.** You gain Darkvision with a range of 120 feet.", "**Greater Comprehension.** You can read any language.", "**See Invisibility.** You can cast See Invisibility without expending a spell slot."]}, {"level": 14, "name": "Greater Portent", "p": ["The visions in your dreams intensify and paint a more accurate picture in your mind of what is to come. Roll three d20s for your Portent feature rather than two."]}]}, "Evoker": {"name": "Evoker", "tag": "Create Explosive Elemental Effects", "intro": ["Your studies focus on magic that creates powerful elemental effects such as bitter cold, searing flame, rolling thunder, crackling lightning, and burning acid. Some Evokers find employment in military forces, serving as artillery to blast armies from afar. Others use their power to protect others, while some seek their own gain."], "feats": [{"level": 3, "name": "Evocation Savant", "p": ["Choose two Wizard spells from the Evocation school, each of which must be no higher than level 2, and add them to your spellbook for free.", "In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Evocation school to your spellbook for free. The chosen spell must be of a level for which you have spell slots."]}, {"level": 3, "name": "Potent Cantrip", "p": ["Your damaging cantrips affect even creatures that avoid the brunt of the effect. When you cast a cantrip at a creature and you miss with the attack roll or the target succeeds on a saving throw against the cantrip, the target takes half the cantrip's damage (if any) but suffers no additional effect from the cantrip."]}, {"level": 6, "name": "Sculpt Spells", "p": ["You can create pockets of relative safety within the effects of your evocations. When you cast an Evocation spell that affects other creatures that you can see, you can choose a number of them equal to 1 plus the spell's level. The chosen creatures automatically succeed on their saving throws against the spell, and they take no damage if they would normally take half damage on a successful save."]}, {"level": 10, "name": "Empowered Evocation", "p": ["Whenever you cast a Wizard spell from the Evocation school, you can add your Intelligence modifier to one damage roll of that spell."]}, {"level": 14, "name": "Overchannel", "p": ["You can increase the power of your spells. When you cast a Wizard spell with a spell slot of levels 1–5 that deals damage, you can deal maximum damage with that spell on the turn you cast it.", "The first time you do so, you suffer no adverse effect. If you use this feature again before you finish a Long Rest, you take 2d12 Necrotic damage for each level of the spell slot immediately after you cast it. This damage ignores Resistance and Immunity.", "Each time you use this feature again before finishing a Long Rest, the Necrotic damage per spell level increases by 1d12."]}]}, "Illusionist": {"name": "Illusionist", "tag": "Weave Subtle Spells of Deception", "intro": ["You specialize in magic that dazzles the senses and tricks the mind, and the illusions you craft make the impossible seem real."], "feats": [{"level": 3, "name": "Illusion Savant", "p": ["Choose two Wizard spells from the Illusion school, each of which must be no higher than level 2, and add them to your spellbook for free.", "In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Illusion school to your spellbook for free. The chosen spell must be of a level for which you have spell slots."]}, {"level": 3, "name": "Improved Illusions", "p": ["You can cast Illusion spells without providing Verbal components, and if an Illusion spell you cast has a range of 10+ feet, the range increases by 60 feet.", "You also know the Minor Illusion cantrip. If you already know it, you learn a different Wizard cantrip of your choice. The cantrip doesn't count against your number of cantrips known. You can create both a sound and an image with a single casting of Minor Illusion, and you can cast it as a Bonus Action."]}, {"level": 6, "name": "Phantasmal Creatures", "p": ["You always have the Summon Beast and Summon Fey spells prepared. Whenever you cast either spell, you can change its school to Illusion, which causes the summoned creature to appear spectral. You can cast the Illusion version of each spell without expending a spell slot, but casting it without a slot halves the creature's Hit Points. Once you cast either spell without a spell slot, you must finish a Long Rest before you can cast the spell in that way again."]}, {"level": 10, "name": "Illusory Self", "p": ["When a creature hits you with an attack roll, you can take a Reaction to interpose an illusory duplicate of yourself between the attacker and yourself. The attack automatically misses you, then the illusion dissipates.", "Once you use this feature, you can't use it again until you finish a Short or Long Rest. You can also restore your use of it by expending a level 2+ spell slot (no action required)."]}, {"level": 14, "name": "Illusory Reality", "p": ["You have learned to weave shadow magic into your illusions to give them a semi-reality. When you cast an Illusion spell with a spell slot, you can choose one inanimate, nonmagical object that is part of the illusion and make that object real. You can do this on your turn as a Bonus Action while the spell is ongoing. The object remains real for 1 minute, during which it can't deal damage or give any conditions. For example, you can create an illusion of a bridge over a chasm and then make it real and cross it."]}]}};
+const md = (t) => t.replace(/\*\*(.+?)\*\*/g, '<b><i>$1</i></b>');
+const OPTS = [
+  { id: 'expand', title: '1 · Expand in place', d: 'Tapping a card opens its info right under that row of cards, like an accordion. The page doesn\'t jump: you stay where you tapped. Tap ✕ or another card to switch.' },
+  { id: 'sheet', title: '2 · Slide-up sheet', d: 'Tapping opens a sheet over the page with the full info and a fixed Choose button at the bottom. ‹ › flips to the previous/next class; ✕ or tapping outside returns you to the exact spot in the grid.' },
+  { id: 'tabs', title: '3 · Tabs', d: 'No grid: a scrollable row of class tabs (with art) stays at the top, and the selected class fills the page below it. Switching tabs swaps the content in place.' },
+];
+const S = { scr: 'class', st: { expand: { open: null, sub: null, chosenSub: null }, sheet: { open: null, sub: null, chosenSub: null }, tabs: { open: 'Wizard', sub: 'Evoker', chosenSub: null } } };
+const art = (n) => `url(${IMG}${n}.webp)`;
+const C = (n) => CLASSES.find((c) => c.name === n);
+function facts(c) {
+  return `<div class="facts"><div class="fact"><small>Hit die</small><b>d${c.hd}</b></div><div class="fact"><small>Primary ability</small><b>${c.primary}</b></div>
+  <div class="fact"><small>Saving throws</small><b>${c.saves}</b></div><div class="fact"><small>Armor</small><b>${c.armor}</b></div>
+  <div class="fact"><small>Weapons</small><b>${c.weapons}</b></div><div class="fact"><small>${c.subTitle}</small><b>at level ${c.sub}</b></div>
+  <div class="fact w"><small>Skills</small><b>${c.skills}</b></div></div>`;
+}
+const body = (c) => `${facts(c)}<div class="lore">${c.lore[0] ?? ''}</div><div class="xs muted" style="margin-top:8px">LEVEL 1 FEATURES</div><div class="feats">${c.lvl1.map((f) => `<span>${f} ▸</span>`).join('')}</div>`;
+const cards = (o, n) => `<button class="card ${n === S.st[o].open ? 'on' : ''}" data-o="${o}" data-c="${n}"><div class="art" style="background-image:${art(n)}"></div><div class="b"><b>${n}</b><div class="xs muted">XPHB · d${C(n).hd}</div></div></button>`;
+const head = `<div class="pad" style="padding-bottom:10px"><h1>Classes &amp; Levels</h1><div class="small muted">Choose your starting class</div></div>`;
+
+function track(sc, lv = 3) {
+  return `<div class="trk">${sc.feats.map((f, i) => {
+    const later = f.level > lv; const first = i === 0 || sc.feats[i - 1].level !== f.level;
+    return `<div class="tk ${later ? 'later' : ''}">${first ? `<span class="bd">Lv ${f.level}</span>` : ''}<h4>${f.name}</h4> <small>${later ? `at Wizard ${f.level} ▸` : 'you get this now'}</small>${later ? '' : f.p.map((x) => `<p>${md(x)}</p>`).join('')}</div>`;
+  }).join('')}</div>`;
+}
+const subIntro = (sc) => `<div class="lore">${sc.intro[0]}</div>`;
+const subCtx = `<div class="pad" style="padding-bottom:8px"><h1>Wizard</h1><div class="small muted">Wizard 3 · character level 3</div></div><div class="ctx"><b>Choose your Wizard Subclass</b> <span class="muted">· 4 in your books</span></div>`;
+function subDone(o) {
+  const k = S.st[o].chosenSub; const sc = SUBS[k];
+  return `<div class="done"><span class="tag ok">✓ Wizard Subclass</span> <span class="nm">${k}</span><div class="small muted"><i>${sc.tag}</i></div><div class="small" style="margin:4px 0 8px">Now: <b>${sc.feats.filter((f) => f.level <= 3).map((f) => f.name).join(', ')}</b></div><button class="btn sec" data-unsub="${o}">Change</button></div>`;
+}
+
+function render() {
+  const row = document.getElementById('row');
+  row.innerHTML = OPTS.map((o) => `<div class="col"><h2>${o.title}</h2><p class="d">${o.d}</p><div class="phone" id="ph-${o.id}"><div class="scr" id="scr-${o.id}"><div class="bar">✦ Character Forge</div>${S.scr === 'class' ? classScreen(o.id) : subScreen(o.id)}</div>${overlay(o.id)}<div class="nav"><button class="btn sec">←</button><div class="dots"><i></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div><button class="btn">Next →</button></div></div></div>`).join('');
+}
+function classScreen(o) {
+  const st = S.st[o];
+  if (o === 'tabs') {
+    const c = C(st.open);
+    return `${head}<div class="tabs">${CLASSES.map((x) => `<button class="tab ${x.name === st.open ? 'on' : ''}" data-o="tabs" data-c="${x.name}"><i style="background-image:${art(x.name)}"></i>${x.name}</button>`).join('')}</div>
+      <div class="pane"><div class="hero" style="background-image:${art(c.name)}"></div><div class="in"><div class="hd"><h1 style="margin:0">${c.name}</h1><span class="tag">PHB 2024</span></div>${body(c)}<div style="margin-top:12px"><button class="btn full">Choose ${c.name}</button></div></div></div>`;
+  }
+  let html = head + '<div class="grid">';
+  CLASSES.forEach((c, i) => {
+    html += cards(o, c.name);
+    // option 1: after the row (every 2 cards) containing the open card, insert the panel
+    if (o === 'expand' && st.open && i % 2 === 1 && [CLASSES[i - 1].name, c.name].includes(st.open)) {
+      const x = C(st.open);
+      html += `<div class="expand" id="exp"><div class="hero" style="background-image:${art(x.name)}"></div><div class="in"><div class="hd"><h3 style="font-size:22px">${x.name}</h3><span class="tag">PHB 2024</span><button class="x" data-close="expand">✕</button></div>${body(x)}<div style="margin-top:10px"><button class="btn full">Choose ${x.name}</button></div></div></div>`;
+    }
+  });
+  return html + '</div>';
+}
+function overlay(o) {
+  const st = S.st[o];
+  if (o !== 'sheet') return '';
+  if (S.scr === 'class' && st.open) {
+    const c = C(st.open); const i = CLASSES.indexOf(c);
+    return `<div class="shade" data-close="sheet"></div><div class="sheet"><div class="grab"></div>
+      <div class="nav2"><button class="btn sec" data-step="-1" ${i === 0 ? 'disabled' : ''}>‹ ${CLASSES[i - 1]?.name ?? ''}</button><button class="x" data-close="sheet" style="margin:0">✕</button><button class="btn sec" data-step="1" ${i === CLASSES.length - 1 ? 'disabled' : ''}>${CLASSES[i + 1]?.name ?? ''} ›</button></div>
+      <div class="sb"><div class="hero" style="background-image:${art(c.name)}"></div><div class="hd"><h1 style="margin:0">${c.name}</h1><span class="tag">PHB 2024</span></div>${body(c)}</div>
+      <div class="sf"><button class="btn full">Choose ${c.name}</button></div></div>`;
+  }
+  if (S.scr === 'sub' && st.sub) {
+    const sc = SUBS[st.sub]; const keys = Object.keys(SUBS); const i = keys.indexOf(st.sub);
+    return `<div class="shade" data-close="sheet"></div><div class="sheet"><div class="grab"></div>
+      <div class="nav2"><button class="btn sec" data-sstep="-1" ${i === 0 ? 'disabled' : ''}>‹ ${keys[i - 1] ?? ''}</button><button class="x" data-close="sheet" style="margin:0">✕</button><button class="btn sec" data-sstep="1" ${i === keys.length - 1 ? 'disabled' : ''}>${keys[i + 1] ?? ''} ›</button></div>
+      <div class="sb"><h1 style="margin:0">${st.sub}</h1><div class="small muted"><i>${sc.tag}</i> · PHB 2024</div>${subIntro(sc)}${track(sc)}</div>
+      <div class="sf"><button class="btn full" data-choosesub="sheet">Choose ${st.sub}</button></div></div>`;
+  }
+  return '';
+}
+function subScreen(o) {
+  const st = S.st[o];
+  if (st.chosenSub) return subCtx.replace(/<div class="ctx">[\s\S]*<\/div>$/, '') + subDone(o) + `<div class="ctx muted">Evocation Savant: choose 2 free spells…</div>`;
+  const keys = Object.keys(SUBS);
+  if (o === 'tabs') {
+    const sc = SUBS[st.sub];
+    return `${subCtx}<div class="tabs" style="top:48px">${keys.map((k) => `<button class="tab noart ${k === st.sub ? 'on' : ''}" data-o="tabs" data-s="${k}">${k}</button>`).join('')}</div>
+      <div class="pane"><div class="in"><div class="hd"><h3 style="font-size:21px">${st.sub}</h3></div><div class="small muted"><i>${sc.tag}</i> · PHB 2024</div>${subIntro(sc)}${track(sc)}<div style="margin-top:10px"><button class="btn full" data-choosesub="tabs">Choose ${st.sub}</button></div></div></div>`;
+  }
+  let html = subCtx + '<div class="grid">';
+  keys.forEach((k, i) => {
+    html += `<button class="scard ${st.sub === k ? 'on' : ''}" data-o="${o}" data-s="${k}"><b>${k}</b><i>${SUBS[k].tag}</i><span class="xs muted">PHB 2024</span></button>`;
+    if (o === 'expand' && st.sub && i % 2 === 1 && [keys[i - 1], k].includes(st.sub)) {
+      const sc = SUBS[st.sub];
+      html += `<div class="expand" id="exp"><div class="in" style="margin-top:0;padding-top:12px"><div class="hd"><h3 style="font-size:21px">${st.sub}</h3><button class="x" data-close="expand">✕</button></div><div class="small muted"><i>${sc.tag}</i></div>${subIntro(sc)}${track(sc)}<div style="margin-top:10px"><button class="btn full" data-choosesub="expand">Choose ${st.sub}</button></div></div></div>`;
+    }
+  });
+  return html + '</div>';
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .shade'); if (!t) return;
+  if (t.dataset.scr) { S.scr = t.dataset.scr; document.querySelectorAll('[data-scr]').forEach((b) => b.classList.toggle('on', b === t)); return render(); }
+  if (t.dataset.mode) { document.body.classList.toggle('light', t.dataset.mode === 'light'); document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b === t)); return; }
+  const scrollOf = (o) => document.getElementById('scr-' + o)?.scrollTop ?? 0;
+  const keep = (o, fn) => { const y = scrollOf(o); fn(); render(); const el = document.getElementById('scr-' + o); el.style.scrollBehavior = 'auto'; el.scrollTop = y; el.style.scrollBehavior = ''; return el; };
+  if (t.dataset.close) { const o = t.dataset.close; return keep(o, () => { S.st[o].open = null; if (S.scr === 'sub') S.st[o].sub = null; }); }
+  if (t.dataset.step) { const st = S.st.sheet; const i = CLASSES.findIndex((c) => c.name === st.open) + Number(t.dataset.step); return keep('sheet', () => (st.open = CLASSES[i].name)); }
+  if (t.dataset.sstep) { const st = S.st.sheet; const k = Object.keys(SUBS); return keep('sheet', () => (st.sub = k[k.indexOf(st.sub) + Number(t.dataset.sstep)])); }
+  if (t.dataset.choosesub) { const o = t.dataset.choosesub; return keep(o, () => { S.st[o].chosenSub = S.st[o].sub; if (o === 'sheet') S.st[o].sub = null; }); }
+  if (t.dataset.unsub) { const o = t.dataset.unsub; return keep(o, () => { S.st[o].chosenSub = null; }); }
+  const o = t.dataset.o; if (!o) return;
+  if (t.dataset.c) {
+    const el = keep(o, () => (S.st[o].open = S.st[o].open === t.dataset.c && o !== 'tabs' ? null : t.dataset.c));
+    if (o === 'expand') document.getElementById('exp')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (o === 'tabs') { el.scrollTo({ top: 0 }); document.querySelector('#ph-tabs .tab.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+  }
+  if (t.dataset.s) {
+    keep(o, () => (S.st[o].sub = S.st[o].sub === t.dataset.s && o !== 'tabs' ? null : t.dataset.s));
+    if (o === 'expand') document.getElementById('exp')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+});
+render();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from 'react';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
-import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel, setLevelClass, setTotalLevel } from '../../model/levels';
+import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
@@ -10,6 +10,7 @@ import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
 import { parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
+import { focusChoice } from '../focus';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -20,7 +21,7 @@ function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, nu
   return Object.fromEntries(Object.entries(sheet.abilities).map(([k, v]) => [k, v.score])) as Record<Ability, number>;
 }
 
-function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boolean }) {
+function ClassPicker({ onClose, onAdded, inline }: { onClose?: () => void; onAdded?: (ref: string) => void; inline?: boolean }) {
   const { view, char, setChar, sheet, ui } = useApp();
   const [hover, setHover] = useState<Any | undefined>();
   const scores = scoresOf(sheet);
@@ -42,6 +43,7 @@ function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boole
             onMouseEnter={() => setHover(cls)}
             onClick={() => {
               setChar((c) => addClass(c, ref));
+              onAdded?.(ref);
               onClose?.();
             }}
           >
@@ -112,15 +114,14 @@ function ClassPicker({ onClose, inline }: { onClose?: () => void; inline?: boole
 export function ClassesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
   const [picker, setPicker] = useState(false);
-  const [subPicker, setSubPicker] = useState<string | null>(null);
-  const [open, setOpen] = useState<Record<number, boolean>>({});
+  const [tab, setTab] = useState<string | undefined>();
+  const [reorder, setReorder] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const specs = sheet.analysis.specs.filter((s) => s.step === 'class');
   const order = classOrder(char);
   const info = levelIndexInfo(char);
-  const scores = scoresOf(sheet);
-
+  const active = tab && order.includes(tab) ? tab : order[0];
 
   // Feat / optional-feature progressions (Fighting Style, Invocations, Maneuvers…) belong to the level they're first gained.
   const progressionLevel = (specId: string): { ref: string; lvl: number } | undefined => {
@@ -137,24 +138,38 @@ export function ClassesStep() {
     }
     return undefined;
   };
-  const rowSpecs = (ref: string, lvl: number) =>
+  // Starting / multiclass proficiency picks (cls:<ref>:start:…, cls:<ref>:mc:…) live in that class's level-1 section.
+  const startOf = (s: ChoiceSpec) => /^cls:(.+?):(start|mc):/.exec(s.id)?.[1];
+  const levelSpecs = (ref: string, lvl: number) =>
     specs.filter((s) => {
       if (s.id.startsWith(`cls:${ref}:L${lvl}:`)) return true;
+      if (lvl === 1 && startOf(s) === ref) return true;
       const p = progressionLevel(s.id);
       return p?.ref === ref && p.lvl === lvl;
     });
-  const generalSpecs = specs.filter((s) => !/^cls:.+:L\d+:/.test(s.id) && !progressionLevel(s.id));
+  const looseSpecs = specs.filter((s) => !/^cls:.+:L\d+:/.test(s.id) && !progressionLevel(s.id) && !(startOf(s) && order.includes(startOf(s)!)));
+  const needsSub = (ref: string) => {
+    const st = sheet.analysis.classes.find((c) => c.ref === ref);
+    return !!st?.subclassLevel && st.level >= st.subclassLevel && !char.classes.find((p) => p.ref === ref)?.subclass;
+  };
+  const pendingAt = (ref: string, lvl: number) => {
+    const st = sheet.analysis.classes.find((c) => c.ref === ref);
+    return levelSpecs(ref, lvl).filter((s) => isIncomplete(s, char.choices)).length + (st?.subclassLevel === lvl && needsSub(ref) ? 1 : 0);
+  };
+  const pendingClass = (ref: string) => Array.from({ length: classLevel(char, ref) }, (_, k) => pendingAt(ref, k + 1)).reduce((a, b) => a + b, 0);
   const canMulti = char.settings.multiclass;
 
-  // A to-do jump to a choice inside a timeline row opens that row first.
+  const goTo = (ref: string, lvl?: number) => {
+    setTab(ref);
+    if (lvl) setTimeout(() => document.getElementById(`lv-${ref}-${lvl}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+
+  // A to-do jump switches to the class that owns the choice first.
   useEffect(() => {
     const onFocus = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
-      const subFor = id.startsWith('subclass:') ? id.slice('subclass:'.length) : null;
-      const row = subFor
-        ? info.findIndex((li) => li.cls === subFor && sheet.analysis.classes.find((c) => c.ref === li.cls)?.subclassLevel === li.clsLevel)
-        : info.findIndex((li) => rowSpecs(li.cls, li.clsLevel).some((sp) => sp.id === id));
-      if (row >= 0) setOpen((o) => ({ ...o, [row]: true }));
+      if (id.startsWith('subclass:')) return setTab(id.slice('subclass:'.length));
+      for (const li of info) if (levelSpecs(li.cls, li.clsLevel).some((sp) => sp.id === id)) return setTab(li.cls);
     };
     window.addEventListener('cf-focus', onFocus);
     return () => window.removeEventListener('cf-focus', onFocus);
@@ -164,277 +179,265 @@ export function ClassesStep() {
 
   return (
     <>
-      <div className="row wrap" style={{ marginBottom: 12 }}>
-        <span className="muted small">Character level</span>
-        <div className="lvl-stepper">
-          <button onClick={() => setChar((c) => setTotalLevel(c, c.levels.length - 1))} disabled={char.levels.length <= 1} aria-label="Lower level">
-            −
-          </button>
-          <span>{char.levels.length}</span>
-          <button onClick={() => setChar((c) => setTotalLevel(c, c.levels.length + 1))} disabled={char.levels.length >= 20} aria-label="Raise level">
-            +
-          </button>
+      <div className="panel lv-order">
+        <div className="lo-head">
+          <b>Level order</b>
+          <span className="muted small">
+            Character level {char.levels.length} · Proficiency +{sheet.profBonus} · HP {sheet.hpMax} ({sheet.hitDice})
+          </span>
+          <div className="spacer" />
+          {order.length > 1 && (
+            <>
+              <button className="link" onClick={() => setChar(autoOrder)}>
+                Auto-order
+              </button>
+              <button className={`btn xs ${reorder ? '' : 'secondary'}`} onClick={() => setReorder(!reorder)} aria-pressed={reorder}>
+                {reorder ? 'Done' : 'Reorder'}
+              </button>
+            </>
+          )}
         </div>
-        <span className="muted small">Proficiency bonus +{sheet.profBonus}</span>
-      </div>
-
-      <div className="strip">
-        {order.map((ref, i) => {
-          const cls = view.findClass(ref);
-          const st = sheet.analysis.classes.find((c) => c.ref === ref);
-          const pick = char.classes.find((p) => p.ref === ref);
-          const lvl = classLevel(char, ref);
-          if (!cls) return null;
-          const subs = view.subclassesOf(cls);
-          const subLevel = st?.subclassLevel;
-          const problem = order.length > 1 ? multiclassProblem(cls, scores) : null;
-          const needsSub = !!subLevel && lvl >= subLevel && !pick?.subclass;
-          const sub = pick?.subclass ? subs.find((x) => `${x.name}|${x.source}` === pick.subclass) ?? (cls.subclasses ?? []).find((x: Any) => `${x.name}|${x.source}` === pick.subclass) : undefined;
-          return (
-            <div className={`cc ${i === 0 ? 'first' : ''}`} key={ref}>
-              <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={initials(cls.name)} />
-              {order.length > 1 && (
-                <button className="remove" title={`Remove ${cls.name}`} aria-label={`Remove ${cls.name}`} onClick={() => setChar((c) => removeClass(c, ref))}>
-                  ×
+        {order.length > 1 && reorder && <p className="xs muted" style={{ margin: '0 0 6px' }}>Use ‹ › (or drag) to change the order you took your levels in. Your 1st level sets saving throws and starting proficiencies.</p>}
+        <div className="lo-chips">
+          {info.map((li, i) => {
+            const cls = view.findClass(li.cls);
+            const p = pendingAt(li.cls, li.clsLevel);
+            return (
+              <div
+                key={i}
+                className={`ochip ${p ? 'w' : ''} ${li.cls === active ? 'cur' : ''} ${dragOver === i ? 'over' : ''}`}
+                draggable={order.length > 1}
+                onDragStart={() => setDrag(i)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(i);
+                }}
+                onDragLeave={() => setDragOver(null)}
+                onDrop={() => {
+                  if (drag !== null && drag !== i) setChar((c) => moveLevel(c, drag, i));
+                  setDrag(null);
+                  setDragOver(null);
+                }}
+              >
+                {reorder && (
+                  <button className="mv" disabled={i === 0} onClick={() => setChar((c) => moveLevel(c, i, i - 1))} aria-label={`Move ${cls?.name} ${li.clsLevel} earlier`}>
+                    ‹
+                  </button>
+                )}
+                <button className="go" onClick={() => goTo(li.cls, li.clsLevel)} title={p ? `${p} to choose` : undefined}>
+                  <span className="n">{li.charLevel}</span>
+                  {cls?.name ?? li.cls} {li.clsLevel}
                 </button>
-              )}
-              <div className="b">
-                <div className="row" style={{ gap: 8 }}>
-                  <h3>{cls.name}</h3>
-                  <div className="spacer" />
-                  <div className="lvl-stepper">
-                    <button onClick={() => setChar((c) => setClassLevel(c, ref, lvl - 1))} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
-                      −
-                    </button>
-                    <span>{lvl}</span>
-                    <button onClick={() => setChar((c) => setClassLevel(c, ref, lvl + 1))} disabled={char.levels.length >= 20} aria-label={`Raise ${cls.name} level`}>
-                      +
-                    </button>
-                  </div>
-                </div>
-                <div className="row wrap" style={{ gap: 5 }}>
-                  {i === 0 && <span className="tag acc">Starting</span>}
-                  <span className="tag">d{cls.hd?.faces}</span>
-                  <span className="tag">{sourceAbbr(view, cls.source)}</span>
-                  {order.length > 1 && (problem ? <span className="tag warn">✗ {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
-                </div>
-                {sub ? (
-                  <span className="small sub-name" title={sub.name}>
-                    {sub.name}
-                  </span>
-                ) : (
-                  <span className="xs" style={{ color: needsSub ? 'var(--warn)' : 'var(--muted)' }}>
-                    {needsSub ? `Choose a ${cls.subclassTitle ?? 'subclass'} at ${cls.name} ${subLevel} below` : `${cls.subclassTitle ?? 'Subclass'} at ${cls.name} level ${subLevel ?? '—'}`}
-                  </span>
+                {reorder && (
+                  <button className="mv" disabled={i === info.length - 1} onClick={() => setChar((c) => moveLevel(c, i, i + 1))} aria-label={`Move ${cls?.name} ${li.clsLevel} later`}>
+                    ›
+                  </button>
                 )}
               </div>
-            </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="ctabs" role="tablist">
+        {order.map((ref) => {
+          const cls = view.findClass(ref);
+          const p = pendingClass(ref);
+          return (
+            <button key={ref} role="tab" aria-selected={ref === active} className={`ctab ${ref === active ? 'on' : ''}`} onClick={() => setTab(ref)}>
+              <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={cls?.name?.[0] ?? '?'} />
+              <span>
+                {cls?.name ?? ref} <b>{classLevel(char, ref)}</b>
+              </span>
+              {p > 0 && <span className="tag warn">{p}</span>}
+            </button>
           );
         })}
-        {canMulti ? (
-          <button className="cc-add" onClick={() => setPicker(true)} disabled={char.levels.length >= 20}>
-            <div>
-              <b>＋</b>Add class
-              <div className="xs">from level 2</div>
-            </div>
+        {canMulti && (
+          <button className="ctab add" onClick={() => setPicker(true)} disabled={char.levels.length >= 20}>
+            ＋ Add class
           </button>
-        ) : (
-          <div className="cc-add" style={{ cursor: 'default' }}>
-            <div className="xs">Multiclassing is off in Settings</div>
-          </div>
         )}
       </div>
 
-      {generalSpecs.length > 0 && (
-        <div className="panel pad" style={{ marginBottom: 18 }}>
-          <h3>Starting proficiencies &amp; class options</h3>
-          <ChoiceList specs={generalSpecs} />
+      {looseSpecs.length > 0 && (
+        <div className="panel pad" style={{ margin: '14px 0' }}>
+          <h3>Class options</h3>
+          <ChoiceList specs={looseSpecs} />
         </div>
       )}
 
-      <div className="panel timeline">
-        <div className="tl-head">
-          <h3>Level timeline</h3>
-          <span className="muted small">Order matters: your 1st level sets saves, proficiencies and starting HP. Drag rows or use the arrows to reorder.</span>
-          <div className="spacer" />
-          {order.length > 1 && (
-            <button className="link" onClick={() => setChar(autoOrder)}>
-              Auto-order
-            </button>
-          )}
-        </div>
-        {info.map((li, i) => {
-          const cls = view.findClass(li.cls);
-          const st = sheet.analysis.classes.find((c) => c.ref === li.cls);
-          if (!cls) return null;
-          const sub = st?.sub;
-          const subName = sub ? sub.shortName ?? sub.name : undefined;
-          const feats = sheet.features.filter(
-            (f) => f.level === li.clsLevel && (f.source === `${cls.name} ${li.clsLevel}` || (subName && f.source === `${subName} ${li.clsLevel}`)),
-          );
-          const rs = rowSpecs(li.cls, li.clsLevel);
-          const needsSub = st?.subclassLevel === li.clsLevel && !sub;
-          const pending = rs.filter((s) => isIncomplete(s, char.choices)).length + (needsSub ? 1 : 0);
-          const isOpen = open[i] ?? (pending > 0 && rs.length > 0);
-          const hp = sheet.hpPerLevel[i];
-          const isMcRow = i > 0 && li.clsLevel === 1;
-          const mcGained = cls.multiclassing?.proficienciesGained;
-          return (
-            <div
-              key={i}
-              className={`tl-row ${isOpen ? 'open' : ''} ${pending ? 'need' : ''} ${dragOver === i ? 'dragover' : ''}`}
-              draggable
-              onDragStart={() => setDrag(i)}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(i);
-              }}
-              onDragLeave={() => setDragOver(null)}
-              onDrop={() => {
-                if (drag !== null && drag !== i) setChar((c) => moveLevel(c, drag, i));
-                setDrag(null);
-                setDragOver(null);
-              }}
-            >
-              <div className="tl-main" onClick={() => setOpen({ ...open, [i]: !isOpen })}>
-                <span className="grip" title="Drag to reorder">
-                  ⋮⋮
-                </span>
-                <div className="lvl">
-                  Lv {li.charLevel}
-                  {i === 0 && <small>start</small>}
-                </div>
-                <span className="cls-chip">
-                  <Art art={fluffArt(view, 'class', cls)} show={ui.showArt} mono={cls.name[0]} />
-                  {cls.name} {li.clsLevel}
-                </span>
-                <span className="hp">
-                  {i === 0 ? hp?.hp : `+${hp?.hp ?? 0}`} <small>{hp?.method === 'max' ? 'max' : hp?.method === 'roll' ? 'rolled' : 'avg'}</small>
-                </span>
-                <span className="feat">
-                  {feats.length ? (
-                    <>
-                      <b>{feats[0].name}</b>
-                      {feats.length > 1 && `, ${feats.slice(1).map((f) => f.name).join(', ')}`}
-                    </>
-                  ) : (
-                    'No new features'
-                  )}
-                </span>
-                {pending ? <span className="tag warn">{pending} to choose</span> : <span className="tag ok">✓</span>}
-              </div>
-              {isOpen && (
-                <div className="tl-detail">
-                  <div className="row wrap" style={{ marginBottom: 8 }}>
-                    <label className="small muted row" style={{ gap: 6 }}>
-                      Class for this level
-                      <select className="input" style={{ width: 'auto' }} value={li.cls} onChange={(e) => setChar((c) => setLevelClass(c, i, e.target.value))}>
-                        {order.map((r) => (
-                          <option key={r} value={r}>
-                            {view.findClass(r)?.name ?? r}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <button className="btn xs secondary" disabled={i === 0} onClick={() => setChar((c) => moveLevel(c, i, i - 1))}>
-                      ↑ Earlier
-                    </button>
-                    <button className="btn xs secondary" disabled={i === info.length - 1} onClick={() => setChar((c) => moveLevel(c, i, i + 1))}>
-                      ↓ Later
-                    </button>
-                    {char.settings.hpMethod === 'roll' && i > 0 && (
-                      <label className="small muted row" style={{ gap: 6 }}>
-                        HP roll (d{cls.hd?.faces})
-                        <input
-                          className="input hp-input"
-                          type="number"
-                          min={1}
-                          max={cls.hd?.faces}
-                          value={char.levels[i].hp ?? ''}
-                          onChange={(e) => {
-                            const v = Math.max(1, Math.min(cls.hd?.faces ?? 12, Number(e.target.value) || 0)) || undefined;
-                            setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === i ? { ...l, hp: v } : l)) }));
-                          }}
-                        />
-                        <button className="btn xs" onClick={() => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === i ? { ...l, hp: rollDice(1, cls.hd?.faces ?? 8)[0] } : l)) }))}>
-                          🎲 Roll
-                        </button>
-                      </label>
-                    )}
-                  </div>
-                  {i === 0 && (
-                    <div className="mc-note">
-                      Starting class: saving throws in {(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a]).join(' and ')}; maximum hit points at 1st level.
-                    </div>
-                  )}
-                  {isMcRow && (
-                    <div className="mc-note">
-                      Multiclass check:{' '}
-                      {sheet.analysis.classes.map((c) => {
-                        const p = multiclassProblem(c.cls, scores);
-                        return (
-                          <b key={c.ref} className={p ? 'no' : 'ok'}>
-                            {p ? `✗ ${c.cls.name} needs ${p}` : `✓ ${c.cls.name}`}{' '}
-                          </b>
-                        );
-                      })}
-                      {mcGained && <> · gains {describeGained(mcGained)}</>}
-                    </div>
-                  )}
-                  {st?.subclassLevel === li.clsLevel && <SubclassChoice classRef={li.cls} onBrowse={() => setSubPicker(li.cls)} />}
-                  {rs.map((s) => (
-                    <Choice key={s.id} spec={s} />
-                  ))}
-                  <AppliedList
-                    items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${li.clsLevel}:`) || (!!subName && x.from.startsWith(`${subName} ${li.clsLevel}:`)))}
-                  />
-                  {feats.length > 0 && (
-                    <div className="feature-list" style={{ marginTop: 10 }}>
-                      {feats.map((f, k) => (
-                        <details key={k}>
-                          <summary>{f.name}</summary>
-                          <div className="entries">
-                            <Entries entries={f.entries} view={view} />
-                          </div>
-                        </details>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+      {active && <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} isFirst={order[0] === active} multi={order.length > 1} />}
+      {picker && <ClassPicker onClose={() => setPicker(false)} onAdded={(ref) => setTab(ref)} />}
+    </>
+  );
+}
+
+/** One class: header (levels, subclass reader) and a section per class level with its choices and features. */
+function ClassPane({
+  refStr,
+  levelSpecs,
+  pendingAt,
+  isFirst,
+  multi,
+}: {
+  refStr: string;
+  levelSpecs: (ref: string, lvl: number) => ChoiceSpec[];
+  pendingAt: (ref: string, lvl: number) => number;
+  isFirst: boolean;
+  multi: boolean;
+}) {
+  const { view, char, setChar, sheet, ui } = useApp();
+  const cls = view.findClass(refStr);
+  const st = sheet.analysis.classes.find((c) => c.ref === refStr);
+  const info = levelIndexInfo(char);
+  const scores = scoresOf(sheet);
+  if (!cls) return null;
+  const lvl = classLevel(char, refStr);
+  const problem = multi ? multiclassProblem(cls, scores) : null;
+  const sub = st?.sub;
+  const subName = sub ? sub.shortName ?? sub.name : undefined;
+  const subLevel = st?.subclassLevel;
+  const title = cls.subclassTitle ?? 'Subclass';
+  const mcGained = cls.multiclassing?.proficienciesGained;
+
+  return (
+    <div className="cpane">
+      <div className="panel chead">
+        {ui.showArt && <Art className="ch-art" art={fluffArt(view, 'class', cls)} show mono={initials(cls.name)} />}
+        <div className="ch-body">
+          <div className="row wrap" style={{ gap: 10 }}>
+            <h2>{cls.name}</h2>
+            <div className="spacer" />
+            <span className="muted small">Levels</span>
+            <div className="lvl-stepper">
+              <button onClick={() => setChar((c) => setClassLevel(c, refStr, lvl - 1))} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
+                −
+              </button>
+              <span>{lvl}</span>
+              <button onClick={() => setChar((c) => setClassLevel(c, refStr, lvl + 1))} disabled={char.levels.length >= 20} aria-label={`Raise ${cls.name} level`}>
+                +
+              </button>
             </div>
-          );
-        })}
-        <div className="tl-foot">
-          <span className="muted small">
-            Total HP <b style={{ color: 'var(--ink)' }}>{sheet.hpMax}</b> · Hit dice {sheet.hitDice}
-          </span>
-          <div className="spacer" />
-          <select
-            className="input"
-            style={{ width: 'auto' }}
-            value=""
-            disabled={char.levels.length >= 20}
-            onChange={(e) => {
-              if (e.target.value === '__new') setPicker(true);
-              else if (e.target.value) setChar((c) => ({ ...c, levels: [...c.levels, { cls: e.target.value }] }));
-            }}
-          >
-            <option value="">＋ Add level…</option>
-            {order.map((r) => (
-              <option key={r} value={r}>
-                {view.findClass(r)?.name ?? r}
-              </option>
-            ))}
-            {canMulti && <option value="__new">New class…</option>}
-          </select>
+          </div>
+          <div className="row wrap" style={{ gap: 6, margin: '6px 0 2px' }}>
+            {isFirst && <span className="tag acc">Starting class</span>}
+            {multi && (problem ? <span className="tag warn">✗ multiclass needs {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
+            <span className="tag">d{cls.hd?.faces} hit die</span>
+            <span className="tag">{sourceName(view, cls.source)}</span>
+            {multi && (
+              <button className="link small" onClick={() => setChar((c) => removeClass(c, refStr))}>
+                Remove {cls.name}
+              </button>
+            )}
+          </div>
+          <p className="xs muted" style={{ margin: '4px 0 0' }}>
+            ＋ adds a {cls.name} level at the end of your level order.
+          </p>
+          {subLevel && lvl >= subLevel ? (
+            <SubclassReader classRef={refStr} />
+          ) : subLevel ? (
+            <p className="small muted" style={{ marginTop: 10 }}>
+              You choose your {title} at {cls.name} level {subLevel}.
+            </p>
+          ) : null}
         </div>
       </div>
+      <ClassDetail refStr={refStr} />
 
-      {order[0] && <ClassDetail refStr={order[0]} />}
-      {picker && <ClassPicker onClose={() => setPicker(false)} />}
-      {subPicker && <SubclassPicker classRef={subPicker} onClose={() => setSubPicker(null)} />}
-    </>
+      {Array.from({ length: lvl }, (_, k) => k + 1).map((k) => {
+        const idx = info.findIndex((li) => li.cls === refStr && li.clsLevel === k);
+        const li = info[idx];
+        if (!li) return null;
+        const hp = sheet.hpPerLevel[idx];
+        const feats = sheet.features.filter((f) => f.level === k && (f.source === `${cls.name} ${k}` || (subName && f.source === `${subName} ${k}`)));
+        const rs = levelSpecs(refStr, k);
+        const p = pendingAt(refStr, k);
+        const isMcRow = idx > 0 && k === 1;
+        return (
+          <section key={k} id={`lv-${refStr}-${k}`} className={`panel clv ${p ? 'need' : ''}`}>
+            <div className="clv-head">
+              <h3>
+                {cls.name} {k}
+              </h3>
+              <span className="muted xs">
+                character level {li.charLevel} · HP {idx === 0 ? hp?.hp : `+${hp?.hp ?? 0}`} {hp?.method === 'max' ? 'max' : hp?.method === 'roll' ? 'rolled' : 'avg'}
+              </span>
+              <div className="spacer" />
+              {p ? <span className="tag warn">{p} to choose</span> : <span className="tag ok">✓</span>}
+            </div>
+            {char.settings.hpMethod === 'roll' && idx > 0 && (
+              <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
+                HP roll (d{cls.hd?.faces})
+                <input
+                  className="input hp-input"
+                  type="number"
+                  min={1}
+                  max={cls.hd?.faces}
+                  value={char.levels[idx].hp ?? ''}
+                  onChange={(e) => {
+                    const v = Math.max(1, Math.min(cls.hd?.faces ?? 12, Number(e.target.value) || 0)) || undefined;
+                    setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }));
+                  }}
+                />
+                <button className="btn xs" onClick={() => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: rollDice(1, cls.hd?.faces ?? 8)[0] } : l)) }))}>
+                  🎲 Roll
+                </button>
+              </label>
+            )}
+            {idx === 0 && (
+              <div className="mc-note">
+                Starting class: saving throws in {(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a]).join(' and ')}; maximum hit points at 1st level.
+              </div>
+            )}
+            {isMcRow && (
+              <div className="mc-note">
+                Multiclass check:{' '}
+                {sheet.analysis.classes.map((c) => {
+                  const pr = multiclassProblem(c.cls, scores);
+                  return (
+                    <b key={c.ref} className={pr ? 'no' : 'ok'}>
+                      {pr ? `✗ ${c.cls.name} needs ${pr}` : `✓ ${c.cls.name}`}{' '}
+                    </b>
+                  );
+                })}
+                {mcGained && <> · gains {describeGained(mcGained)}</>}
+              </div>
+            )}
+            {subLevel === k && (
+              <div className="mc-note">
+                {title}:{' '}
+                {sub ? (
+                  <b className="ok">✓ {sub.name}</b>
+                ) : (
+                  <button className="link" onClick={() => focusChoice(`subclass:${refStr}`)}>
+                    choose it above
+                  </button>
+                )}
+              </div>
+            )}
+            {rs.map((s) => (
+              <Choice key={s.id} spec={s} />
+            ))}
+            <AppliedList items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${k}:`) || (!!subName && x.from.startsWith(`${subName} ${k}:`)))} />
+            {feats.length > 0 ? (
+              <div className="feature-list" style={{ marginTop: 10 }}>
+                {feats.map((f, j) => (
+                  <details key={j}>
+                    <summary>{f.name}</summary>
+                    <div className="entries">
+                      <Entries entries={f.entries} view={view} />
+                    </div>
+                  </details>
+                ))}
+              </div>
+            ) : (
+              !rs.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>
+            )}
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -455,7 +458,7 @@ function ClassDetail({ refStr }: { refStr: string }) {
   const sp = cls.startingProficiencies ?? {};
   const clean = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
   return (
-    <details className="panel pad" style={{ marginTop: 18 }}>
+    <details className="panel pad about-cls">
       <summary style={{ cursor: 'pointer' }}>
         <b style={{ fontFamily: 'var(--font-head)' }}>About the {cls.name}</b> <span className="muted small">({sourceName(view, cls.source)})</span>
       </summary>
@@ -496,155 +499,193 @@ function expandSubclassRefs(view: ReturnType<typeof useApp>['view'], entries: an
   });
 }
 
-/** Browse a class's subclasses with their full book text, then choose one. */
-function SubclassPicker({ classRef, onClose }: { classRef: string; onClose: () => void }) {
-  const { view, char, setChar } = useApp();
-  const cls = view.findClass(classRef);
-  const subs = cls ? view.subclassesOf(cls) : [];
-  const current = char.classes.find((p) => p.ref === classRef)?.subclass;
-  const [focus, setFocus] = useState<string>(current ?? (subs[0] ? `${subs[0].name}|${subs[0].source}` : ''));
-  const [q, setQ] = useState('');
-  if (!cls) return null;
-  const sub = subs.find((x) => `${x.name}|${x.source}` === focus);
-  const lvl = classLevel(char, classRef);
-  const shown = subs.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase()));
-  const choose = (value: string | undefined) => {
-    setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: value } : p)) }));
-    onClose();
-  };
-  // Header features per level, in order
-  const features = (sub?.subclassFeatures ?? []).map((r: string) => {
+/** First line of a subclass's intro when it's a short tagline (2024: "Create Explosive Elemental Effects"). */
+function subclassParts(view: ReturnType<typeof useApp>['view'], sub: Any) {
+  const feats = (sub?.subclassFeatures ?? []).map((r: string) => {
     const p = parseSubclassFeatureRef(r);
     const f = view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
-    return { level: p.level, name: f?.name ?? p.name, entries: expandSubclassRefs(view, f?.entries ?? []) };
+    return { level: p.level, name: f?.name ?? p.name, entries: (f?.entries ?? []) as any[] };
   });
-  return (
-    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="panel modal sub-modal" role="dialog" aria-label={`Choose ${cls.subclassTitle ?? 'subclass'}`}>
-        <div className="modal-head">
-          <h2>{cls.subclassTitle ?? 'Subclass'}</h2>
-          <span className="muted small">
-            {cls.name} · {subs.length} options in your books
-          </span>
-          <div className="spacer" />
-          <button className="btn secondary sm" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <div className="sub-layout">
-          <div className="sub-list">
-            <input className="input" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search subclasses" />
-            {shown.map((x) => {
-              const v = `${x.name}|${x.source}`;
-              return (
-                <button key={v} className={`m-item ${focus === v ? 'on' : ''}`} style={{ gridTemplateColumns: '1fr auto' }} onClick={() => setFocus(v)}>
-                  <div>
-                    <b>{x.name}</b>
-                    {current === v && <span className="xs" style={{ color: 'var(--ok)' }}>✓ your choice</span>}
-                  </div>
-                  <span className="tag">{sourceAbbr(view, x.source)}</span>
-                </button>
-              );
-            })}
-            {!shown.length && <p className="muted small">No subclasses match. Enable more books in Settings.</p>}
-          </div>
-          <div className="sub-detail">
-            {sub ? (
-              <>
-                <div className="row wrap" style={{ marginBottom: 8 }}>
-                  <h2 style={{ fontSize: 26 }}>{sub.name}</h2>
-                  <span className="tag acc">{sourceName(view, sub.source)}</span>
-                  <div className="spacer" />
-                  {current === focus ? (
-                    <button className="btn sm secondary" onClick={() => choose(undefined)}>
-                      Clear choice
-                    </button>
-                  ) : (
-                    <button className="btn sm" onClick={() => choose(focus)}>
-                      Choose {sub.name}
-                    </button>
-                  )}
-                </div>
-                <div className="entries">
-                  {features.map((f: { level: number; name: string; entries: unknown[] }, i: number) => (
-                    <div key={i} className={`sub-feat ${f.level > lvl ? 'later' : ''}`}>
-                      <div className="sub-lv">
-                        Level {f.level}
-                        {f.level > lvl ? ' · later' : ''}
-                      </div>
-                      <Entries entries={[{ type: 'entries', name: f.name, entries: f.entries }]} view={view} depth={0} />
-                    </div>
-                  ))}
-                  {!features.length && <p className="muted">This subclass has no feature text in the data.</p>}
-                </div>
-              </>
-            ) : (
-              <p className="muted">Pick a subclass on the left.</p>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  const first = feats[0];
+  const lead = first?.entries[0];
+  const tagline = typeof lead === 'string' && lead.length < 70 && !/[.]$/.test(lead.trim()) ? lead.replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1') : undefined;
+  // Feature names gained at each level (the header at the first level lists the real features by reference)
+  const named = feats.flatMap((f: { level: number; name: string; entries: any[] }, i: number) => {
+    const refs = f.entries.filter((e) => e && typeof e === 'object' && e.type === 'refSubclassFeature').map((e) => ({ level: f.level, name: parseSubclassFeatureRef(e.subclassFeature).name }));
+    return i === 0 && refs.length ? refs : [{ level: f.level, name: f.name }];
+  });
+  return { feats, tagline, named };
 }
 
-/** Pick the subclass right on the timeline row where it's gained. */
-function SubclassChoice({ classRef, onBrowse }: { classRef: string; onBrowse: () => void }) {
+/** The subclass choice: cards to compare, an inline reader with every feature by level, and a short summary once chosen. */
+function SubclassReader({ classRef }: { classRef: string }) {
   const { view, char, setChar } = useApp();
   const cls = view.findClass(classRef);
   const current = char.classes.find((p) => p.ref === classRef)?.subclass;
-  const [editing, setEditing] = useState(!current);
+  const [mode, setMode] = useState<'browse' | 'read' | 'done'>(current ? 'done' : 'browse');
+  const [focus, setFocus] = useState<string>(current ?? '');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const onFocus = (e: Event) => (e as CustomEvent<string>).detail === `subclass:${classRef}` && !current && setMode('browse');
+    window.addEventListener('cf-focus', onFocus);
+    return () => window.removeEventListener('cf-focus', onFocus);
+  }, [classRef, current]);
   if (!cls) return null;
   const subs = view.subclassesOf(cls);
+  const lvl = classLevel(char, classRef);
   const title = cls.subclassTitle ?? 'Subclass';
-  const chosen = current ? subs.find((x) => `${x.name}|${x.source}` === current) ?? (cls.subclasses ?? []).find((x: Any) => `${x.name}|${x.source}` === current) : undefined;
-  const pick = (v: string | undefined) => {
+  const key = (x: Any) => `${x.name}|${x.source}`;
+  const chosen = current ? subs.find((x) => key(x) === current) ?? (cls.subclasses ?? []).find((x: Any) => key(x) === current) : undefined;
+  const choose = (v: string | undefined) => {
     setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: v } : p)) }));
-    if (v) setEditing(false);
+    setMode(v ? 'done' : 'browse');
   };
-  if (chosen && !editing)
+
+  if (chosen && mode === 'done') {
+    const { tagline, named } = subclassParts(view, chosen);
+    const now = named.filter((f: { level: number }) => f.level <= lvl);
+    const next = named.find((f: { level: number }) => f.level > lvl);
     return (
-      <div className="choice collapsed" data-choice={`subclass:${classRef}`}>
-        <div className="q">
-          <span>
-            ✓ {title}: <span className="val">{chosen.name}</span>
-          </span>
-          <span className="cnt">
-            <button className="link" onClick={() => setEditing(true)}>
-              change
+      <div className="sc done" data-choice={`subclass:${classRef}`}>
+        <div className="sc-done">
+          <div className="row wrap" style={{ gap: 8 }}>
+            <span className="tag ok">✓ {title}</span>
+            <span className="nm">{chosen.name}</span>
+            {tagline && <i className="muted small">{tagline}</i>}
+          </div>
+          {now.length > 0 && (
+            <div className="ln">
+              Now: <b>{now.map((f: { name: string }) => f.name).join(', ')}</b>
+            </div>
+          )}
+          {next && (
+            <div className="ln">
+              Next: <b>{next.name}</b> at {cls.name} {next.level}
+            </div>
+          )}
+          <div className="act">
+            <button
+              className="btn secondary xs"
+              onClick={() => {
+                setFocus(current!);
+                setMode('read');
+              }}
+            >
+              Read {chosen.name}
             </button>
-            {' · '}
-            <button className="link" onClick={onBrowse}>
-              details
+            <button
+              className="btn secondary xs"
+              onClick={() => {
+                setFocus(current!);
+                setMode('browse');
+              }}
+            >
+              Compare / change
             </button>
-          </span>
+          </div>
         </div>
       </div>
     );
+  }
+
+  const browsing = mode !== 'read';
+  const shown = subs.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase()));
+  const sub = subs.find((x) => key(x) === focus);
+  const parts = sub && subclassParts(view, sub);
   return (
-    <div className={`choice ${chosen ? '' : 'need'}`} data-choice={`subclass:${classRef}`}>
-      <div className="q">
-        Choose your {title}
-        <span className={`cnt ${chosen ? 'done' : ''}`}>
-          {chosen ? '✓ 1 / 1' : '0 / 1'}
-          {' · '}
-          <button className="link" onClick={onBrowse}>
-            Read about them
+    <div className={`sc ${chosen ? '' : 'need'}`} data-choice={`subclass:${classRef}`}>
+      <div className="sc-head">
+        <span className="t">{chosen ? title : `Choose your ${title}`}</span>
+        {browsing && <span className="muted xs">{subs.length} in your books · pick one to read it</span>}
+        <div className="spacer" />
+        {chosen ? (
+          <button className="btn secondary xs" onClick={() => setMode('done')}>
+            Done
           </button>
-        </span>
+        ) : (
+          <span className="muted small">0 / 1</span>
+        )}
       </div>
-      <div className="chips">
-        {subs.map((x) => {
-          const v = `${x.name}|${x.source}`;
-          return (
-            <button key={v} className={`chip ${current === v ? 'on' : ''}`} onClick={() => pick(current === v ? undefined : v)}>
-              {x.name}
-              <small>{sourceAbbr(view, x.source)}</small>
-            </button>
-          );
-        })}
-        {!subs.length && <span className="muted small">No {title.toLowerCase()} options in your enabled books.</span>}
-      </div>
+      {browsing && (
+        <>
+          {subs.length > 8 && (
+            <div style={{ padding: '0 14px 8px' }}>
+              <input className="input" placeholder={`Search ${subs.length} options…`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search subclasses" />
+            </div>
+          )}
+          <div className="sc-cards">
+            {shown.map((x) => {
+              const v = key(x);
+              const tl = subclassParts(view, x).tagline;
+              return (
+                <button key={v} className={`sc-card ${focus === v ? 'focus' : ''}`} onClick={() => setFocus(focus === v ? '' : v)} aria-expanded={focus === v}>
+                  <b>{x.name}</b>
+                  {tl && <i>{tl}</i>}
+                  {current === v ? <span className="ck">✓ your choice</span> : <span className="xs muted">{sourceAbbr(view, x.source)}</span>}
+                </button>
+              );
+            })}
+            {!shown.length && <p className="muted small">No {title.toLowerCase()} options match. Enable more books in Settings.</p>}
+          </div>
+        </>
+      )}
+      {sub && parts ? (
+        <div className="sc-read">
+          <div className="sc-read-head">
+            <h3>{sub.name}</h3>
+            {parts.tagline && <i className="muted small">{parts.tagline}</i>}
+            <span className="tag">{sourceName(view, sub.source)}</span>
+            <div className="spacer" />
+            {current === focus ? (
+              <button className="btn secondary sm" onClick={() => choose(undefined)}>
+                Clear choice
+              </button>
+            ) : (
+              <button className="btn sm" onClick={() => choose(focus)}>
+                Choose {sub.name}
+              </button>
+            )}
+          </div>
+          <div className="sc-read-body entries">
+            <div className="track">
+              {parts.feats.map((f: { level: number; name: string; entries: any[] }, i: number) => {
+                const later = f.level > lvl;
+                const body = expandSubclassRefs(view, i === 0 && parts.tagline ? f.entries.slice(1) : f.entries);
+                const prev = parts.feats[i - 1];
+                return (
+                  <div key={i} className={`tk ${later ? 'later' : ''}`}>
+                    {(!prev || prev.level !== f.level) && <span className="badge">Lv {f.level}</span>}
+                    {i === 0 ? (
+                      <>
+                        <div className="tk-when">{later ? `at ${cls.name} ${f.level}` : 'you get this now'}</div>
+                        <Entries entries={body} view={view} />
+                      </>
+                    ) : later ? (
+                      <details>
+                        <summary>
+                          <span className="tk-name">{f.name}</span>
+                          <small>at {cls.name} {f.level}</small>
+                        </summary>
+                        <Entries entries={body} view={view} />
+                      </details>
+                    ) : (
+                      <>
+                        <div className="tk-name">
+                          {f.name} <small>you get this now</small>
+                        </div>
+                        <Entries entries={body} view={view} />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+              {!parts.feats.length && <p className="muted">This {title.toLowerCase()} has no feature text in the data.</p>}
+            </div>
+          </div>
+        </div>
+      ) : (
+        browsing && <p className="xs muted" style={{ margin: '0 14px 12px' }}>Pick a {title.toLowerCase()} above to read all of its features.</p>
+      )}
     </div>
   );
 }

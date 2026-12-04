@@ -44,6 +44,8 @@ export interface GameData {
   spellLookup: Any;
   items: Any[];
   languages: Any[];
+  /** Skill descriptions (PHB + XPHB). */
+  skills: Any[];
   /** Weapon mastery properties (2024): Cleave, Graze, Nick, Push, Sap, Slow, Topple, Vex. */
   itemMasteries: Any[];
   /** 5etools' Foundry VTT data: structured entryData + active effects for features that are only text elsewhere. */
@@ -159,6 +161,7 @@ export async function loadGameData(base: string, onProgress: Progress = () => {}
   ];
   const optional = new Set<string>([
     'fluff-races.json',
+    'skills.json',
     'fluff-backgrounds.json',
     'class/foundry.json',
     'foundry-feats.json',
@@ -359,6 +362,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     items,
     languages: get('languages.json', 'language'),
     itemMasteries: get('items-base.json', 'itemMastery'),
+    skills: get('skills.json', 'skill'),
     fluff: {
       race: fluffMap(get('fluff-races.json', 'raceFluff')),
       background: fluffMap(get('fluff-backgrounds.json', 'backgroundFluff')),

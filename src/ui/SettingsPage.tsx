@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { GameData, SourceInfo } from '../data/loader';
-import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, type Edition, type Settings } from '../model/settings';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type GameData, type SourceInfo, homebrewLabel } from '../data/loader';
+import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, type Edition, type HpMethod, type Settings } from '../model/settings';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
 import { HomebrewPanel } from './HomebrewPanel';
+import { useIsPhone } from './steps/ClassSheet';
 
 interface Props {
   data: GameData;
   initial: Settings;
   ui: UiPrefs;
-  setUi: (u: UiPrefs) => void;
   isNew: boolean;
   onCancel: () => void;
   onSave: (s: Settings) => void;
@@ -32,7 +32,31 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   return <button className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
 
-export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave, onBrewChange, loadingBrew }: Props) {
+/** A centred popup on laptops/PCs, a slide-up sheet on phones (same look as the class and species pickers). */
+function Popup({ title, onClose, foot, children }: { title: string; onClose: () => void; foot: ReactNode; children: ReactNode }) {
+  const phone = useIsPhone();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+  return (
+    <div className={`sheet-back ${phone ? '' : 'popup'}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet set-pop ${phone ? '' : 'popup'}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="set-pop-h">
+          <h2>{title}</h2>
+          <button className="ts-x" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </div>
+        <div className="sheet-body set-pop-b">{children}</div>
+        <div className="sheet-foot">{foot}</div>
+      </div>
+    </div>
+  );
+}
+
+export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBrewChange, loadingBrew }: Props) {
   const [s, setS] = useState<Settings>(initial);
   // Load homebrew as soon as it's added, so its books can be picked right away.
   useEffect(() => onBrewChange(s.homebrew), [s.homebrew, onBrewChange]);
@@ -54,18 +78,7 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
       return { ...p, homebrew: list, sources: p.sources.filter((x) => !removedSources.has(x)) };
     });
   const [filter, setFilter] = useState('');
-  const [tab, setTabState] = useState<'books' | 'brew' | 'opts' | 'look'>('books');
-  const tabsRef = useRef<HTMLDivElement>(null);
-  // Switching tabs starts the new tab at its top (just under the sticky tab bar) instead of jumping around.
-  const setTab = (t: typeof tab) => {
-    const bar = tabsRef.current;
-    const topbar = bar ? parseFloat(getComputedStyle(bar).top) || 0 : 0;
-    // Where the tab bar sits in the page when it isn't stuck (its parent's position stays put).
-    const barTop = bar ? bar.parentElement!.getBoundingClientRect().top + bar.offsetTop + window.scrollY - topbar : 0;
-    const wasPast = window.scrollY > barTop;
-    setTabState(t);
-    if (wasPast) requestAnimationFrame(() => window.scrollTo({ top: barTop }));
-  };
+  const [pop, setPop] = useState<'books' | 'brew' | null>(null);
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
   // Only show books that actually contain character options.
@@ -86,10 +99,6 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
   const toggleSource = (id: string) => set('sources', s.sources.includes(id) ? s.sources.filter((x) => x !== id) : [...s.sources, id]);
   const setEdition = (ed: Edition) => setS((p) => ({ ...p, edition: ed, sources: [...new Set([...p.sources.filter((x) => !CORE_SOURCES[p.edition].includes(x)), ...CORE_SOURCES[ed]])] }));
-  const toggleMethod = (m: AbilityMethod) => {
-    const next = s.abilityMethods.includes(m) ? s.abilityMethods.filter((x) => x !== m) : [...s.abilityMethods, m];
-    if (next.length) set('abilityMethods', next);
-  };
   const img = (id: string) => ({ url: `${s.imageUrl.replace(/\/+$/, '')}/covers/${id}.webp` });
 
   const placed = new Set<string>();
@@ -99,14 +108,150 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
     return { ...g, list: list.filter((x) => !filter || `${x.name} ${x.id}`.toLowerCase().includes(filter.toLowerCase())) };
   });
 
+  const picked = s.sources.map((id) => sources.find((x) => x.id === id)).filter((x): x is SourceInfo => !!x);
+  const pickedNames = picked.slice(0, 3).map((x) => x.name.replace(/ \((2014|2024)\)$/, ''));
+  const closePop = () => setPop(null);
+  const bookLinks = (
+    <span className="row small" style={{ gap: 8 }}>
+      <span className="muted">{s.sources.length} on</span>
+      <button className="link" onClick={() => set('sources', [...CORE_SOURCES[s.edition]])}>
+        Core only
+      </button>
+      <span className="muted">·</span>
+      <button className="link" onClick={() => set('sources', sources.map((x) => x.id))}>
+        All
+      </button>
+      <span className="muted">·</span>
+      <button className="link" onClick={() => set('sources', [])}>
+        None
+      </button>
+    </span>
+  );
+
   return (
-    <div className="page settings-page">
-      <div className="page-head">
-        <div>
-          <div className="muted small">{isNew ? 'New character' : 'Applies to this character and is saved inside its file'}</div>
-          <h1>Settings</h1>
+    <div className="page settings-page tsetup">
+      <div className="ts-head">
+        <div className="eyebrow">{isNew ? 'New character' : "Saved inside this character's file"}</div>
+        <h1>{isNew ? 'Set up your table' : 'Settings'}</h1>
+      </div>
+
+      <div className="ts-eds" role="radiogroup" aria-label="Rules edition">
+        {(['2014', '2024'] as Edition[]).map((ed) => (
+          <button key={ed} className={`ts-ed ${s.edition === ed ? 'on' : ''}`} role="radio" aria-checked={s.edition === ed} onClick={() => setEdition(ed)}>
+            <Art art={img(ed === '2024' ? 'XPHB' : 'PHB')} show={ui.showArt} mono={ed} />
+            <span className="ck">✓</span>
+            <span className="tx">
+              <b>{ed} Rules</b>
+              <small>Player's Handbook ({ed})</small>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="ts-edtxt">
+        {s.edition === '2024'
+          ? 'Ability score increases and an Origin feat come from your background. Older options that were reprinted in a 2024 book you enable are hidden.'
+          : 'Ability score increases come from your species. Content from 2024 books is hidden.'}
+      </p>
+
+      <div className="ts-cards">
+        <div className="panel ts-card">
+          <div className="hd">
+            <span className="ic">📚</span>
+            <h2>Books</h2>
+            <span className="n">{s.sources.length} on</span>
+          </div>
+          {ui.showArt && picked.length > 0 && (
+            <div className="ts-fan">
+              {picked.slice(0, 4).map((src) => (
+                <Art key={src.id} className="pc" art={img(src.id)} show mono={src.abbreviation ?? src.id} />
+              ))}
+            </div>
+          )}
+          <div className="foot">
+            <span className="small muted">
+              {picked.length ? pickedNames.join(', ') + (picked.length > 3 ? ` and ${picked.length - 3} more` : '') : <span style={{ color: 'var(--warn)' }}>No books on. Choose at least one.</span>}
+            </span>
+            <button className="btn secondary" onClick={() => setPop('books')}>
+              Choose books
+            </button>
+          </div>
         </div>
-        <div className="spacer" />
+
+        <div className="panel ts-card">
+          <div className="hd">
+            <span className="ic">🌙</span>
+            <h2>Homebrew</h2>
+            <span className="n">{s.homebrew.length ? `${s.homebrew.length} added` : 'none'}</span>
+          </div>
+          <p className="small muted" style={{ margin: '0 0 14px' }}>
+            {s.homebrew.length ? s.homebrew.map(homebrewLabel).join(', ') : 'Homebrew and third-party books from the 5etools homebrew collection, or any link to a homebrew file.'}
+          </p>
+          <div className="foot">
+            <span className="spacer" />
+            <button className="btn secondary" onClick={() => setPop('brew')}>
+              {s.homebrew.length ? 'Manage homebrew' : 'Add homebrew'}
+            </button>
+          </div>
+        </div>
+
+        <div className="panel ts-card wide">
+          <div className="hd">
+            <span className="ic">🎲</span>
+            <h2>Character creation</h2>
+          </div>
+          <div className="ts-opts">
+            <label className="opt">
+              <b>Ability scores</b>
+              <select className="input" value={s.abilityMethod} onChange={(e) => set('abilityMethod', e.target.value as AbilityMethod)}>
+                {(Object.keys(ABILITY_METHOD_LABELS) as AbilityMethod[]).map((m) => (
+                  <option key={m} value={m}>
+                    {ABILITY_METHOD_LABELS[m].split(' (')[0]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="opt">
+              <b>HP when leveling up</b>
+              <select className="input" value={s.hpMethod} onChange={(e) => set('hpMethod', e.target.value as HpMethod)}>
+                <option value="average">Average</option>
+                <option value="roll">Roll</option>
+                <option value="max">Maximum</option>
+              </select>
+            </label>
+            <div className="opt sw">
+              <div>
+                <b>Multiclassing</b>
+                <small>From character level 2</small>
+              </div>
+              <Toggle on={s.multiclass} onChange={(v) => set('multiclass', v)} label="Multiclassing" />
+            </div>
+            {s.edition === '2014' && (
+              <>
+                <div className="opt sw">
+                  <div>
+                    <b>Feats</b>
+                    <small>Take a feat instead of an Ability Score Improvement</small>
+                  </div>
+                  <Toggle on={s.feats} onChange={(v) => set('feats', v)} label="Feats" />
+                </div>
+                <div className="opt sw">
+                  <div>
+                    <b>Customize your origin</b>
+                    <small>Tasha's: assign your species' ability bonuses freely</small>
+                  </div>
+                  <Toggle on={s.customOrigin} onChange={(v) => set('customOrigin', v)} label="Customize your origin" />
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="ts-bar">
+        <span className="sum">
+          <b>{s.edition} rules</b> · {s.sources.length} book{s.sources.length === 1 ? '' : 's'} · {ABILITY_METHOD_LABELS[s.abilityMethod].split(' (')[0]} · {{ average: 'Average', roll: 'Rolled', max: 'Maximum' }[s.hpMethod]} HP
+        </span>
+        <span className="spacer" />
         <button className="btn secondary" onClick={onCancel}>
           Cancel
         </button>
@@ -114,194 +259,94 @@ export function SettingsPage({ data, initial, ui, setUi, isNew, onCancel, onSave
           {isNew ? 'Start creating →' : 'Save changes'}
         </button>
       </div>
-      <div className="stabs" role="tablist" ref={tabsRef}>
-        <button className={tab === 'books' ? 'on' : ''} onClick={() => setTab('books')} role="tab" aria-selected={tab === 'books'}>
-          <span className="ti">📚</span> <span className="lbl-long">Rules &amp; books</span><span className="lbl-short">Books</span> <span className="cnt">{s.sources.length}</span>
-        </button>
-        <button className={tab === 'brew' ? 'on' : ''} onClick={() => setTab('brew')} role="tab" aria-selected={tab === 'brew'}>
-          <span className="ti">🌙</span> Homebrew {s.homebrew.length > 0 && <span className="cnt">{s.homebrew.length}</span>}
-        </button>
-        <button className={tab === 'opts' ? 'on' : ''} onClick={() => setTab('opts')} role="tab" aria-selected={tab === 'opts'}>
-          <span className="ti">⚙</span> <span className="lbl-long">Character options</span><span className="lbl-short">Options</span>
-        </button>
-        <button className={tab === 'look' ? 'on' : ''} onClick={() => setTab('look')} role="tab" aria-selected={tab === 'look'}>
-          <span className="ti">🎨</span> <span className="lbl-long">Appearance</span><span className="lbl-short">Look</span>
-        </button>
-      </div>
 
-      <div className="spane">
-      {tab === 'books' && (
-        <div className="panel pad">
-          <div className="row wrap" style={{ marginBottom: 6 }}>
-            <b>Rules edition</b>
-            <div className="seg">
-              <button className={s.edition === '2014' ? 'on' : ''} onClick={() => setEdition('2014')}>
-                2014 (PHB)
+      {pop === 'books' && (
+        <Popup
+          title="Books"
+          onClose={closePop}
+          foot={
+            <>
+              {bookLinks}
+              <button className="btn" onClick={closePop}>
+                Done
               </button>
-              <button className={s.edition === '2024' ? 'on' : ''} onClick={() => setEdition('2024')}>
-                2024 (XPHB)
-              </button>
-            </div>
-            <div className="spacer" />
-            <input className="input" style={{ maxWidth: 240 }} placeholder="Filter books…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          </div>
-          <p className="small muted" style={{ margin: '4px 0 6px' }}>
-            {s.edition === '2024'
-              ? 'Ability score increases and an Origin feat come from your background. Older options that were reprinted in a 2024 book you enable are hidden.'
-              : 'Ability score increases come from your species. Content from 2024 books is hidden.'}
-          </p>
-          <div className="row" style={{ gap: 8 }}>
-            <span className="muted small">{s.sources.length} books selected:</span>
-            <button className="link" onClick={() => set('sources', [...CORE_SOURCES[s.edition]])}>
-              Core only
-            </button>
-            <span className="muted">·</span>
-            <button className="link" onClick={() => set('sources', sources.map((x) => x.id))}>
-              All
-            </button>
-            <span className="muted">·</span>
-            <button className="link" onClick={() => set('sources', [])}>
-              None
-            </button>
-          </div>
-          {grouped.map((g) => {
-            if (!g.list.length) return null;
-            const asList = g.id === 'adventure' || g.id === 'other' || g.id === 'homebrew';
-            const body = asList ? (
-              <>
-                <div className="booklist">
-                  {(showAll[g.id] || filter ? g.list : g.list.slice(0, 12)).map((src) => (
-                    <label className="check" key={src.id}>
-                      <input type="checkbox" checked={s.sources.includes(src.id)} onChange={() => toggleSource(src.id)} />
-                      {src.name}
-                      <span className="src">{src.abbreviation ?? src.id}</span>
-                    </label>
-                  ))}
-                </div>
-                {g.list.length > 12 && !filter && (
-                  <button className="link" onClick={() => setShowAll({ ...showAll, [g.id]: !showAll[g.id] })}>
-                    {showAll[g.id] ? 'Show fewer' : `Show ${g.list.length - 12} more`}
+            </>
+          }
+        >
+          <input className="input ts-filter" placeholder="Search books…" value={filter} onChange={(e) => setFilter(e.target.value)} autoFocus />
+        {grouped.map((g) => {
+          if (!g.list.length) return null;
+          const asList = g.id === 'adventure' || g.id === 'other' || g.id === 'homebrew';
+          const body = asList ? (
+            <>
+              <div className="booklist">
+                {(showAll[g.id] || filter ? g.list : g.list.slice(0, 12)).map((src) => (
+                  <label className="check" key={src.id}>
+                    <input type="checkbox" checked={s.sources.includes(src.id)} onChange={() => toggleSource(src.id)} />
+                    {src.name}
+                    <span className="src">{src.abbreviation ?? src.id}</span>
+                  </label>
+                ))}
+              </div>
+              {g.list.length > 12 && !filter && (
+                <button className="link" onClick={() => setShowAll({ ...showAll, [g.id]: !showAll[g.id] })}>
+                  {showAll[g.id] ? 'Show fewer' : `Show ${g.list.length - 12} more`}
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="covers">
+              {g.list.map((src) => {
+                const on = s.sources.includes(src.id);
+                return (
+                  <button key={src.id} className={`cover ${on ? 'on' : ''}`} onClick={() => toggleSource(src.id)} aria-pressed={on} title={src.name}>
+                    <Art art={img(src.id)} show={ui.showArt} mono={src.name}>
+                      <span className="badge">{on ? '✓' : ''}</span>
+                    </Art>
+                    <div className="t">
+                      {src.name} <span>{src.id}</span>
+                    </div>
                   </button>
-                )}
-              </>
-            ) : (
-              <div className="covers">
-                {g.list.map((src) => {
-                  const on = s.sources.includes(src.id);
-                  return (
-                    <button key={src.id} className={`cover ${on ? 'on' : ''}`} onClick={() => toggleSource(src.id)} aria-pressed={on} title={src.name}>
-                      <Art art={img(src.id)} show={ui.showArt} mono={src.name}>
-                        <span className="badge">{on ? '✓' : ''}</span>
-                      </Art>
-                      <div className="t">
-                        {src.name} <span>{src.id}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-            const selectedHere = g.list.filter((x) => s.sources.includes(x.id)).length;
-            if (g.id === 'core' || g.id === 'homebrew')
-              return (
-                <div className="book-group" key={g.id}>
-                  <h4>{g.label}</h4>
-                  {body}
-                </div>
-              );
+                );
+              })}
+            </div>
+          );
+          const selectedHere = g.list.filter((x) => s.sources.includes(x.id)).length;
+          if (g.id === 'core' || g.id === 'homebrew')
             return (
-              <details className="book-group" key={`${g.id}-${filter ? 'f' : ''}`} open={!!filter}>
-                <summary>
-                  <h4>
-                    {g.label} · {g.list.length}
-                    {selectedHere ? ` (${selectedHere} on)` : ''}
-                  </h4>
-                </summary>
-                <div style={{ marginTop: 8 }}>{body}</div>
-              </details>
-            );
-          })}
-        </div>
-      )}
-
-      {tab === 'brew' && <HomebrewPanel homebrew={s.homebrew} onChange={setHomebrew} sources={data.sources} loading={loadingBrew} errors={data.brewErrors ?? []} />}
-
-      {tab === 'opts' && (
-        <div className="two">
-          <div className="panel pad">
-            <div className="toggle-row">
-              <div className="lbl">
-                Multiclassing<small>Allow more than one class (from character level 2)</small>
+              <div className="book-group" key={g.id}>
+                <h4>{g.label}</h4>
+                {body}
               </div>
-              <Toggle on={s.multiclass} onChange={(v) => set('multiclass', v)} label="Multiclassing" />
-            </div>
-            {s.edition === '2014' && (
-              <>
-                <div className="toggle-row">
-                  <div className="lbl">
-                    Feats<small>Optional rule: take a feat instead of an Ability Score Improvement</small>
-                  </div>
-                  <Toggle on={s.feats} onChange={(v) => set('feats', v)} label="Feats" />
-                </div>
-                <div className="toggle-row">
-                  <div className="lbl">
-                    Customize your origin<small>Tasha's: assign your species' ability bonuses freely</small>
-                  </div>
-                  <Toggle on={s.customOrigin} onChange={(v) => set('customOrigin', v)} label="Customize your origin" />
-                </div>
-              </>
-            )}
-          </div>
-          <div className="panel pad">
-            <b>Ability score methods</b>
-            <div className="chips" style={{ margin: '8px 0 16px' }}>
-              {(Object.keys(ABILITY_METHOD_LABELS) as AbilityMethod[]).map((m) => (
-                <button key={m} className={`chip ${s.abilityMethods.includes(m) ? 'on' : ''}`} onClick={() => toggleMethod(m)} aria-pressed={s.abilityMethods.includes(m)}>
-                  {ABILITY_METHOD_LABELS[m].split(' (')[0]}
-                </button>
-              ))}
-            </div>
-            <b>HP when leveling up</b>
-            <div className="seg" style={{ marginTop: 8, display: 'flex', width: 'fit-content' }}>
-              {(
-                [
-                  ['average', 'Average'],
-                  ['roll', 'Roll'],
-                  ['max', 'Maximum'],
-                ] as const
-              ).map(([v, l]) => (
-                <button key={v} className={s.hpMethod === v ? 'on' : ''} onClick={() => set('hpMethod', v)}>
-                  {l}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
+            );
+          return (
+            <details className="book-group" key={`${g.id}-${filter ? 'f' : ''}`} open={!!filter}>
+              <summary>
+                <h4>
+                  {g.label} · {g.list.length}
+                  {selectedHere ? ` (${selectedHere} on)` : ''}
+                </h4>
+              </summary>
+              <div style={{ marginTop: 8 }}>{body}</div>
+            </details>
+          );
+        })}
+        </Popup>
       )}
 
-      {tab === 'look' && (
-        <div className="panel pad" style={{ maxWidth: 560 }}>
-          <div className="toggle-row">
-            <div className="lbl">
-              Dark mode<small>Also in the top bar</small>
-            </div>
-            <Toggle on={ui.dark} onChange={(v) => setUi({ ...ui, dark: v })} label="Dark mode" />
-          </div>
-          <div className="toggle-row">
-            <div className="lbl">
-              Show artwork<small>Official and homebrew art from the 5etools image collections. Turn off for a lighter, faster page.</small>
-            </div>
-            <Toggle on={ui.showArt} onChange={(v) => setUi({ ...ui, showArt: v })} label="Show artwork" />
-          </div>
-          <div className="toggle-row">
-            <div className="lbl">
-              Keep the character summary pinned open<small>On wide screens it sits beside the page instead of opening as a drawer</small>
-            </div>
-            <Toggle on={ui.pinned} onChange={(v) => setUi({ ...ui, pinned: v })} label="Pin summary" />
-          </div>
-        </div>
+      {pop === 'brew' && (
+        <Popup
+          title="Homebrew"
+          onClose={closePop}
+          foot={
+            <button className="btn" onClick={closePop}>
+              Done
+            </button>
+          }
+        >
+          <HomebrewPanel homebrew={s.homebrew} onChange={setHomebrew} sources={data.sources} loading={loadingBrew} errors={data.brewErrors ?? []} />
+        </Popup>
       )}
-      </div>
     </div>
   );
 }

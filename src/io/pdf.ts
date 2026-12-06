@@ -398,6 +398,7 @@ function fromFormFields(doc: PDFDocument, view: DataView): PdfImportResult {
 
   // Ability scores: stored as totals; the app subtracts known bonuses after import.
   char.abilities.method = 'manual';
+  char.settings = { ...char.settings, abilityMethod: 'manual' };
   for (const ab of ABILITIES) {
     const v = Number(get(ABILITY_FIELDS[ab].score));
     if (v) char.abilities.base[ab as Ability] = v;

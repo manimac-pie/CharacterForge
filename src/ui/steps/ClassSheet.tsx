@@ -29,7 +29,11 @@ export function useIsPhone(): boolean {
 }
 
 const AB: Record<string, string> = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
-const cleanProf = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? x?.full ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
+/** "light" → "Light"; a phrase ("martial weapons that have the finesse…") only gets its first letter capitalized. */
+const cleanProf = (x: any) => {
+  const t = (typeof x === 'string' ? x : x?.proficiency ?? x?.full ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1');
+  return t.split(' ').length > 2 ? t.charAt(0).toUpperCase() + t.slice(1) : titleCase(t);
+};
 
 /** First plain paragraph of some entries (book text), tags removed. */
 function firstPara(entries: any): string | undefined {
@@ -188,6 +192,55 @@ export function classFacts(view: View, cls: Any) {
   };
 }
 
+/** Hit die / main ability / saves strip. */
+export function ClassStatline({ cls }: { cls: Any }) {
+  const { view } = useApp();
+  const f = classFacts(view, cls);
+  return (
+    <div className="statline">
+      <div>
+        <b>d{f.hd}</b>
+        <small>Hit die</small>
+      </div>
+      {f.primary && (
+        <div>
+          <b>{f.primary}</b>
+          <small>Main</small>
+        </div>
+      )}
+      <div>
+        <b>{f.saves}</b>
+        <small>Saves</small>
+      </div>
+    </div>
+  );
+}
+
+/** Armor, weapon and skill training. */
+export function ClassTraining({ cls }: { cls: Any }) {
+  const { view } = useApp();
+  const f = classFacts(view, cls);
+  return (
+    <div className="sh-sec">
+      <h3>Training</h3>
+      <dl className="train">
+        <dt>Armor</dt>
+        <dd>{f.armor || <span className="k">None</span>}</dd>
+        <dt>Weapons</dt>
+        <dd>{f.weapons || <span className="k">None</span>}</dd>
+        {f.skillFrom && (
+          <>
+            <dt>Skills</dt>
+            <dd>
+              <span className="k">Choose {f.skillCount} from</span> {f.skillFrom}
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
 /** Body of the class info (everything under the art header). */
 export function ClassInfoBody({ cls, children }: { cls: Any; children?: ReactNode }) {
   const { view } = useApp();
@@ -196,40 +249,9 @@ export function ClassInfoBody({ cls, children }: { cls: Any; children?: ReactNod
   return (
     <>
       {f.lore && <p className="lead">{f.lore}</p>}
-      <div className="statline">
-        <div>
-          <b>d{f.hd}</b>
-          <small>Hit die</small>
-        </div>
-        {f.primary && (
-          <div>
-            <b>{f.primary}</b>
-            <small>Main</small>
-          </div>
-        )}
-        <div>
-          <b>{f.saves}</b>
-          <small>Saves</small>
-        </div>
-      </div>
+      <ClassStatline cls={cls} />
       {children}
-      <div className="sh-sec">
-        <h3>Training</h3>
-        <dl className="train">
-          <dt>Armor</dt>
-          <dd>{f.armor || <span className="k">None</span>}</dd>
-          <dt>Weapons</dt>
-          <dd>{f.weapons || <span className="k">None</span>}</dd>
-          {f.skillFrom && (
-            <>
-              <dt>Skills</dt>
-              <dd>
-                <span className="k">Choose {f.skillCount} from</span> {f.skillFrom}
-              </dd>
-            </>
-          )}
-        </dl>
-      </div>
+      <ClassTraining cls={cls} />
       {f.lvl1.length > 0 && (
         <div className="sh-sec">
           <h3>At level 1</h3>

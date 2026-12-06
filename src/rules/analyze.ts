@@ -117,7 +117,15 @@ function abilityChoices(ctx: Ctx, id: string, step: StepId, section: string, set
   const picked: Ability[] = [];
   for (const a of ABILITIES) if (typeof set[a] === 'number') ctx.g.abilityBonus.push({ ability: a, amount: set[a], from, cap });
   const ch = set.choose;
-  if (ch?.weighted) {
+  // Nothing to decide when every listed ability gets the same bonus (2024 backgrounds: +1/+1/+1 to its three abilities).
+  const pool: string[] = ch?.weighted?.from ?? ch?.from ?? ABILITIES;
+  const sameAmounts: number[] | undefined = ch?.weighted ? ch.weighted.weights : ch ? Array(ch.count ?? 1).fill(ch.amount ?? 1) : undefined;
+  if (sameAmounts && sameAmounts.length >= pool.length && sameAmounts.every((w) => w === sameAmounts[0])) {
+    for (const a of pool) {
+      ctx.g.abilityBonus.push({ ability: a as Ability, amount: sameAmounts[0], from, cap });
+      picked.push(a as Ability);
+    }
+  } else if (ch?.weighted) {
     const weights: number[] = ch.weighted.weights;
     const vals = addSpec(ctx, {
       id: `${id}:pick`,

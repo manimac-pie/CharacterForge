@@ -3,7 +3,7 @@ import { type GameData, loadGameData } from './data/loader';
 import { makeView } from './data/view';
 import { ABILITIES } from './data/util';
 import { ImportError, importJsonText } from './io/json';
-import { type Character, newCharacter } from './model/character';
+import { type Character, newCharacter, withAbilityMethod } from './model/character';
 import { type Settings, defaultSettings } from './model/settings';
 import { derive } from './rules/derive';
 import type { StepId } from './rules/types';
@@ -17,7 +17,7 @@ export type WizardStep = StepId | 'review';
 
 export default function App() {
   const [ui, setUi] = useState<UiPrefs>(() => ({
-    dark: typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches,
+    dark: false,
     showArt: true,
     pinned: false,
   }));
@@ -104,7 +104,7 @@ export default function App() {
       setStep('species');
       setScreen('wizard');
     } else {
-      setCharState({ ...char, settings: s });
+      setCharState({ ...char, settings: s, abilities: withAbilityMethod(char.abilities, s.abilityMethod) });
       setScreen('wizard');
     }
     window.scrollTo(0, 0);
@@ -234,7 +234,6 @@ export default function App() {
           data={data}
           initial={draftSettings}
           ui={ui}
-          setUi={setUi}
           isNew={settingsFrom === 'new' || !char}
           onCancel={() => {
             setBrewDraft(null);

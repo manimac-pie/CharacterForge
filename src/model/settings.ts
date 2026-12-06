@@ -7,7 +7,7 @@ export type HpMethod = 'average' | 'roll' | 'max';
 export interface Settings {
   edition: Edition;
   sources: string[];
-  abilityMethods: AbilityMethod[];
+  abilityMethod: AbilityMethod;
   hpMethod: HpMethod;
   multiclass: boolean;
   /** 2014 optional rule: feats instead of ASIs. Always on for 2024. */
@@ -30,7 +30,7 @@ export function defaultSettings(edition: Edition = '2024'): Settings {
   return {
     edition,
     sources: [...CORE_SOURCES[edition]],
-    abilityMethods: ['pointbuy', 'standard', 'roll', 'manual'],
+    abilityMethod: 'pointbuy',
     hpMethod: 'average',
     multiclass: true,
     feats: true,

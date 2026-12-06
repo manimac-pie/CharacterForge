@@ -3,10 +3,17 @@
  * Renders 5etools "entries" (the book text) faithfully: paragraphs, named sections,
  * lists, tables, insets, and inline {@tags}. Spell/feat/item tags show the book text on hover.
  */
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type ReactNode, createContext, useContext } from 'react';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import type { Any } from '../data/util';
+
+/**
+ * When on (species traits), a list whose items all have names is shown as a table: the option's name, then its
+ * text. The value is the first column's label, taken from the trait's name ("Gnomish Lineage" → "Lineage").
+ */
+const OptionTables = createContext<string | null>(null);
+const optionLabel = (name?: string) => name?.match(/\b(Lineage|Ancestry|Legacy)\b/)?.[1] ?? 'Option';
 
 const TAG_RE = /\{@(\w+)\s*((?:[^{}]|\{[^{}]*\})*?)\}/g;
 
@@ -77,6 +84,7 @@ export function InlineText({ text, view }: { text: string; view?: DataView }) {
 }
 
 function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): ReactNode {
+  const opt = useContext(OptionTables);
   if (e == null) return null;
   if (typeof e === 'string')
     return (
@@ -86,6 +94,28 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
     );
   switch (e.type) {
     case 'list':
+      if (opt !== null && e.items?.length && e.items.every((it: any) => it && typeof it === 'object' && it.name))
+        return (
+          <table className="etable">
+            <thead>
+              <tr>
+                <th>{opt}</th>
+                <th>Benefit</th>
+              </tr>
+            </thead>
+            <tbody>
+              {e.items.map((it: any, i: number) => (
+                <tr key={i}>
+                  <td>{stripTags(it.name)}</td>
+                  <td>
+                    {it.entry && <InlineText text={it.entry} view={view} />}
+                    {it.entries && <Entries entries={it.entries} view={view} depth={depth + 1} inline />}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
       return (
         <ul>
           {(e.items ?? []).map((it: any, i: number) => (
@@ -163,6 +193,11 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
     case 'refSubclassFeature':
     case 'refOptionalfeature': {
       const r: string = e.classFeature ?? e.subclassFeature ?? e.optionalfeature ?? '';
+      // Options (invocations, maneuvers…) only from the books chosen in Settings.
+      if (e.type === 'refOptionalfeature' && view) {
+        const o = view.findOptionalFeature(r);
+        if (!o || !view.allowed(o)) return null;
+      }
       return (
         <p>
           <span className="ename">{r.split('|')[0]}</span>
@@ -185,6 +220,12 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
     default: {
       // entries / section / options / variantSub / etc.
       const kids: any[] = e.entries ?? [];
+      if (opt !== null && e.name && opt !== optionLabel(e.name))
+        return (
+          <OptionTables.Provider value={optionLabel(e.name)}>
+            <Entry e={e} view={view} depth={depth} />
+          </OptionTables.Provider>
+        );
       if (e.name && kids.length && typeof kids[0] === 'string' && depth > 0) {
         return (
           <>
@@ -206,8 +247,15 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
   }
 }
 
-export function Entries({ entries, view, depth = 1, inline }: { entries: any; view?: DataView; depth?: number; inline?: boolean }) {
+export function Entries({ entries, view, depth = 1, inline, optionTables }: { entries: any; view?: DataView; depth?: number; inline?: boolean; optionTables?: boolean }) {
+  const opt = useContext(OptionTables);
   if (!entries) return null;
+  if (optionTables && opt === null)
+    return (
+      <OptionTables.Provider value={optionLabel()}>
+        <Entries entries={entries} view={view} depth={depth} inline={inline} />
+      </OptionTables.Provider>
+    );
   const list = Array.isArray(entries) ? entries : [entries];
   if (inline) {
     return (

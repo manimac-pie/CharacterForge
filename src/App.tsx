@@ -164,11 +164,11 @@ export default function App() {
         )}
         <div className="spacer" />
         <div className="mode-toggle" role="group" aria-label="Color mode">
-          <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })} aria-label="Light mode">
-            ☀<span className="lbl-long"> Light</span>
+          <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })} aria-label="Light mode" title="Light mode">
+            ☀
           </button>
-          <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })} aria-label="Dark mode">
-            ☾<span className="lbl-long"> Dark</span>
+          <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })} aria-label="Dark mode" title="Dark mode">
+            ☾
           </button>
         </div>
         <button className="tb-btn" onClick={() => fileInput.current?.click()} aria-label="Upload a character">

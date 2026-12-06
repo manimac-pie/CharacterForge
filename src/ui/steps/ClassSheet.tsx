@@ -1,18 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Class / subclass info in the "sheet" design: art header with the name on it, the book's description,
- * a slim stats line, plain-text training, and features that show their first lines and open to the full text.
- * On phones it opens as a slide-up sheet; on desktop the same content sits in the side panel / inline reader.
+ * a slim stats line, plain-text training, and features in full as in the book (subclass features grouped by
+ * level, each level opening to its features).
+ * On phones it opens as a slide-up sheet; on laptops/PCs the same sheet opens as a centred popup.
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type Any, titleCase } from '../../data/util';
 import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclassFeatureKey } from '../../data/loader';
 import { stripTags } from '../../data/tags';
-import { Art, type ArtRef, fluffArt, initials } from '../Art';
+import { Art, type ArtRef, initials } from '../Art';
 import { useApp } from '../context';
 import { Entries } from '../Entries';
-import { sourceName } from './common';
 
 type View = ReturnType<typeof useApp>['view'];
 
@@ -46,8 +46,12 @@ function firstPara(entries: any): string | undefined {
 
 /* ------------------------------------------------------------------ sheet */
 
-/** Slide-up sheet (phones). Art header with ‹ › ✕ (swipe the picture to flip), scrolling body, fixed footer. */
+/**
+ * Slide-up sheet (phones). Art header with ‹ › ✕ (swipe the picture to flip), scrolling body, fixed footer.
+ * With `popup` it's a centred popup instead (laptops/PCs), with the ‹ › arrows beside it.
+ */
 export function Sheet({
+  popup,
   art,
   dim,
   eyebrow,
@@ -71,6 +75,7 @@ export function Sheet({
   onClose: () => void;
   footer: ReactNode;
   children: ReactNode;
+  popup?: boolean;
 }) {
   const body = useRef<HTMLDivElement>(null);
   const start = useRef<number | null>(null);
@@ -93,8 +98,8 @@ export function Sheet({
     body.current?.scrollTo({ top: 0 });
   }, [title]);
   return createPortal(
-    <div className="sheet-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-label={title}>
+    <div className={`sheet-back ${popup ? 'popup' : ''}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet ${popup ? 'popup' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-body" ref={body}>
           <div
             className={`sh-hero ${dim ? 'dim' : ''}`}
@@ -112,12 +117,16 @@ export function Sheet({
             <button className="ibtn x" onClick={onClose} aria-label="Close">
               ✕
             </button>
-            <button className="ibtn prev" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
-              ‹
-            </button>
-            <button className="ibtn next" onClick={onNext} disabled={!onNext} aria-label="Next">
-              ›
-            </button>
+            {!popup && (
+              <>
+                <button className="ibtn prev" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
+                  ‹
+                </button>
+                <button className="ibtn next" onClick={onNext} disabled={!onNext} aria-label="Next">
+                  ›
+                </button>
+              </>
+            )}
             <div className="sh-title">
               <div className="eyebrow">
                 {eyebrow}
@@ -137,32 +146,19 @@ export function Sheet({
         </div>
         <div className="sheet-foot">{footer}</div>
       </div>
+      {popup && (
+        <>
+          <button className="flip prev" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
+            ‹
+          </button>
+          <button className="flip next" onClick={onNext} disabled={!onNext} aria-label="Next">
+            ›
+          </button>
+        </>
+      )}
     </div>,
     // inside .app so the light/dark theme variables apply
     document.querySelector('.app') ?? document.body,
-  );
-}
-
-/** A feature row: name (+ level badge) and its first lines; opens to the full book text. */
-export function FeatureRow({ name, entries, level, later }: { name: string; entries: any; level?: number; later?: boolean }) {
-  const { view } = useApp();
-  const pv = firstPara(entries);
-  return (
-    <details className={`frow ${later ? 'later' : ''}`}>
-      <summary>
-        <b>
-          {level !== undefined && <span className="lv">Lv {level}</span>}
-          {name}
-        </b>
-        {pv && <span className="pv">{pv}</span>}
-        <span className="cv" aria-hidden>
-          ›
-        </span>
-      </summary>
-      <div className="fb entries">
-        <Entries entries={entries} view={view} />
-      </div>
-    </details>
   );
 }
 
@@ -237,9 +233,9 @@ export function ClassInfoBody({ cls, children }: { cls: Any; children?: ReactNod
       {f.lvl1.length > 0 && (
         <div className="sh-sec">
           <h3>At level 1</h3>
-          {f.lvl1.map((x: Any, i: number) => (
-            <FeatureRow key={i} name={x.name} entries={x.entries ?? []} />
-          ))}
+          <div className="entries">
+            <Entries entries={f.lvl1.map((x: Any) => ({ type: 'entries', name: x.name, entries: x.entries ?? [] }))} view={view} optionTables />
+          </div>
         </div>
       )}
       {f.subLevel && (
@@ -264,34 +260,6 @@ export function ClassInfoBody({ cls, children }: { cls: Any; children?: ReactNod
   );
 }
 
-/** Desktop side panel: art banner with the name on it, the action button, then the body. */
-export function InfoPanel({ art, eyebrow, title, action, note, children }: { art?: ArtRef; eyebrow: ReactNode; title: string; action?: ReactNode; note?: ReactNode; children: ReactNode }) {
-  const { ui } = useApp();
-  return (
-    <div className="class-info">
-      <div className="ci-banner">
-        {ui.showArt && <Art art={art} show mono={initials(title)} credit />}
-        <div className="sh-title">
-          <div className="eyebrow">{eyebrow}</div>
-          <h1>{title}</h1>
-        </div>
-      </div>
-      <div className="ci-act">{action}</div>
-      {note}
-      {children}
-    </div>
-  );
-}
-
-export function ClassInfoPanel({ cls, action, note }: { cls: Any; action?: ReactNode; note?: ReactNode }) {
-  const { view } = useApp();
-  return (
-    <InfoPanel art={fluffArt(view, 'class', cls)} eyebrow={sourceName(view, cls.source)} title={cls.name} action={action} note={note}>
-      <ClassInfoBody cls={cls} />
-    </InfoPanel>
-  );
-}
-
 /* ---------------------------------------------------------------- species */
 
 const SIZE: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', H: 'Huge', G: 'Gargantuan' };
@@ -308,7 +276,28 @@ export function speciesFacts(race: Any) {
   };
 }
 
-/** Body of the species info: description, size/speed/darkvision line, traits (first lines → full text), lineages. */
+/** Size · Speed · Darkvision in one slim line. */
+export function SpeciesStatline({ race }: { race: Any }) {
+  const f = speciesFacts(race);
+  return (
+    <div className="statline">
+      <div>
+        <b>{f.size}</b>
+        <small>Size</small>
+      </div>
+      <div>
+        <b>{f.speed}</b>
+        <small>Speed</small>
+      </div>
+      <div>
+        <b>{f.darkvision ? `${f.darkvision} ft` : '—'}</b>
+        <small>Darkvision</small>
+      </div>
+    </div>
+  );
+}
+
+/** Body of the species info: description, size/speed/darkvision line, traits in full (as in the book), lineages. */
 export function SpeciesInfoBody({ race, lineages }: { race: Any; lineages: string[] }) {
   const { view } = useApp();
   const f = speciesFacts(race);
@@ -317,20 +306,7 @@ export function SpeciesInfoBody({ race, lineages }: { race: Any; lineages: strin
   return (
     <>
       {lore && <p className="lead">{lore}</p>}
-      <div className="statline">
-        <div>
-          <b>{f.size}</b>
-          <small>Size</small>
-        </div>
-        <div>
-          <b>{f.speed}</b>
-          <small>Speed</small>
-        </div>
-        <div>
-          <b>{f.darkvision ? `${f.darkvision} ft` : '—'}</b>
-          <small>Darkvision</small>
-        </div>
-      </div>
+      <SpeciesStatline race={race} />
       {f.extra.length > 0 && (
         <dl className="train" style={{ marginBottom: 14 }}>
           <dt>Also</dt>
@@ -339,10 +315,10 @@ export function SpeciesInfoBody({ race, lineages }: { race: Any; lineages: strin
       )}
       {traits.length > 0 && (
         <div className="sh-sec">
-          <h3>Traits</h3>
-          {traits.map((t: any, i: number) => (
-            <FeatureRow key={i} name={stripTags(t.name)} entries={t.entries ?? []} />
-          ))}
+          <h3>{race.name} Traits</h3>
+          <div className="entries">
+            <Entries entries={traits} view={view} optionTables />
+          </div>
         </div>
       )}
       {lineages.length > 0 && (
@@ -406,8 +382,6 @@ export function SubclassBody({ sub, className, level }: { sub: Any; className: s
   const { view } = useApp();
   const parts = subclassParts(view, sub);
   const levels = [...new Set(parts.items.map((x) => x.level))];
-  const now = parts.items.filter((x) => x.level <= level);
-  const later = parts.items.filter((x) => x.level > level);
   return (
     <>
       {parts.intro[0] && <p className="lead">{parts.intro[0]}</p>}
@@ -426,22 +400,28 @@ export function SubclassBody({ sub, className, level }: { sub: Any; className: s
           })}
         </div>
       )}
-      {now.length > 0 && (
+      {levels.length > 0 && (
         <div className="sh-sec">
-          <h3>
-            You get now · {className} {level}
-          </h3>
-          {now.map((x, i) => (
-            <FeatureRow key={i} name={x.name} entries={x.entries} level={x.level} />
-          ))}
-        </div>
-      )}
-      {later.length > 0 && (
-        <div className="sh-sec">
-          <h3>Later</h3>
-          {later.map((x, i) => (
-            <FeatureRow key={i} name={x.name} entries={x.entries} level={x.level} later />
-          ))}
+          <h3>Features by level</h3>
+          {levels.map((l) => {
+            const feats = parts.items.filter((x) => x.level === l);
+            return (
+              <details key={l} className={`frow ${l > level ? 'later' : ''}`} open={l <= level}>
+                <summary>
+                  <b>
+                    {className} level {l}
+                  </b>
+                  <span className="pv">{feats.map((x) => x.name).join(' · ')}</span>
+                  <span className="cv" aria-hidden>
+                    ›
+                  </span>
+                </summary>
+                <div className="fb entries">
+                  <Entries entries={feats.map((x) => ({ type: 'entries', name: x.name, entries: x.entries }))} view={view} optionTables />
+                </div>
+              </details>
+            );
+          })}
         </div>
       )}
       {!parts.items.length && <p className="muted small">This subclass has no feature text in the data.</p>}

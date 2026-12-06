@@ -8,6 +8,7 @@ import { type Analysis, analyze, preparesOwn } from './analyze';
 import { AC_CALCS } from './foundry';
 import { computeSlots, maxSpellLevel } from './spellcasting';
 import type { FeatureEntry, StepId } from './types';
+import { isWeaponProficient, weaponProfLabel } from './weapons';
 
 export const POINT_BUY_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
 export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
@@ -218,8 +219,7 @@ export function derive(char: Character, view: DataView): Sheet {
   const acNote = `${best.note}${hasShield && best.shieldOk ? ' + shield' : ''}`;
 
   // Attacks
-  const weaponProf = (w: Any) =>
-    g.weapons.has(String(w.weaponCategory)) || g.weapons.has(w.name.toLowerCase()) || g.weapons.has(`${w.name.toLowerCase()}s`) || [...g.weapons].some((x) => x.startsWith(w.name.toLowerCase()));
+  const weaponProf = (w: Any) => isWeaponProficient(g.weapons, w);
   const archery = g.optionalFeatures.some((o) => /^archery\|/i.test(o.ref)) || featNames.includes('archery');
   const attacks: Attack[] = [];
   for (const w of invItems.filter((i, idx, arr) => i.weaponCategory && arr.indexOf(i) === idx)) {
@@ -333,7 +333,7 @@ export function derive(char: Character, view: DataView): Sheet {
     attacks,
     profs: {
       armor: uniq([...g.armor].map((x) => (x === 'shield' ? 'Shields' : `${titleCase(x)} armor`))),
-      weapons: uniq([...g.weapons].map((x) => (x === 'simple' || x === 'martial' ? `${titleCase(x)} weapons` : titleCase(stripTags(x))))),
+      weapons: uniq([...g.weapons].map((x) => weaponProfLabel(x) ?? titleCase(stripTags(x)))),
       tools: uniq([...g.tools].map(titleCase)),
       languages,
     },

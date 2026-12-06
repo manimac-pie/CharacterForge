@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useState } from 'react';
-import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, titleCase } from '../../data/util';
+import { type ReactNode, useEffect, useState } from 'react';
+import { parseClassFeatureRef } from '../../data/loader';
+import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
 import type { ChoiceSpec } from '../../rules/types';
@@ -9,9 +10,9 @@ import { Choice, ChoiceList } from '../Choice';
 import { choiceProgress } from '../choiceProgress';
 import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
-import { Entries, Lore } from '../Entries';
+import { Entries } from '../Entries';
 import { focusChoice } from '../focus';
-import { ClassInfoBody, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
+import { ClassInfoBody, ClassTraining, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -340,7 +341,7 @@ export function ClassesStep() {
       )}
 
       {active && (
-        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} isFirst={order[0] === active} multi={order.length > 1} />
+        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} multi={order.length > 1} />
       )}
       {picker && <ClassPicker onClose={() => setPicker(false)} onAdded={(ref) => setTab(ref)} />}
     </>
@@ -368,7 +369,7 @@ function isOptionList(entries: any): boolean {
 }
 
 /** A level's feature: title, the book's first paragraph, the rest folded under "More", then its choices. */
-function FeatureBlock({ name, entries, specs }: { name: string; entries: any; specs: ChoiceSpec[] }) {
+function FeatureBlock({ name, entries, specs, children }: { name: string; entries: any; specs: ChoiceSpec[]; children?: ReactNode }) {
   const { view, char } = useApp();
   const list: any[] = Array.isArray(entries) ? entries : entries ? [entries] : [];
   const [lead, rest] = typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
@@ -402,6 +403,7 @@ function FeatureBlock({ name, entries, specs }: { name: string; entries: any; sp
       {specs.map((s) => (
         <Choice key={s.id} spec={s} embedded />
       ))}
+      {children}
     </div>
   );
 }
@@ -411,13 +413,11 @@ function ClassPane({
   refStr,
   levelSpecs,
   pendingAt,
-  isFirst,
   multi,
 }: {
   refStr: string;
   levelSpecs: (ref: string, lvl: number) => ChoiceSpec[];
   pendingAt: (ref: string, lvl: number) => number;
-  isFirst: boolean;
   multi: boolean;
 }) {
   const { view, char, setChar, sheet, ui } = useApp();
@@ -433,16 +433,19 @@ function ClassPane({
   const subLevel = st?.subclassLevel;
   const title = cls.subclassTitle ?? 'Subclass';
   const mcGained = cls.multiclassing?.proficienciesGained;
+  // The class feature that grants the subclass ("Rogue Subclass", "Roguish Archetype"); the picker sits inside it.
+  const subFeatRef = (cls.classFeatures ?? []).find((f: Any) => typeof f === 'object' && f.gainSubclassFeature);
+  const subFeatName = subFeatRef ? parseClassFeatureRef(subFeatRef.classFeature).name : undefined;
+  const facts = classFacts(view, cls);
+  const subCount = view.subclassesOf(cls).length;
 
   return (
     <div className="cpane">
       <div className="panel chead">
-        {ui.showArt && <Art className="ch-art" art={fluffArt(view, 'class', cls)} show mono={initials(cls.name)} />}
-        <div className="ch-body">
-          <div className="row wrap" style={{ gap: 10 }}>
-            <h2>{cls.name}</h2>
-            <div className="spacer" />
-            <span className="muted small">Levels</span>
+        <div className="ch-col">
+          {ui.showArt && <Art className="ch-art" art={fluffArt(view, 'class', cls)} show mono={initials(cls.name)} />}
+          <div className="ch-lvl">
+            <b>Levels</b>
             <div className="lvl-stepper">
               <button onClick={() => setChar((c) => setClassLevel(c, refStr, lvl - 1))} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
                 −
@@ -453,30 +456,60 @@ function ClassPane({
               </button>
             </div>
           </div>
-          <div className="row wrap" style={{ gap: 6, margin: '6px 0 2px' }}>
-            {isFirst && <span className="tag acc">Starting class</span>}
-            {multi && (problem ? <span className="tag warn">✗ multiclass needs {problem}</span> : <span className="tag ok">✓ multiclass</span>)}
-            <span className="tag">d{cls.hd?.faces} hit die</span>
-            <span className="tag">{sourceName(view, cls.source)}</span>
-            {multi && (
+        </div>
+        <div className="ch-main">
+          <div className="eyebrow">{sourceName(view, cls.source)}</div>
+          <h2>{cls.name}</h2>
+          <div className="ch-facts">
+            <span>
+              <b>d{facts.hd}</b> hit die
+            </span>
+            {facts.primary && (
+              <span>
+                <b>{ABILITY_NAMES[facts.primary.toLowerCase() as Ability] ?? facts.primary.replace(/\//g, ' or ')}</b> main ability
+              </span>
+            )}
+            <span>
+              Saves <b>{facts.saves.split(' · ').join(', ')}</b>
+            </span>
+          </div>
+          {multi && (
+            <div className="ch-mc">
+              {problem ? <span className="tag warn">✗ multiclass needs {problem}</span> : <span className="tag ok">✓ multiclass</span>}
               <button className="link small" onClick={() => setChar((c) => removeClass(c, refStr))}>
                 Remove {cls.name}
               </button>
-            )}
-          </div>
-          <p className="xs muted" style={{ margin: '4px 0 0' }}>
-            ＋ adds a {cls.name} level at the end of your level order.
-          </p>
-          {subLevel && lvl >= subLevel ? (
-            <SubclassReader classRef={refStr} />
-          ) : subLevel ? (
-            <p className="small muted" style={{ marginTop: 10 }}>
-              You choose your {title} at {cls.name} level {subLevel}.
-            </p>
-          ) : null}
+            </div>
+          )}
+          {facts.lore && <p className="lead">{facts.lore}</p>}
+          <ClassTraining cls={cls} />
+          {subLevel && (
+            <div className={`ch-sub ${!sub && lvl >= subLevel ? 'need' : ''}`}>
+              <div>
+                <div className="eyebrow">{title}</div>
+                {sub ? (
+                  <>
+                    <b>{sub.name}</b>
+                    <span className="small">Chosen at {cls.name} {subLevel}</span>
+                  </>
+                ) : lvl < subLevel ? (
+                  <>
+                    <b>At {cls.name} level {subLevel}</b>
+                    <span className="small">{subCount} options in your books</span>
+                  </>
+                ) : (
+                  <b>Not chosen yet</b>
+                )}
+              </div>
+              {!sub && lvl >= subLevel && (
+                <button className="link small" onClick={() => focusChoice(`subclass:${refStr}`)}>
+                  Choose it at {cls.name} {subLevel} ↓
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
-      <ClassDetail refStr={refStr} />
 
       {Array.from({ length: lvl }, (_, k) => k + 1).map((k) => {
         const idx = info.findIndex((li) => li.cls === refStr && li.clsLevel === k);
@@ -537,18 +570,6 @@ function ClassPane({
                 {mcGained && <> · gains {describeGained(mcGained)}</>}
               </div>
             )}
-            {subLevel === k && (
-              <div className="mc-note">
-                {title}:{' '}
-                {sub ? (
-                  <b className="ok">✓ {sub.name}</b>
-                ) : (
-                  <button className="link" onClick={() => focusChoice(`subclass:${refStr}`)}>
-                    choose it above
-                  </button>
-                )}
-              </div>
-            )}
             {(() => {
               // Each choice sits under the feature it belongs to; the rest (e.g. starting skills) come first.
               const named = new Set(feats.map((f) => f.name));
@@ -565,13 +586,20 @@ function ClassPane({
               const shown = own.filter((f) => !isOptionList(f.entries) || f === host);
               const owner = (sp: ChoiceSpec) => byName(sp) ?? (host && unhomed.includes(sp) ? host.name : undefined);
               const loose = rs.filter((sp) => !owner(sp) || !shown.some((f) => f.name === owner(sp)));
+              // Before a subclass is picked, the picker goes inside the feature that grants it; once picked
+              // (that feature is replaced by the subclass's own), its summary leads the level.
+              const subHere = subLevel === k;
+              const subHost = subHere && !sub ? shown.find((f) => f.name === subFeatName && f.source === `${cls.name} ${k}`) : undefined;
               return (
                 <>
+                  {subHere && !subHost && <SubclassReader classRef={refStr} />}
                   {loose.map((sp) => (
                     <Choice key={sp.id} spec={sp} />
                   ))}
                   {shown.map((f, j) => (
-                    <FeatureBlock key={j} name={f.name} entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries} specs={rs.filter((sp) => owner(sp) === f.name)} />
+                    <FeatureBlock key={j} name={f.name} entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries} specs={rs.filter((sp) => owner(sp) === f.name)}>
+                      {f === subHost && <SubclassReader classRef={refStr} />}
+                    </FeatureBlock>
                   ))}
                   {!shown.length && !rs.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
                 </>
@@ -593,40 +621,6 @@ function describeGained(g: Any): string {
   if (g.tools?.length) parts.push(g.tools.map(clean).join(', '));
   if (g.skills?.length) parts.push('a skill');
   return parts.join(', ') || 'no proficiencies';
-}
-
-function ClassDetail({ refStr }: { refStr: string }) {
-  const { view } = useApp();
-  const cls = view.findClass(refStr);
-  if (!cls) return null;
-  const sp = cls.startingProficiencies ?? {};
-  const clean = (x: any) => titleCase((typeof x === 'string' ? x : x?.proficiency ?? '').replace(/\{@\w+ ([^|}]+)[^}]*\}/g, '$1'));
-  return (
-    <details className="panel pad about-cls">
-      <summary style={{ cursor: 'pointer' }}>
-        <b style={{ fontFamily: 'var(--font-head)' }}>About the {cls.name}</b> <span className="muted small">({sourceName(view, cls.source)})</span>
-      </summary>
-      <div className="facts">
-        <div className="fact">
-          <small>Hit die</small>
-          <b>d{cls.hd?.faces}</b>
-        </div>
-        <div className="fact">
-          <small>Saves</small>
-          <b>{(cls.proficiency ?? []).map((a: string) => a.toUpperCase()).join(', ')}</b>
-        </div>
-        <div className="fact">
-          <small>Armor</small>
-          <b>{(sp.armor ?? []).map(clean).join(', ') || 'None'}</b>
-        </div>
-        <div className="fact">
-          <small>Weapons</small>
-          <b>{(sp.weapons ?? []).map(clean).join(', ') || 'None'}</b>
-        </div>
-      </div>
-      <Lore fluff={view.fluffOf('class', cls)} view={view} />
-    </details>
-  );
 }
 
 /** The subclass choice: cards to compare, an inline reader with every feature by level, and a short summary once chosen. */

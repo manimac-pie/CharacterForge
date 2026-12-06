@@ -102,7 +102,7 @@ export function ReviewStep() {
         </div>
       </div>
 
-      <div className="sheet four">
+      <div className="csheet four">
         <div className="col abil-col">
           {ABILITIES.map((a) => (
             <div className="ab" key={a}>

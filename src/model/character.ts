@@ -1,4 +1,4 @@
-import type { Ability } from '../data/util';
+import { ABILITIES, type Ability } from '../data/util';
 import { type AbilityMethod, type Settings, defaultSettings } from './settings';
 
 export const APP_ID = 'dnd-character-creator';
@@ -101,6 +101,22 @@ export function emptyDetails(): Details {
   };
 }
 
+export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+
+/** The scores a method starts from: 8s for point buy, the array in order, or the rolls in order. */
+function startingBase(m: AbilityMethod, rolls?: number[]): Record<Ability, number> {
+  const from = (vals: number[]) => Object.fromEntries(ABILITIES.map((ab, i) => [ab, vals[i]])) as Record<Ability, number>;
+  if (m === 'standard') return from(STANDARD_ARRAY);
+  if (m === 'roll' && rolls?.length === 6) return from(rolls);
+  return from([8, 8, 8, 8, 8, 8]);
+}
+
+/** Switches the ability score method, resetting the scores to that method's starting point. Manual keeps the current scores. */
+export function withAbilityMethod(a: Character['abilities'], m: AbilityMethod): Character['abilities'] {
+  if (a.method === m) return a;
+  return { ...a, method: m, base: m === 'manual' ? a.base : startingBase(m, a.rolls) };
+}
+
 export function newCharacter(settings: Settings = defaultSettings()): Character {
   return {
     app: APP_ID,
@@ -109,8 +125,8 @@ export function newCharacter(settings: Settings = defaultSettings()): Character 
     classes: [],
     levels: [],
     abilities: {
-      method: settings.abilityMethods[0] ?? 'manual',
-      base: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 },
+      method: settings.abilityMethod,
+      base: startingBase(settings.abilityMethod),
     },
     choices: {},
     equipment: { extra: [], coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 } },

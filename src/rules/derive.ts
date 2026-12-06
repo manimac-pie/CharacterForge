@@ -11,7 +11,7 @@ import type { FeatureEntry, StepId } from './types';
 import { isWeaponProficient, weaponProfLabel } from './weapons';
 
 export const POINT_BUY_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
-export const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8];
+export { STANDARD_ARRAY } from '../model/character';
 
 export function pointBuySpent(base: Record<Ability, number>): number {
   return ABILITIES.reduce((s, a) => s + (POINT_BUY_COST[base[a]] ?? 99), 0);

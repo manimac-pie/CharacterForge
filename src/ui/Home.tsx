@@ -110,7 +110,7 @@ export function Home({ ui, view, loading, progress, hasCharacter, characterName,
         </div>
         <div className="home-foot">
           <button className="btn ghost" onClick={onSettings} disabled={loading}>
-            ⚙ Settings: books, rules, artwork &amp; options
+            ⚙ Settings: books, rules &amp; options
           </button>
         </div>
       </div>

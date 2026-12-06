@@ -117,7 +117,7 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
           </table>
         );
       return (
-        <ul>
+        <ul className={/^list-(hang|no-bullets)/.test(e.style ?? '') ? 'plain' : undefined}>
           {(e.items ?? []).map((it: any, i: number) => (
             <li key={i}>
               {typeof it === 'string' ? (

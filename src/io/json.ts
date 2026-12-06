@@ -53,6 +53,10 @@ export function parseCharacter(raw: any): Character {
     throw new ImportError('This file was made by a newer version of Character Forge. Please reload the page and try again.');
   }
   const settings = { ...defaultSettings(raw.settings?.edition === '2014' ? '2014' : '2024'), ...(raw.settings ?? {}) };
+  // Older files allowed several ability score methods; keep the one the character actually used.
+  const METHODS = ['pointbuy', 'standard', 'roll', 'manual'];
+  if (!METHODS.includes(settings.abilityMethod)) settings.abilityMethod = METHODS.includes(raw.abilities?.method) ? raw.abilities.method : (raw.settings?.abilityMethods?.find((m: unknown) => METHODS.includes(m as string)) ?? 'pointbuy');
+  delete (settings as { abilityMethods?: unknown }).abilityMethods;
   settings.homebrew = Array.isArray(settings.homebrew) ? settings.homebrew.filter((x: unknown) => typeof x === 'string') : [];
   const base = newCharacter(settings);
   const c: Character = {
@@ -63,7 +67,7 @@ export function parseCharacter(raw: any): Character {
     classes: Array.isArray(raw.classes) ? raw.classes.filter((x: any) => typeof x?.ref === 'string').map((x: any) => ({ ref: x.ref, subclass: str(x.subclass) })) : [],
     levels: Array.isArray(raw.levels) ? raw.levels.filter((x: any) => typeof x?.cls === 'string').slice(0, 20).map((x: any) => ({ cls: x.cls, hp: typeof x.hp === 'number' ? x.hp : undefined })) : [],
     abilities: {
-      method: raw.abilities?.method ?? base.abilities.method,
+      method: settings.abilityMethod,
       base: { ...base.abilities.base, ...(raw.abilities?.base ?? {}) },
       rolls: Array.isArray(raw.abilities?.rolls) ? raw.abilities.rolls : undefined,
     },

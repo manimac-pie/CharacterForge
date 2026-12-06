@@ -47,4 +47,24 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     w.levels = [{ cls: 'Wizard|XPHB' }];
     expect(derive(w, view).analysis.specs.some((s) => s.id.endsWith('Weapon Mastery:masteries'))).toBe(false);
   });
+
+  it('Rogue can master martial Finesse or Light weapons (Scimitar, Shortsword) but not a Longsword', async () => {
+    const data = await realData();
+    const settings = defaultSettings('2024');
+    const view = makeView(data, settings);
+    const c = newCharacter(settings);
+    c.classes = [{ ref: 'Rogue|XPHB' }];
+    c.levels = [{ cls: 'Rogue|XPHB' }];
+    const s = derive(c, view);
+    const spec = s.analysis.specs.find((x) => x.id.endsWith('Weapon Mastery:masteries'));
+    const enabled = (name: string) => spec?.options.find((o) => o.label === name)?.disabled !== true;
+    expect(enabled('Scimitar')).toBe(true);
+    expect(enabled('Shortsword')).toBe(true);
+    expect(enabled('Rapier')).toBe(true);
+    expect(enabled('Whip')).toBe(true);
+    expect(enabled('Dagger')).toBe(true);
+    expect(enabled('Longsword')).toBe(false);
+    expect(enabled('Greataxe')).toBe(false);
+    expect(s.profs.weapons).toContain('Martial weapons with the Finesse or Light property');
+  });
 });

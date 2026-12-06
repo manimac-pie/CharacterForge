@@ -15,6 +15,7 @@ import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
 import { type CasterInfo, casterInfo, classSpellList, progressionAt, spellCounts } from './spellcasting';
 import { type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
+import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
 import { equipmentChoices, type StartingGear } from './equipment';
 import { CLASS_FEATURE_OVERRIDES, FEAT_OVERRIDES, OPTIONAL_FEATURE_OVERRIDES, SUBCLASS_FEATURE_OVERRIDES, classOverrideKey, subclassOverrideKey, withOverride } from './featureEffects';
@@ -1040,7 +1041,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         const prev = byName.get(k);
         if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
       }
-      const proficient = (w: Any) => g.weapons.has(String(w.weaponCategory)) || g.weapons.has(w.name.toLowerCase()) || [...g.weapons].some((x) => x.startsWith(w.name.toLowerCase()));
+      const proficient = (w: Any) => isWeaponProficient(g.weapons, w);
       const masteryOf = (w: Any) => parseRef(String(w.mastery[0])).name;
       const opts: Option[] = [...byName.values()]
         .sort((a, b) => a.name.localeCompare(b.name))

@@ -1246,6 +1246,7 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
         }
         if (e.type === 'refOptionalfeature') {
           const o = ctx.view.findOptionalFeature(e.optionalfeature);
+          if (!o || !ctx.view.allowed(o)) return null; // only options from the chosen books
           return { value: parseRef(e.optionalfeature).name, label: parseRef(e.optionalfeature).name, entity: o };
         }
         if (e.name) return { value: e.name, label: e.name, entity: e };

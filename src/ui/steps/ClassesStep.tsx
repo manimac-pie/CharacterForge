@@ -6,11 +6,12 @@ import { multiclassProblem } from '../../rules/analyze';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
+import { choiceProgress } from '../choiceProgress';
 import { AppliedList, sourceAbbr, sourceName } from './common';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
 import { focusChoice } from '../focus';
-import { ClassInfoBody, ClassInfoPanel, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
+import { ClassInfoBody, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
   const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
@@ -35,7 +36,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   const [sheetOpen, setSheetOpen] = useState(false);
   const show = (ref: string) => {
     setFocus(ref);
-    if (phone) setSheetOpen(true);
+    setSheetOpen(true);
   };
   const choose = (ref: string) => {
     setChar((c) => (replace ? replaceClass(c, replace, ref) : addClass(c, ref)));
@@ -81,20 +82,12 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
     </button>
   );
   const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}. You can still add it, but it will be flagged.</div>;
-  const infoPanel = !phone && (
-    <div className="cp-info">
-      {cls ? (
-        <>
-          <ClassInfoPanel cls={cls} action={button} note={warn} />
-          <div className="cp-foot">{button}</div>
-        </>
-      ) : null}
-    </div>
-  );
   const list = view.classes.map(refOf);
   const at = focus ? list.indexOf(focus) : -1;
-  const classSheet = phone && sheetOpen && cls && (
+  // Click a class to read it: a popup on laptops/PCs, a slide-up sheet on phones.
+  const classSheet = sheetOpen && cls && (
     <Sheet
+      popup={!phone}
       art={fluffArt(view, 'class', cls)}
       eyebrow={sourceName(view, cls.source)}
       title={cls.name}
@@ -103,13 +96,17 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
       onNext={at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
       onClose={() => setSheetOpen(false)}
       footer={
-        <>
-          <div className="mini">
-            <b>{cls.name}</b>
-            d{cls.hd?.faces} · {classFacts(view, cls).primary}
-          </div>
-          {button}
-        </>
+        phone ? (
+          <>
+            <div className="mini">
+              <b>{cls.name}</b>
+              d{cls.hd?.faces} · {classFacts(view, cls).primary}
+            </div>
+            {button}
+          </>
+        ) : (
+          button
+        )
       }
     >
       {warn}
@@ -119,7 +116,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
 
   if (inline)
     return (
-      <div className="panel cp">
+      <div className="panel cp wide">
         <div className="pad" style={{ paddingBottom: 0 }}>
           <div className="row wrap" style={{ gap: 10 }}>
             <h3>{replacing && char.classes.length > 1 ? `Choose a class instead of ${replacing.name}` : replacing ? 'Choose your class' : 'Choose your starting class'}</h3>
@@ -136,17 +133,14 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
               : 'Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.'}
           </p>
         </div>
-        <div className="cp-split">
-          {grid}
-          {infoPanel}
-        </div>
+        {grid}
         {classSheet}
       </div>
     );
 
   return (
     <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="panel modal cp cp-modal" role="dialog" aria-label={replacing ? `Change ${replacing.name}` : 'Add a class'}>
+      <div className="panel modal cp wide cp-modal" role="dialog" aria-label={replacing ? `Change ${replacing.name}` : 'Add a class'}>
         <div className="modal-head">
           <h2>{replacing ? `Change ${replacing.name}` : 'Add a class'}</h2>
           <span className="muted small">
@@ -164,10 +158,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
             Your current classes must also qualify: {existingProblems.map((p) => `${p.name} needs ${p.problem}`).join('; ')}
           </div>
         )}
-        <div className="cp-split">
-          {grid}
-          {infoPanel}
-        </div>
+        {grid}
         {classSheet}
       </div>
     </div>
@@ -193,9 +184,11 @@ export function ClassesStep() {
     if (!m) return undefined;
     const st = sheet.analysis.classes.find((c) => c.ref === m[1]);
     if (!st) return undefined;
-    const owner = m[3] ? st.sub : st.cls;
-    const list: Any[] = (m[2] === 'fp' ? owner?.featProgression : owner?.optionalfeatureProgression) ?? [];
-    const prog = list.find((p) => p.name === m[4])?.progression;
+    // The progression is the class's or its subclass's (Battle Master's Maneuvers has no "sub:" in its id).
+    const owners = m[3] ? [st.sub] : [st.cls, st.sub];
+    const prog = owners
+      .flatMap((o) => ((m[2] === 'fp' ? o?.featProgression : o?.optionalfeatureProgression) ?? []) as Any[])
+      .find((p) => p.name === m[4])?.progression;
     for (let l = 1; l <= st.level; l++) {
       const v = Array.isArray(prog) ? prog[l - 1] : Object.entries(prog ?? {}).filter(([k]) => Number(k) <= l).length;
       if (v) return { ref: m[1], lvl: l };
@@ -354,6 +347,65 @@ export function ClassesStep() {
   );
 }
 
+/** The feature a choice belongs to: "cls:<ref>:L3:Weapon Mastery:…" → Weapon Mastery; "cls:<ref>:of:Eldritch Invocations" → Eldritch Invocations. */
+function choiceFeature(specId: string): string | undefined {
+  return /^cls:.+?:(?:L\d+|fp|of):(?:sub:)?([^:>]+)/.exec(specId)?.[1];
+}
+
+/** A feature that is only the list of options for a choice (e.g. "Eldritch Invocation Options"): the picker shows them instead. */
+function isOptionList(entries: any): boolean {
+  let refs = false;
+  let other = false;
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (n.type === 'refOptionalfeature') refs = true;
+    else if (n.type === 'table' || n.type === 'list') other = true;
+    if (n.entries) walk(n.entries);
+  };
+  walk(entries);
+  return refs && !other;
+}
+
+/** A level's feature: title, the book's first paragraph, the rest folded under "More", then its choices. */
+function FeatureBlock({ name, entries, specs }: { name: string; entries: any; specs: ChoiceSpec[] }) {
+  const { view, char } = useApp();
+  const list: any[] = Array.isArray(entries) ? entries : entries ? [entries] : [];
+  const [lead, rest] = typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
+  const prog = specs.map((s) => choiceProgress(s, char.choices[s.id] ?? []));
+  const have = prog.reduce((a, p) => a + p.have, 0);
+  const need = prog.reduce((a, p) => a + p.need, 0);
+  return (
+    <div className="feat">
+      <div className="fhead">
+        <h4>{name}</h4>
+        {specs.length > 0 && (
+          <span className={`tag ${have >= need ? 'ok' : 'warn'}`}>
+            {have >= need ? '✓ ' : ''}
+            {have} / {need}
+          </span>
+        )}
+      </div>
+      {lead.length > 0 && (
+        <div className="entries">
+          <Entries entries={lead} view={view} optionTables />
+        </div>
+      )}
+      {rest.length > 0 && (
+        <details className="more">
+          <summary>More</summary>
+          <div className="entries">
+            <Entries entries={rest} view={view} optionTables />
+          </div>
+        </details>
+      )}
+      {specs.map((s) => (
+        <Choice key={s.id} spec={s} embedded />
+      ))}
+    </div>
+  );
+}
+
 /** One class: header (levels, subclass reader) and a section per class level with its choices and features. */
 function ClassPane({
   refStr,
@@ -497,24 +549,35 @@ function ClassPane({
                 )}
               </div>
             )}
-            {rs.map((s) => (
-              <Choice key={s.id} spec={s} />
-            ))}
+            {(() => {
+              // Each choice sits under the feature it belongs to; the rest (e.g. starting skills) come first.
+              const named = new Set(feats.map((f) => f.name));
+              const byName = (sp: ChoiceSpec) => {
+                const n = choiceFeature(sp.id);
+                return n && named.has(n) ? n : undefined;
+              };
+              // A picked option's own entry ("Divine Order: Protector") shows inside its choice instead.
+              const own = feats.filter((f) => ![...named].some((n) => f.name.startsWith(`${n}: `)));
+              // A bare option list ("Maneuver Options") hosts an option choice that has no feature of its own; otherwise it's hidden.
+              const unhomed = rs.filter((sp) => sp.kind === 'optfeature' && !byName(sp));
+              const lists = own.filter((f) => isOptionList(f.entries));
+              const host = unhomed.length ? lists[0] : undefined;
+              const shown = own.filter((f) => !isOptionList(f.entries) || f === host);
+              const owner = (sp: ChoiceSpec) => byName(sp) ?? (host && unhomed.includes(sp) ? host.name : undefined);
+              const loose = rs.filter((sp) => !owner(sp) || !shown.some((f) => f.name === owner(sp)));
+              return (
+                <>
+                  {loose.map((sp) => (
+                    <Choice key={sp.id} spec={sp} />
+                  ))}
+                  {shown.map((f, j) => (
+                    <FeatureBlock key={j} name={f.name} entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries} specs={rs.filter((sp) => owner(sp) === f.name)} />
+                  ))}
+                  {!shown.length && !rs.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
+                </>
+              );
+            })()}
             <AppliedList items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${k}:`) || (!!subName && x.from.startsWith(`${subName} ${k}:`)))} />
-            {feats.length > 0 ? (
-              <div className="feature-list" style={{ marginTop: 10 }}>
-                {feats.map((f, j) => (
-                  <details key={j}>
-                    <summary>{f.name}</summary>
-                    <div className="entries">
-                      <Entries entries={f.entries} view={view} />
-                    </div>
-                  </details>
-                ))}
-              </div>
-            ) : (
-              !rs.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>
-            )}
           </section>
         );
       })}

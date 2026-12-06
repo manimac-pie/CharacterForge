@@ -7,7 +7,11 @@ import { Entries } from './Entries';
 const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item']);
 const isPhone = () => window.matchMedia('(max-width: 820px)').matches;
 
-export function Choice({ spec }: { spec: ChoiceSpec }) {
+/**
+ * One choice. `embedded`: it sits under its feature's text (Classes & Levels), so it gets a small "Choose…" heading,
+ * and once complete it shows the picks with their book text and a Change link.
+ */
+export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }) {
   const { char, setChoice } = useApp();
   const value = char.choices[spec.id] ?? [];
   const validCount = value.filter((v) => spec.options.some((o) => o.value === v)).length;
@@ -22,6 +26,7 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
   }, [spec.id]);
   const chosenLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
 
+  if (embedded && done && !expanded && !invalid.length) return <ChosenSummary spec={spec} value={value} onChange={() => setExpanded(true)} />;
   if (done && !expanded && !invalid.length) {
     return (
       <div className="choice collapsed" data-choice={spec.id}>
@@ -39,15 +44,24 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
     );
   }
 
+  // Under a feature, the picker folds into the picks as soon as the last one is made.
+  const fold = (picked: number) => embedded && picked >= Math.min(spec.count, spec.options.length) && setExpanded(false);
   const toggle = (v: string) => {
-    if (spec.count === 1) return setChoice(spec.id, value[0] === v ? [] : [v]);
+    if (spec.count === 1) {
+      setChoice(spec.id, value[0] === v ? [] : [v]);
+      if (value[0] !== v) fold(1);
+      return;
+    }
     if (value.includes(v)) setChoice(spec.id, value.filter((x) => x !== v));
-    else if (validCount < spec.count) setChoice(spec.id, [...value.filter((x) => spec.options.some((o) => o.value === x)), v]);
+    else if (validCount < spec.count) {
+      setChoice(spec.id, [...value.filter((x) => spec.options.some((o) => o.value === x)), v]);
+      fold(validCount + 1);
+    }
   };
 
   return (
-    <div className={`choice ${done ? '' : 'need'}`} data-choice={spec.id}>
-      <div className="q">
+    <div className={`choice ${done ? '' : 'need'} ${embedded ? 'embedded' : ''}`} data-choice={spec.id}>
+      <div className={embedded ? 'subq' : 'q'}>
         {spec.label}
         <span className={`cnt ${done ? 'done' : ''}`}>
           {done ? '✓ ' : ''}
@@ -80,6 +94,54 @@ export function Choice({ spec }: { spec: ChoiceSpec }) {
     </div>
   );
 }
+
+/** A finished embedded choice: each pick with its book text (when it has any), and a Change link. */
+function ChosenSummary({ spec, value, onChange }: { spec: ChoiceSpec; value: string[]; onChange: () => void }) {
+  const { view } = useApp();
+  const infoOf = useOptionInfo(spec);
+  const picks = spec.options.filter((o) => value.includes(o.value));
+  const plain = isSkillSpec(spec) || picks.every((o) => !infoOf(o)?.entries);
+  const change = (
+    <button className="link" onClick={onChange}>
+      Change
+    </button>
+  );
+  return (
+    <div className="choice embedded" data-choice={spec.id}>
+      <div className="subq">{picks.length > 1 ? 'Your choices' : 'Your choice'}</div>
+      {plain ? (
+        <div className="chosen-card">
+          <div className="top">
+            <b>{picks.map((o) => o.label).join(', ')}</b>
+            <span className="spacer" />
+            {change}
+          </div>
+        </div>
+      ) : (
+        picks.map((o, i) => {
+          const info = infoOf(o);
+          return (
+            <div key={o.value} className="chosen-card">
+              <div className="top">
+                <b>{info?.name ?? o.label}</b>
+                {info?.meta ? <span className="meta">{info.meta}</span> : o.entity?.source && <span className="meta">{o.entity.source}</span>}
+                <span className="spacer" />
+                {i === 0 && change}
+              </div>
+              {info?.entries && (
+                <div className="entries">
+                  <Entries entries={info.entries} view={view} />
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+const isSkillSpec = (spec: ChoiceSpec) => ['skill', 'expertise'].includes(spec.profCat ?? spec.kind ?? '');
 
 /** Book text for an option: its own entity, or a skill / language / tool looked up by name. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -145,10 +207,18 @@ function OptionInfo({ info, chosen }: { info: ReturnType<ReturnType<typeof useOp
   );
 }
 
-/** Short choices: chips pick; hovering, focusing or tapping a chip shows its book text in a card below. */
+/** Short choices: chips pick; clicking (or tabbing to) a chip shows its book text in a card below (skills show their ability instead). */
 function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
+  const { view } = useApp();
   const infoOf = useOptionInfo(spec);
-  const hasInfo = useMemo(() => spec.options.some((o) => infoOf(o)), [spec.options]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Skills need no description: the chip shows the skill's ability instead (Intimidation CHA).
+  const skills = isSkillSpec(spec);
+  const abilityOf = (o: Option) => {
+    const n = o.label.replace(/\s*\(.*\)$/, '').toLowerCase();
+    const sk = (view.data.skills ?? []).find((x: Any) => String(x.name).toLowerCase() === n);
+    return sk?.ability ? String(sk.ability).toUpperCase() : undefined;
+  };
+  const hasInfo = useMemo(() => !skills && spec.options.some((o) => infoOf(o)), [spec.options]); // eslint-disable-line react-hooks/exhaustive-deps
   const [focus, setFocus] = useState<string | undefined>();
   const shown = spec.options.find((o) => o.value === (focus ?? value[value.length - 1]));
   const info = shown && infoOf(shown);
@@ -164,7 +234,6 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
               className={`chip ${on ? 'on' : ''} ${off ? 'off' : ''} ${hasInfo && shown?.value === o.value ? 'focus' : ''}`}
               aria-disabled={off || undefined}
               aria-pressed={on}
-              onMouseEnter={() => hasInfo && setFocus(o.value)}
               onFocus={() => hasInfo && setFocus(o.value)}
               onClick={() => {
                 setFocus(o.value);
@@ -172,8 +241,9 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
               }}
               title={o.detail}
             >
+              {skills && on && <span aria-hidden>✓</span>}
               {o.label}
-              {o.detail && <small>{o.detail}</small>}
+              {skills && abilityOf(o) ? <span className="ab">{abilityOf(o)}</span> : o.detail && <small>{o.detail}</small>}
             </button>
           );
         })}

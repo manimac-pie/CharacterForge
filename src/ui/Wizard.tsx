@@ -193,9 +193,11 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
             <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
           ))}
         </div>
-        <button className="btn sm" disabled={idx === STEPS.length - 1} onClick={() => go(STEPS[idx + 1].id)}>
-          {idx < STEPS.length - 1 ? 'Next →' : 'Done'}
-        </button>
+        {idx < STEPS.length - 1 && (
+          <button className="btn sm" onClick={() => go(STEPS[idx + 1].id)}>
+            Next →
+          </button>
+        )}
       </nav>
     </div>
   );

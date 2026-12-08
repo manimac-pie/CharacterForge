@@ -249,7 +249,7 @@ export function derive(char: Character, view: DataView): Sheet {
     const ab = st.caster.ability as Ability;
     const pick = (suffix: string) => (char.choices[`spells:${st.ref}:${suffix}`] ?? []).map((r) => view.findSpell(r)).filter(Boolean) as Any[];
     const cantrips = pick('cantrips');
-    const book = pick('book');
+    const book = [...pick('book'), ...(g.bookSpells.filter((x) => x.cls === st.ref).map((x) => view.findSpell(x.ref)).filter(Boolean) as Any[])];
     const known = pick('known');
     const prepared = pick('prepared');
     const spellbook = book.length > 0 || a.specs.some((s) => s.id === `spells:${st.ref}:book`);

@@ -57,6 +57,7 @@ export function parseCharacter(raw: any): Character {
   const METHODS = ['pointbuy', 'standard', 'roll', 'manual'];
   if (!METHODS.includes(settings.abilityMethod)) settings.abilityMethod = METHODS.includes(raw.abilities?.method) ? raw.abilities.method : (raw.settings?.abilityMethods?.find((m: unknown) => METHODS.includes(m as string)) ?? 'pointbuy');
   delete (settings as { abilityMethods?: unknown }).abilityMethods;
+  delete (settings as { multiclass?: unknown }).multiclass; // was a setting; now always on
   settings.homebrew = Array.isArray(settings.homebrew) ? settings.homebrew.filter((x: unknown) => typeof x === 'string') : [];
   const base = newCharacter(settings);
   const c: Character = {

@@ -3,6 +3,7 @@ import { DEFAULT_IMAGE_URL } from '../data/loader';
 import type { DataView } from '../data/view';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
+import { EDITION_LABELS } from '../model/settings';
 
 interface Props {
   ui: UiPrefs;
@@ -53,9 +54,9 @@ export function Home({ ui, view, loading, progress, hasCharacter, characterName,
             <div className="edition-pick">
               {(['2024', '2014'] as const).map((ed) => (
                 <button key={ed} className={`edcard ${edition === ed ? 'on' : ''}`} onClick={() => setEdition(ed)}>
-                  <Art art={img(`covers/${ed === '2024' ? 'XPHB' : 'PHB'}.webp`)} show={ui.showArt} mono={ed.slice(2)} />
+                  <Art art={img(`covers/${ed === '2024' ? 'XPHB' : 'PHB'}.webp`)} show={ui.showArt} mono={EDITION_LABELS[ed]} />
                   <div>
-                    <b>{ed} Rules</b>
+                    <b>{EDITION_LABELS[ed]}</b>
                     <div className="xs muted">Player's Handbook ({ed})</div>
                   </div>
                 </button>

@@ -63,6 +63,8 @@ export interface Grants {
   feats: { ref: string; from: string }[];
   features: FeatureEntry[];
   alwaysSpells: AlwaysSpell[];
+  /** Free additions to a class's spellbook (2024 Wizard subclasses' Savant), by class ref. */
+  bookSpells: { cls: string; ref: string }[];
   optionalFeatures: { ref: string; from: string }[];
   notes: string[];
   /** From 5etools' Foundry data (passive active effects / entryData). */
@@ -104,6 +106,7 @@ export function emptyGrants(): Grants {
     feats: [],
     features: [],
     alwaysSpells: [],
+    bookSpells: [],
     optionalFeatures: [],
     notes: [],
     immune: new Set(),

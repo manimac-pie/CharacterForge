@@ -1,3 +1,5 @@
+import type { Ability } from '../data/util';
+import { multiclassProblem } from '../rules/analyze';
 import { describe, expect, it } from 'vitest';
 import { newCharacter } from '../model/character';
 import { addClass, autoOrder, classLevel, levelIndexInfo, moveLevel, setClassLevel, setTotalLevel } from '../model/levels';
@@ -86,5 +88,21 @@ describe('replaceClass', () => {
     expect(r.levels[2].hp).toBeUndefined();
     expect(Object.keys(r.choices).sort()).toEqual(['cls:Fighter|XPHB:L1:Weapon Mastery:masteries', 'species:size']);
     expect(replaceClass(c, 'Wizard|XPHB', 'Fighter|XPHB')).toBe(c);
+  });
+});
+
+describe('multiclass requirements', () => {
+  const scores = (o: Partial<Record<Ability, number>>) => ({ str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8, ...o });
+  it('2014 Fighter needs STR or DEX; Monk needs both DEX and WIS', () => {
+    const fighter = { multiclassing: { requirements: { or: [{ str: 13, dex: 13 }] } } };
+    expect(multiclassProblem(fighter, scores({ dex: 13 }))).toBeNull();
+    expect(multiclassProblem(fighter, scores({}))).toBe('STR 13 or DEX 13');
+    const monk = { multiclassing: { requirements: { dex: 13, wis: 13 } } };
+    expect(multiclassProblem(monk, scores({ dex: 13 }))).toBe('WIS 13');
+    expect(multiclassProblem(monk, scores({ dex: 13, wis: 13 }))).toBeNull();
+  });
+  it('2024 classes need 13 in their primary ability', () => {
+    expect(multiclassProblem({ primaryAbility: [{ str: true }, { dex: true }] }, scores({ dex: 13 }))).toBeNull();
+    expect(multiclassProblem({ primaryAbility: [{ dex: true, wis: true }] }, scores({ dex: 13 }))).toBe('DEX 13 & WIS 13');
   });
 });

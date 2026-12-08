@@ -13,7 +13,7 @@ import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
 import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
-import { type CasterInfo, casterInfo, classSpellList, progressionAt, spellCounts } from './spellcasting';
+import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts } from './spellcasting';
 import { type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
 import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
@@ -54,6 +54,8 @@ interface Ctx {
   depth: number;
   hasCasting: boolean;
   env: FormulaEnv;
+  /** Spells that species, backgrounds and feats add to every class's spell list. */
+  listSpells: Set<string>;
   /** Where each proficiency came from: fixed grants and choices (used to flag duplicates). */
   profSrc: { cat: string; value: string; owner: string; label: string; step: StepId }[];
 }
@@ -66,6 +68,8 @@ function selected(ctx: Ctx, spec: ChoiceSpec): string[] {
   const bad = vals.filter((v) => v && !valid.has(v));
   // Weighted picks are positional (index i gets weights[i]); keep empty slots in place.
   const ok = spec.weights ? vals.slice(0, spec.count).map((v) => (valid.has(v) ? v : '')) : vals.filter((v) => valid.has(v)).slice(0, spec.count);
+  const over = vals.filter((v) => valid.has(v)).length - spec.count;
+  if (over > 0 && !spec.weights) ctx.warnings.push({ step: spec.step, text: `${spec.section}: remove ${over} (${spec.label})` });
   if (bad.length) ctx.warnings.push({ step: spec.step, text: `${spec.section}: "${bad.map(labelOfValue).join(', ')}" is no longer available` });
   return ok;
 }
@@ -644,15 +648,14 @@ function spellFilterOptions(ctx: Ctx, filter: string): Option[] {
   if (parts.level) list = list.filter((s) => parts.level.includes(String(s.level)));
   if (parts.school) list = list.filter((s) => parts.school.includes(String(s.school).toLowerCase()));
   if (parts.class) {
-    const lookup = ctx.view.data.spellLookup;
-    list = list.filter((s) => {
-      const entry = lookup[String(s.source).toLowerCase()]?.[String(s.name).toLowerCase()];
-      const fromSpell = [...(s.classes?.fromClassList ?? []), ...(s.classes?.fromClassListVariant ?? [])].some((x: Any) => parts.class.includes(String(x.name).toLowerCase()));
-      if (fromSpell) return true;
-      const lists = [entry?.class, entry?.classVariant].filter(Boolean) as Any[];
-      return lists.some((l) => Object.values(l).some((byClass: any) => Object.keys(byClass).some((c) => parts.class.includes(c.toLowerCase()))));
-    });
+    // The classes in your books; a class that isn't in them (e.g. Artificer) still has its list.
+    const named = (from: Any[]) => from.filter((c) => parts.class.includes(String(c.name).toLowerCase()));
+    const inBooks = named(ctx.view.classes);
+    const classes = inBooks.length ? inBooks : named(ctx.view.data.classes);
+    list = list.filter((s) => classes.some((c) => onClassList(ctx.view, s, c)));
   }
+  if (parts.source) list = list.filter((s) => parts.source.includes(String(s.source).toLowerCase()));
+  if (parts['components & miscellaneous']?.includes('ritual')) list = list.filter((s) => s.meta?.ritual);
   if (parts['spell attack']) list = list.filter((s) => s.spellAttack);
   if (parts.components) list = list.filter((s) => !(parts.components.includes('!m') && s.components?.m));
   return list.map((s) => spellOption(s));
@@ -666,10 +669,12 @@ export function describeSpellFilter(filter: string, count: number): string {
   const levels = (parts.level ?? '').split(';').filter(Boolean).map(Number);
   const cls = parts.class ? `${parts.class.split(';').join('/')} ` : '';
   const plural = count > 1;
+  const ritual = /=ritual\b/i.test(filter);
   let what: string;
   if (levels.length === 1 && levels[0] === 0) what = `${cls}cantrip${plural ? 's' : ''}`;
   else if (levels.length) what = `${cls}spell${plural ? 's' : ''} (${levels.map((l) => (l === 0 ? 'cantrip' : `level ${l}`)).join(', ')})`;
   else what = `${cls}spell${plural ? 's' : ''}`;
+  if (ritual) what = what.replace(/spell/, 'ritual spell');
   if (parts.school) what += ` from the ${parts.school.split(';').map((x) => SCHOOLS[x.toLowerCase()] ?? x).join('/')} school`;
   return what;
 }
@@ -688,7 +693,24 @@ function collectSpellItems(node: any, out: any[]) {
   }
 }
 
-function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, gateLevel: number, from: string) {
+/** Collects what a class's or subclass's extra spells do to that class's own spell choices. */
+interface ClassSpellGrants {
+  /** Spells added to the list the class chooses from. */
+  list: Set<string>;
+  /** Spells you already have from the class (always prepared or known), so they aren't offered again. */
+  have: Set<string>;
+  /** Spellbook casters: the class whose spellbook gets "known" spells. */
+  bookOf?: string;
+}
+
+/** A number of spells the class gets this way out of its Spells Known (2014 Bard's Magical Secrets). */
+function knownPicksFrom(blocks: any[] | undefined, level: number): number {
+  const items: any[] = [];
+  for (const [k, v] of Object.entries((blocks?.[0]?.known ?? {}) as Any)) if (Number(k) <= level) collectSpellItems(v, items);
+  return items.filter((it) => it.choose !== undefined).reduce((n, it) => n + (it.count ?? 1), 0);
+}
+
+function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, gateLevel: number, from: string, grants?: ClassSpellGrants) {
   if (!Array.isArray(blocks) || !blocks.length) return;
   let block = blocks[0];
   if (blocks.length > 1) {
@@ -704,6 +726,29 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
     if (!alt.length) return;
     block = blocks[Number(alt[0])];
   }
+  // Spells added to the list you choose from ("s3" = 3rd-level spells, "3" = from 3rd level)
+  for (const [key, val] of Object.entries((block.expanded ?? {}) as Any)) {
+    if (/^\d+$/.test(key) && Number(key) > gateLevel) continue;
+    const items: any[] = [];
+    collectSpellItems(val, items);
+    const list = grants?.list ?? ctx.listSpells;
+    for (const it of items) {
+      if (typeof it === 'string') {
+        const sp = resolveSpell(ctx.view, it);
+        if (sp) list.add(refOf(sp));
+      } else if (typeof it.all === 'string') spellFilterOptions(ctx, it.all).forEach((o) => list.add(o.value));
+    }
+  }
+  const grant = (sp: Any, type: string, note: string) => {
+    if (grants?.bookOf && type === 'known' && sp.level > 0) {
+      ctx.g.bookSpells.push({ cls: grants.bookOf, ref: refOf(sp) });
+      grants.have.add(refOf(sp));
+      return;
+    }
+    ctx.g.alwaysSpells.push({ ref: refOf(sp), from, note });
+    // Innate castings don't stop you learning the spell, and a spellbook can still hold always-prepared spells.
+    if (sp.level === 0 || (type !== 'innate' && !grants?.bookOf)) grants?.have.add(refOf(sp));
+  };
   for (const type of ['innate', 'known', 'prepared'] as const) {
     const byLevel = block[type];
     if (!byLevel) continue;
@@ -715,20 +760,28 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
       let n = 0;
       for (const it of items) {
         if (typeof it === 'string') {
-          const sp = ctx.view.findSpell(it);
-          if (sp) ctx.g.alwaysSpells.push({ ref: refOf(sp), from, note: type === 'prepared' ? 'always prepared' : type });
-        } else if (typeof it.choose === 'string') {
-          const count = it.count ?? 1;
+          const sp = resolveSpell(ctx.view, it);
+          if (sp) grant(sp, type, type === 'prepared' ? 'always prepared' : type);
+        } else if (it.choose !== undefined) {
+          const filter: string | undefined = typeof it.choose === 'string' ? it.choose : it.choose.fromFilter;
+          const count = it.count ?? it.choose.count ?? 1;
+          const toBook = grants?.bookOf && type === 'known';
+          const options = (filter !== undefined ? spellFilterOptions(ctx, filter) : ((it.choose.from ?? []) as string[]).map((r) => resolveSpell(ctx.view, r)).filter((s): s is Any => !!s).map(spellOption)).filter(
+            (o) => !toBook || o.entity!.level > 0,
+          );
           const vals = addSpec(ctx, {
             id: `${id}:${type}:${lvlKey}:${n++}`,
             step: 'spells',
             section: `${from}`,
-            label: `Choose ${count} ${describeSpellFilter(it.choose, count)}`,
+            label: `Choose ${count} ${filter !== undefined ? describeSpellFilter(filter, count) : count > 1 ? 'spells' : 'spell'}${toBook ? ' for your spellbook' : ''}`,
             count,
             kind: 'spell',
-            options: spellFilterOptions(ctx, it.choose),
+            options,
           });
-          vals.forEach((r) => ctx.g.alwaysSpells.push({ ref: r, from, note: type }));
+          for (const r of vals) {
+            const sp = ctx.view.findSpell(r);
+            if (sp) grant(sp, type, type);
+          }
         }
       }
     }
@@ -818,7 +871,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       return ref ? scaleFromClass(view.findClass(ref), id, classLevel(char, ref)) : undefined;
     },
   };
-  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, profSrc: [] };
+  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, listSpells: new Set(), profSrc: [] };
   const is2024 = char.settings.edition === '2024';
 
   // ---- Species
@@ -927,7 +980,6 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       if (mc.toolProficiencies) profChoices(ctx, `cls:${ref}:mc:tools`, 'class', startSec, mc.toolProficiencies, 'tool');
       else addStringProfs(g, 'tool', mc.tools);
       profChoices(ctx, `cls:${ref}:mc:skills`, 'class', startSec, mc.skills, 'skill');
-      if (!char.settings.multiclass) ctx.warnings.push({ step: 'class', text: 'Multiclassing is turned off in Settings' });
     }
 
     // Subclass level
@@ -1030,47 +1082,8 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
               level,
               o.name,
             );
+          additionalSpells(ctx, `cls:${ref}:of:${op.name}>${v}:spells`, 'spells', o?.name ?? '', o?.additionalSpells, level, o?.name ?? '');
         }
-      }
-    }
-
-    // Weapon Mastery (2024): choose kinds of weapons whose mastery property you can use
-    const masteryCount = progressionAt(cls.itemMasteriesProgression, level);
-    if (masteryCount > 0) {
-      const wmFeat = (cls.classFeatures ?? []).map((cf: any) => parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature)).find((p: any) => p.name === 'Weapon Mastery');
-      const wmLevel = wmFeat?.level ?? 1;
-      const meleeOnly = cls.name === 'Barbarian';
-      const byName = new Map<string, Any>();
-      for (const w of view.items) {
-        if (!w.weaponCategory || !Array.isArray(w.mastery) || !w.mastery.length) continue;
-        if (w.firearm || w.age) continue; // firearms need their own proficiency
-        if (meleeOnly && String(w.type ?? '').split('|')[0] !== 'M') continue;
-        const k = w.name.toLowerCase();
-        const prev = byName.get(k);
-        if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
-      }
-      const proficient = (w: Any) => isWeaponProficient(g.weapons, w);
-      const masteryOf = (w: Any) => parseRef(String(w.mastery[0])).name;
-      const opts: Option[] = [...byName.values()]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((w) => {
-          const m = masteryOf(w);
-          const ok = proficient(w);
-          // The weapon itself: the UI shows its stats plus the mastery property's text.
-          return { value: refOf(w), label: w.name, detail: ok ? m : `${m} · not proficient`, disabled: !ok, entity: w };
-        });
-      const vals = addSpec(ctx, {
-        id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
-        step: 'class',
-        section: `${cls.name} ${wmLevel}: Weapon Mastery`,
-        label: `Choose ${masteryCount} kinds of weapons for Weapon Mastery`,
-        count: masteryCount,
-        kind: 'item',
-        options: opts,
-      });
-      for (const v of vals) {
-        const w = view.findItem(v);
-        if (w && !g.weaponMasteries.some((x) => x.weapon === v)) g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
       }
     }
 
@@ -1083,33 +1096,107 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     classes.push(state);
   });
 
+  // Weapon Mastery (2024): choose kinds of weapons whose mastery property you can use.
+  // After all classes, so weapon proficiencies from every class count; weapons you aren't proficient with aren't offered.
+  for (const { ref, cls, level } of classes) {
+    const masteryCount = progressionAt(cls.itemMasteriesProgression, level);
+    if (masteryCount <= 0) continue;
+    const wmFeat = (cls.classFeatures ?? []).map((cf: any) => parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature)).find((p: any) => p.name === 'Weapon Mastery');
+    const wmLevel = wmFeat?.level ?? 1;
+    const meleeOnly = cls.name === 'Barbarian';
+    const byName = new Map<string, Any>();
+    for (const w of view.items) {
+      if (!w.weaponCategory || !Array.isArray(w.mastery) || !w.mastery.length) continue;
+      if (w.firearm || w.age) continue; // firearms need their own proficiency
+      if (meleeOnly && String(w.type ?? '').split('|')[0] !== 'M') continue;
+      if (!isWeaponProficient(g.weapons, w)) continue;
+      const k = w.name.toLowerCase();
+      const prev = byName.get(k);
+      if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
+    }
+    const masteryOf = (w: Any) => parseRef(String(w.mastery[0])).name;
+    const vals = addSpec(ctx, {
+      id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
+      step: 'class',
+      section: `${cls.name} ${wmLevel}: Weapon Mastery`,
+      label: `Choose ${masteryCount} kinds of weapons for Weapon Mastery`,
+      count: masteryCount,
+      kind: 'item',
+      // The weapon itself: the UI shows its stats plus the mastery property's text.
+      options: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)).map((w) => ({ value: refOf(w), label: w.name, detail: masteryOf(w), entity: w })),
+    });
+    for (const v of vals) {
+      const w = view.findItem(v);
+      if (w && !g.weaponMasteries.some((x) => x.weapon === v)) g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
+    }
+  }
+
   // Spell choices (after all classes, so scores/mods are known)
   for (const st of classes) {
-    if (!st.caster) continue;
-    const counts = spellCounts(st.caster, st.level, mods);
-    if (counts.maxLevel === 0 && counts.cantrips === 0) continue;
-    const list = classSpellList(view, st.cls, st.sub);
+    const counts = st.caster ? spellCounts(st.caster, st.level, mods) : undefined;
     const sec = `${st.cls.name} spells`;
-    const upTo = list.filter((s) => s.level >= 1 && s.level <= counts.maxLevel).map(spellOption);
-    addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${counts.cantrips} cantrips`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(spellOption) });
-    if (counts.spellbook) {
-      const book = addSpec(ctx, { id: `spells:${st.ref}:book`, step: 'spells', section: sec, label: `Spellbook: choose ${counts.known} spells`, count: counts.known, kind: 'spell', options: upTo });
-      // Players may leave preparing to themselves (ticking the circles on the sheet during play).
-      if (!preparesOwn(char, st.ref)) addSpec(ctx, {
-        id: `spells:${st.ref}:prepared`,
-        step: 'spells',
-        section: sec,
-        label: `Prepare ${counts.prepared} spells from your spellbook`,
-        count: counts.prepared,
-        kind: 'spell',
-        options: upTo.filter((o) => book.includes(o.value)),
-      });
-    } else if (counts.known > 0) {
-      addSpec(ctx, { id: `spells:${st.ref}:known`, step: 'spells', section: sec, label: `Choose ${counts.known} known spells`, count: counts.known, kind: 'spell', options: upTo });
-    } else if (counts.prepared > 0) {
-      addSpec(ctx, { id: `spells:${st.ref}:prepared`, step: 'spells', section: sec, label: `Prepare ${counts.prepared} spells`, count: counts.prepared, kind: 'spell', options: upTo });
+    // What the class and subclass grant decides what's left to choose, so work it out first (but list it last).
+    const before = ctx.specs.length;
+    const grants: ClassSpellGrants = { list: new Set(st.caster ? ctx.listSpells : []), have: new Set(), bookOf: counts?.spellbook ? st.ref : undefined };
+    const clsSpells: Any[] | undefined = st.cls.additionalSpells;
+    additionalSpells(ctx, `spells:${st.ref}:class`, 'spells', sec, clsSpells, st.level, clsSpells?.length === 1 && clsSpells[0].name ? `${st.cls.name}: ${clsSpells[0].name}` : st.cls.name, grants);
+    if (st.sub) additionalSpells(ctx, `sub:${st.ref}:spells`, 'spells', sec, st.sub.additionalSpells, st.level, st.sub.name, grants);
+    const granted = ctx.specs.splice(before);
+    ctx.specs.push(...granted.filter((x) => x.kind === 'alt'));
+    if (counts && (counts.maxLevel > 0 || counts.cantrips > 0)) {
+      const list = classSpellList(view, st.cls, st.sub, grants.list).filter((s) => !grants.have.has(refOf(s)));
+      const upTo = list.filter((s) => s.level >= 1 && s.level <= counts.maxLevel).map(spellOption);
+      const n = (k: number, what: string) => `${k} ${what}${k === 1 ? '' : 's'}`;
+      addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${n(counts.cantrips, 'cantrip')}`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(spellOption) });
+      if (counts.spellbook) {
+        const book = addSpec(ctx, { id: `spells:${st.ref}:book`, step: 'spells', section: sec, label: `Spellbook: choose ${n(counts.known, 'spell')}`, count: counts.known, kind: 'spell', options: upTo });
+        const always = new Set(g.alwaysSpells.filter((x) => x.note === 'always prepared').map((x) => x.ref));
+        const inBook = [...upTo.filter((o) => book.includes(o.value)), ...g.bookSpells.filter((x) => x.cls === st.ref).map((x) => spellOption(view.findSpell(x.ref)!))];
+        // Players may leave preparing to themselves (ticking the circles on the sheet during play).
+        if (!preparesOwn(char, st.ref)) addSpec(ctx, {
+          id: `spells:${st.ref}:prepared`,
+          step: 'spells',
+          section: sec,
+          label: `Prepare ${n(counts.prepared, 'spell')} from your spellbook`,
+          count: counts.prepared,
+          kind: 'spell',
+          options: inBook.filter((o) => !always.has(o.value)),
+        });
+      } else if (counts.known > 0) {
+        const known = counts.known - knownPicksFrom(clsSpells, st.level);
+        const limit = schoolLimit(st);
+        const vals = addSpec(ctx, {
+          id: `spells:${st.ref}:known`,
+          step: 'spells',
+          section: sec,
+          label: `Choose ${n(known, 'known spell')}${limit ? ` (at least ${known - limit.free} from ${limit.names})` : ''}`,
+          count: known,
+          kind: 'spell',
+          options: upTo,
+        });
+        const off = limit ? vals.filter((v) => !limit.schools.includes(view.findSpell(v)?.school)).length : 0;
+        if (limit && off > limit.free) ctx.warnings.push({ step: 'spells', text: `${sec}: only ${limit.free} can be from outside ${limit.names} (you have ${off})` });
+      } else if (counts.prepared > 0) {
+        addSpec(ctx, { id: `spells:${st.ref}:prepared`, step: 'spells', section: sec, label: `Prepare ${n(counts.prepared, 'spell')}`, count: counts.prepared, kind: 'spell', options: upTo });
+      }
+      // Warlock's Mystic Arcanum: one spell each of 6th to 9th level
+      for (const [from, byLevel] of Object.entries((st.cls.spellsKnownProgressionFixedByLevel ?? {}) as Any)) {
+        if (Number(from) > st.level) continue;
+        for (const [lvl, count] of Object.entries(byLevel as Record<string, number>)) {
+          const vals = addSpec(ctx, {
+            id: `spells:${st.ref}:arcanum:${lvl}`,
+            step: 'spells',
+            section: sec,
+            label: `Mystic Arcanum: choose ${count} level ${lvl} spell${count > 1 ? 's' : ''}`,
+            count,
+            kind: 'spell',
+            options: list.filter((s) => s.level === Number(lvl)).map(spellOption),
+          });
+          vals.forEach((r) => g.alwaysSpells.push({ ref: r, from: 'Mystic Arcanum', note: '1/long rest' }));
+        }
+      }
     }
-    if (st.sub) additionalSpells(ctx, `sub:${st.ref}:spells`, 'spells', sec, st.sub.additionalSpells, st.level, st.sub.name);
+    ctx.specs.push(...granted.filter((x) => x.kind !== 'alt'));
   }
 
   // Multiclass prerequisites
@@ -1268,8 +1355,21 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
       const o = opts.find((x) => x.value === v);
       ctx.g.features.push({ name: `${name}: ${v}`, source: `${cls.name} ${level}`, entries: o?.entity?.entries, level });
       applyFoundry(ctx, foundryOf.get(v), `${base}:opt${i}:${v}`, 'class', section, st.level, `${name}: ${v}`);
+      additionalSpells(ctx, `${base}:opt${i}:${v}:spells`, 'spells', v, o?.entity?.additionalSpells, st.level, v);
     });
   });
+}
+
+/**
+ * 2014 Eldritch Knight and Arcane Trickster: most spells must come from two schools; one is free,
+ * plus those learned at 8th, 14th and 20th level.
+ */
+function schoolLimit(st: ClassState): { schools: string[]; names: string; free: number } | undefined {
+  if (st.sub?.source !== 'PHB') return undefined;
+  const free = 1 + [8, 14, 20].filter((l) => st.level >= l).length;
+  if (st.sub.shortName === 'Eldritch Knight') return { schools: ['A', 'V'], names: 'Abjuration or Evocation', free };
+  if (st.sub.shortName === 'Arcane Trickster') return { schools: ['E', 'I'], names: 'Enchantment or Illusion', free };
+  return undefined;
 }
 
 /** "Leave prepared spells for me to fill in" for spellbook casters (Wizard). */
@@ -1280,12 +1380,14 @@ export function preparesOwn(char: Character, classRef: string): boolean {
 export function multiclassProblem(cls: Any, scores: Record<Ability, number>): string | null {
   const req = cls.multiclassing?.requirements;
   if (req) {
-    if (req.or) {
-      const ok = req.or.some((o: Any) => Object.entries(o).every(([a, n]) => scores[a as Ability] >= (n as number)));
-      return ok ? null : req.or.map((o: Any) => Object.entries(o).map(([a, n]) => `${a.toUpperCase()} ${n}`).join(' & ')).join(' or ');
-    }
-    const fails = Object.entries(req).filter(([a, n]) => typeof n === 'number' && scores[a as Ability] < (n as number));
-    return fails.length ? fails.map(([a, n]) => `${a.toUpperCase()} ${n}`).join(' & ') : null;
+    const label = ([a, n]: [string, unknown]) => `${a.toUpperCase()} ${n}`;
+    const meets = ([a, n]: [string, unknown]) => scores[a as Ability] >= (n as number);
+    // Each "or" group lists alternatives: Fighter's [{ str: 13, dex: 13 }] is STR 13 or DEX 13.
+    const fails = [
+      ...Object.entries(req).filter((e) => typeof e[1] === 'number' && !meets(e)).map(label),
+      ...((req.or ?? []) as Any[]).map((o) => Object.entries(o)).filter((g) => !g.some(meets)).map((g) => g.map(label).join(' or ')),
+    ];
+    return fails.length ? fails.join(' & ') : null;
   }
   // 2024: 13 in each primary ability (primaryAbility is a list of alternatives)
   const prim: Any[] | undefined = cls.primaryAbility;

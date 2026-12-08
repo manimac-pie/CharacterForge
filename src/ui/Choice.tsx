@@ -16,7 +16,8 @@ export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
   const value = char.choices[spec.id] ?? [];
   const validCount = value.filter((v) => spec.options.some((o) => o.value === v)).length;
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
-  const done = validCount >= Math.min(spec.count, spec.options.length);
+  const over = spec.weights ? 0 : Math.max(0, validCount - spec.count); // e.g. after lowering your level
+  const done = !over && validCount >= Math.min(spec.count, spec.options.length);
   // Finished choices fold into one line; "change" (or a to-do jump) opens them again.
   const [expanded, setExpanded] = useState(!done);
   useEffect(() => {
@@ -82,6 +83,11 @@ export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
           <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => !invalid.includes(v)))}>
             Remove
           </button>
+        </div>
+      )}
+      {over > 0 && (
+        <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
+          You can only have {spec.count}: remove {over}.
         </div>
       )}
       {spec.weights ? (

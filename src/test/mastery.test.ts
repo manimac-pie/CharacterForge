@@ -57,7 +57,7 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     c.levels = [{ cls: 'Rogue|XPHB' }];
     const s = derive(c, view);
     const spec = s.analysis.specs.find((x) => x.id.endsWith('Weapon Mastery:masteries'));
-    const enabled = (name: string) => spec?.options.find((o) => o.label === name)?.disabled !== true;
+    const enabled = (n: string) => spec!.options.some((o) => o.label === n);
     expect(enabled('Scimitar')).toBe(true);
     expect(enabled('Shortsword')).toBe(true);
     expect(enabled('Rapier')).toBe(true);

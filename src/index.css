@@ -521,8 +521,15 @@ details.book-group > summary::after { content: ' ▸'; color: var(--muted); font
 details.book-group[open] > summary::after { content: ' ▾'; }
 
 /* ---- review: sticky export, 4 columns ---- */
-.pdf-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.pdf-opt .check { padding: 0; font-size: 12px; color: var(--muted); }
+.export > div:first-child { flex: 1 1 280px; }
+.export-opts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.export-opts .row { gap: 8px 12px; }
+.export-opts .check { padding: 0; font-size: 12px; color: var(--muted); }
+.export-opts select { width: auto; padding: 3px 8px; font-size: 12px; }
+.fold-help { padding: 10px 20px; margin-bottom: 18px; font-size: 14px; }
+.fold-help summary { cursor: pointer; }
+.fold-help ol { margin: 8px 0 4px; padding-left: 20px; }
+.fold-help li + li { margin-top: 4px; }
 .export { position: sticky; top: calc(var(--topbar-h) + 8px); z-index: 20; }
 .csheet.four { grid-template-columns: 190px 1fr 1fr 1.25fr; }
 .idgrid.five { grid-template-columns: repeat(5, 1fr); }
@@ -567,6 +574,7 @@ details.book-group[open] > summary::after { content: ' ▾'; }
   .idgrid, .idgrid.five { grid-template-columns: 1fr 1fr; }
   .csheet.four { grid-template-columns: 1fr; }
   .export { top: var(--topbar-h); }
+  .export-opts { align-items: flex-start; }
   .sheet-hero { grid-template-columns: 1fr; }
   .sheet-hero .art { min-height: 150px; height: 150px; }
   .sheet-hero h1 { font-size: 26px; }

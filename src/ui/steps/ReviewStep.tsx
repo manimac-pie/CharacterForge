@@ -1,29 +1,34 @@
 import { useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
+import type { PocketDesign } from '../../io/pocket';
 import { useApp } from '../context';
 import { focusChoice } from '../focus';
 import { PortraitArt } from '../Summary';
 
 export function ReviewStep() {
   const { char, sheet, goStep } = useApp();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'sheet' | 'pocket' | null>(null);
   const [details, setDetails] = useState(true);
+  const [insert, setInsert] = useState(true);
+  const [design, setDesign] = useState<PocketDesign>('classic');
   const [err, setErr] = useState<string | null>(null);
   const s = sheet;
   const ordinal = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
-  const pdf = async () => {
-    setBusy(true);
+  const pdf = async (kind: 'sheet' | 'pocket') => {
+    setBusy(kind);
     setErr(null);
     try {
-      const { exportPdf } = await import('../../io/pdf');
-      const bytes = await exportPdf(char, sheet, undefined, { details });
-      downloadBlob(bytes as BlobPart, `${fileBaseName(char)}.pdf`, 'application/pdf');
+      const bytes =
+        kind === 'pocket'
+          ? await (await import('../../io/pocket')).exportPocket(char, sheet, { design, details, insert })
+          : await (await import('../../io/pdf')).exportPdf(char, sheet, undefined, { details });
+      downloadBlob(bytes as BlobPart, `${fileBaseName(char)}${kind === 'sheet' ? '' : design === 'field' ? '-field-notes' : '-pocket'}.pdf`, 'application/pdf');
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -32,22 +37,50 @@ export function ReviewStep() {
       <div className="panel export">
         <div>
           <h2 style={{ fontSize: 21 }}>{s.warnings.length ? 'Almost there' : 'Ready to download'}</h2>
-          <div className="muted small">The PDF fills in your character sheet, including your portrait, and has your full character inside it so you can upload it again.</div>
+          <div className="muted small">Get a full-size sheet, or a pocket booklet to print and fold. Both have your full character inside, so you can upload them again.</div>
         </div>
         <div className="spacer" />
-        <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
-          ⬇ JSON
-        </button>
-        <div className="pdf-opt">
-          <button className="btn" onClick={pdf} disabled={busy}>
-            {busy ? 'Building PDF…' : '⬇ PDF character sheet'}
-          </button>
-          <label className="check xs">
-            <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
-            Include feature &amp; spell details
-          </label>
+        <div className="export-opts">
+          <div className="row wrap">
+            <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
+              ⬇ JSON
+            </button>
+            <button className="btn secondary" onClick={() => pdf('pocket')} disabled={!!busy}>
+              {busy === 'pocket' ? 'Building PDF…' : '⬇ Pocket booklet'}
+            </button>
+            <button className="btn" onClick={() => pdf('sheet')} disabled={!!busy}>
+              {busy === 'sheet' ? 'Building PDF…' : '⬇ PDF character sheet'}
+            </button>
+          </div>
+          <div className="row wrap">
+            <label className="check xs">
+              <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+              Include feature &amp; spell details
+            </label>
+            <label className="check xs">
+              <input type="checkbox" checked={insert} onChange={(e) => setInsert(e.target.checked)} />
+              Pocket booklet: notes insert
+            </label>
+            <label className="check xs">
+              Pocket style
+              <select value={design} onChange={(e) => setDesign(e.target.value as PocketDesign)}>
+                <option value="classic">Classic</option>
+                <option value="field">Field notes</option>
+              </select>
+            </label>
+          </div>
         </div>
       </div>
+      <details className="panel fold-help">
+        <summary>How to fold the pocket booklet</summary>
+        <ol>
+          <li>Print on A4 landscape at 100% / Actual size, on one side. The top row is upside down on purpose.</li>
+          <li>Crease every dashed line, then unfold and cut the red line.</li>
+          <li>Fold in half the long way, push the two ends together so the cut opens into a +, and flatten with the cover on the front.</li>
+          <li>Feature and spell details print as extra booklets that fold the same way.</li>
+          <li>Notes insert: cut the red lines for two inserts (one is a spare) and fold one in a zigzag. Tape the bottom of the booklet's back cover shut, then slide the insert in at the top.</li>
+        </ol>
+      </details>
       {err && <div className="warnbox">PDF error: {err}</div>}
       {s.warnings.length > 0 && (
         <details className="warnbox" style={{ marginBottom: 16 }}>

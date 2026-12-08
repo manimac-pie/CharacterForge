@@ -24,7 +24,7 @@ const PAD = 14;
 const COL_W = (FRAME.w - PAD * 2 - COL_GAP) / 2;
 const COLS = [FRAME.x + PAD, FRAME.x + PAD + COL_W + COL_GAP];
 
-interface Fonts {
+export interface Fonts {
   reg: PDFFont;
   bold: PDFFont;
   ital: PDFFont;
@@ -32,16 +32,16 @@ interface Fonts {
 }
 const fontOf = (f: Fonts, r: { b?: boolean; i?: boolean }) => (r.b && r.i ? f.boldItal : r.b ? f.bold : r.i ? f.ital : f.reg);
 
-interface Seg {
+export interface Seg {
   text: string;
   font: PDFFont;
 }
-interface Line {
+export interface Line {
   segs: Seg[];
 }
 
 /** Word-wraps styled runs to a width. */
-function wrap(runs: Run[], width: number, size: number, fonts: Fonts): Line[] {
+export function wrap(runs: Run[], width: number, size: number, fonts: Fonts): Line[] {
   const lines: Line[] = [];
   let cur: Seg[] = [];
   let curW = 0;

@@ -56,8 +56,16 @@ function renderTag(tag: string, body: string): string {
       return parts[1] || parts[0];
     case 'area':
       return parts[1] || parts[0];
+    case 'book': // {@book chapter 7|XPHB|7}: the third part is a chapter number
+    case 'adventure':
     case '5etools':
       return parts[0];
+    case 'quickref':
+      return parts[4] || parts[0];
+    case 'classFeature':
+      return parts[5] || parts[0];
+    case 'subclassFeature':
+      return parts[7] || parts[0];
     default:
       // Most reference tags: {@tag name|source|display}
       return parts[2] || parts[0];

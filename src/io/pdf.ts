@@ -251,7 +251,13 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     }
   }
 
-  // Embed the full character so re-uploading restores every choice.
+  await embedCharacter(doc, char, sheet);
+  form.updateFieldAppearances(font);
+  return doc.save();
+}
+
+/** Puts the full character inside the PDF, so re-uploading it restores every choice. */
+export async function embedCharacter(doc: PDFDocument, char: Character, sheet: Sheet) {
   const json = characterToJson(char, sheet);
   await doc.attach(new TextEncoder().encode(json), ATTACHMENT_NAME, {
     mimeType: 'application/json',
@@ -264,11 +270,9 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   } catch {
     /* ignore */
   }
-  doc.setTitle(d.name || 'D&D Character');
+  doc.setTitle(char.details.name || 'D&D Character');
   doc.setSubject('D&D 5e character sheet made with Character Forge');
   doc.setCreator('Character Forge');
-  form.updateFieldAppearances(font);
-  return doc.save();
 }
 
 function readAttachments(doc: PDFDocument): { name: string; data: Uint8Array }[] {

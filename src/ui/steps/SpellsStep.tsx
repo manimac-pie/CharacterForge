@@ -74,7 +74,7 @@ export function SpellsStep() {
         })}
       {otherSpecs.length > 0 && (
         <div className="panel pad">
-          <h3>Spells from species, background and feats</h3>
+          <h3>Spells from species, background, feats and features</h3>
           <ChoiceList specs={otherSpecs} />
         </div>
       )}

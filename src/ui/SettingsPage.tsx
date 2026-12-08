@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type GameData, type SourceInfo, homebrewLabel } from '../data/loader';
-import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, type Edition, type HpMethod, type Settings } from '../model/settings';
+import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, type HpMethod, type Settings } from '../model/settings';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
 import { HomebrewPanel } from './HomebrewPanel';
@@ -138,20 +138,15 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
       <div className="ts-eds" role="radiogroup" aria-label="Rules edition">
         {(['2014', '2024'] as Edition[]).map((ed) => (
           <button key={ed} className={`ts-ed ${s.edition === ed ? 'on' : ''}`} role="radio" aria-checked={s.edition === ed} onClick={() => setEdition(ed)}>
-            <Art art={img(ed === '2024' ? 'XPHB' : 'PHB')} show={ui.showArt} mono={ed} />
+            <Art art={img(ed === '2024' ? 'XPHB' : 'PHB')} show={ui.showArt} mono={EDITION_LABELS[ed]} />
             <span className="ck">✓</span>
             <span className="tx">
-              <b>{ed} Rules</b>
+              <b>{EDITION_LABELS[ed]}</b>
               <small>Player's Handbook ({ed})</small>
             </span>
           </button>
         ))}
       </div>
-      <p className="ts-edtxt">
-        {s.edition === '2024'
-          ? 'Ability score increases and an Origin feat come from your background. Older options that were reprinted in a 2024 book you enable are hidden.'
-          : 'Ability score increases come from your species. Content from 2024 books is hidden.'}
-      </p>
 
       <div className="ts-cards">
         <div className="panel ts-card">
@@ -218,13 +213,6 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
                 <option value="max">Maximum</option>
               </select>
             </label>
-            <div className="opt sw">
-              <div>
-                <b>Multiclassing</b>
-                <small>From character level 2</small>
-              </div>
-              <Toggle on={s.multiclass} onChange={(v) => set('multiclass', v)} label="Multiclassing" />
-            </div>
             {s.edition === '2014' && (
               <>
                 <div className="opt sw">

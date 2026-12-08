@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { DataView } from '../data/view';
-import type { Any } from '../data/util';
+import { type Any, lcKey, parseRef, refOf } from '../data/util';
 
 /** Standard multiclass spellcaster table: caster level → slots per spell level 1–9. */
 export const SLOT_TABLE: number[][] = [
@@ -184,23 +184,55 @@ export function spellHasClass(sp: Any, cls: Any, sub?: Any): boolean {
   return false;
 }
 
-/** All spells on a class's list (optionally including a subclass's expanded list). */
-export function classSpellList(view: DataView, cls: Any, sub?: Any): Any[] {
-  const lookup = view.data.spellLookup;
-  const enabled = new Set(view.settings.sources.map((x) => x.toUpperCase()));
-  return view.spells.filter((sp) => {
-    // Homebrew spells list their classes on the spell itself.
-    if (sp.classes && spellHasClass(sp, cls, sub)) return true;
-    const entry = lookup[String(sp.source).toLowerCase()]?.[String(sp.name).toLowerCase()];
-    if (!entry) return false;
-    if (entry.class?.[cls.source]?.[cls.name]) return true;
-    // Spells added to a class list by other books (e.g. XGE spells for PHB classes)
-    const variant = entry.classVariant?.[cls.source]?.[cls.name];
-    if (variant && (variant.definedInSources ?? []).some((src: string) => enabled.has(src.toUpperCase()))) return true;
-    if (sub) {
-      const scs = entry.subclass?.[cls.source]?.[cls.name]?.[sub.source];
-      if (scs && scs[sub.shortName ?? sub.name]) return true;
+/** Older printings of each reprinted spell ("shining smite|xphb" → [Branding Smite (PHB)]). */
+const olderPrintings = new WeakMap<Any[], Map<string, Any[]>>();
+function olderVersions(view: DataView, sp: Any): Any[] {
+  let m = olderPrintings.get(view.data.spells);
+  if (!m) {
+    m = new Map();
+    for (const old of view.data.spells) {
+      for (const r of old.reprintedAs ?? []) {
+        const { name, source } = parseRef(typeof r === 'string' ? r : r?.uid ?? '');
+        const k = lcKey(name, source);
+        m.set(k, [...(m.get(k) ?? []), old]);
+      }
     }
-    return false;
-  });
+    olderPrintings.set(view.data.spells, m);
+  }
+  return m.get(lcKey(sp.name, sp.source)) ?? [];
+}
+
+/** The spell a rule refers to. 2024: an older printing becomes the reprint from your books. */
+export function resolveSpell(view: DataView, ref: string): Any | undefined {
+  const sp = view.findSpell(ref);
+  if (!sp || view.settings.edition !== '2024' || view.allowed(sp)) return sp;
+  const reprints = (sp.reprintedAs ?? []).map((r: any) => view.findSpell(typeof r === 'string' ? r : r?.uid));
+  return reprints.find((r: Any | undefined) => r && view.allowed(r)) ?? sp;
+}
+
+/** Is the spell on the class's own list (including additions from enabled books)? */
+export function onClassList(view: DataView, sp: Any, cls: Any): boolean {
+  const enabled = (src: string) => view.settings.sources.some((x) => x.toUpperCase() === src.toUpperCase());
+  const listed = (s: Any) => {
+    const entry = view.data.spellLookup[String(s.source).toLowerCase()]?.[String(s.name).toLowerCase()];
+    if (entry?.class?.[cls.source]?.[cls.name]) return true;
+    // Spells added to a class list by other books (e.g. XGE spells for PHB classes)
+    const variant = entry?.classVariant?.[cls.source]?.[cls.name];
+    return !!variant && (variant.definedInSources ?? []).some(enabled);
+  };
+  // Homebrew spells list their classes on the spell itself.
+  if ((sp.classes && spellHasClass(sp, cls)) || listed(sp)) return true;
+  // 2024 rules with a class from an older book (e.g. Tasha's Artificer): its list names the older printings.
+  return view.settings.edition === '2024' && cls.edition !== 'one' && olderVersions(view, sp).some(listed);
+}
+
+/**
+ * All spells a class can choose from: its list plus `extra` spells its subclass, species, background or feats add to it.
+ * A subclass's always-prepared spells aren't choices, so they aren't included.
+ */
+export function classSpellList(view: DataView, cls: Any, sub?: Any, extra: Set<string> = new Set()): Any[] {
+  const list = view.spells.filter((sp) => extra.has(refOf(sp)) || (sub && sp.classes && spellHasClass(sp, cls, sub)) || onClassList(view, sp, cls));
+  const have = new Set(list.map(refOf));
+  const more = [...extra].filter((r) => !have.has(r)).map((r) => view.findSpell(r)).filter(Boolean) as Any[];
+  return more.length ? [...list, ...more].sort((a, b) => a.name.localeCompare(b.name)) : list;
 }

@@ -1,6 +1,8 @@
 import { DEFAULT_DATA_URL, DEFAULT_IMAGE_URL } from '../data/loader';
 
 export type Edition = '2014' | '2024';
+/** 2014 rules = 5e, 2024 rules = 5.5e. */
+export const EDITION_LABELS: Record<Edition, string> = { '2014': '5e', '2024': '5.5e' };
 export type AbilityMethod = 'pointbuy' | 'standard' | 'roll' | 'manual';
 export type HpMethod = 'average' | 'roll' | 'max';
 
@@ -9,7 +11,6 @@ export interface Settings {
   sources: string[];
   abilityMethod: AbilityMethod;
   hpMethod: HpMethod;
-  multiclass: boolean;
   /** 2014 optional rule: feats instead of ASIs. Always on for 2024. */
   feats: boolean;
   /** 2014 Tasha's "Customizing Your Origin": move species ability bonuses freely. */
@@ -32,7 +33,6 @@ export function defaultSettings(edition: Edition = '2024'): Settings {
     sources: [...CORE_SOURCES[edition]],
     abilityMethod: 'pointbuy',
     hpMethod: 'average',
-    multiclass: true,
     feats: true,
     customOrigin: false,
     startingGear: 'equipment',

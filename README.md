@@ -2,7 +2,7 @@
 
 A D&D 5e character creator that runs entirely in the browser and is hosted on GitHub Pages.
 
-- **2014 and 2024 rules**, levels 1–20, **multiclassing** with a reorderable level timeline
+- **5e (2014) and 5.5e (2024) rules**, levels 1–20, **multiclassing** with a reorderable level timeline
 - Choose which **books** to use; descriptions are the book text from the 5etools data
 - **Download** your character as a filled-in **PDF** character sheet or as **JSON**
 - **Upload** either file later to keep editing or level up. The PDF has the full character embedded in it.

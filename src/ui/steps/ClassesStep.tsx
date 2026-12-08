@@ -30,7 +30,6 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   const current = char.classes.map((c) => c.ref);
   const replacing = replace ? view.findClass(replace) : undefined;
   const [focus, setFocus] = useState<string | undefined>(() => replace ?? view.classes.map(refOf).find((r) => !current.includes(r)));
-  const existingProblems = isMulti ? sheet.analysis.classes.filter((st) => st.ref !== replace).map((st) => ({ name: st.cls.name, problem: multiclassProblem(st.cls, scores) })).filter((x) => x.problem) : [];
   const cls = focus ? view.findClass(focus) : undefined;
 
   const phone = useIsPhone();
@@ -76,13 +75,13 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   );
 
   const have = !!focus && current.includes(focus);
-  const problem = cls && isMulti ? multiclassProblem(cls, scores) : null;
+  const problem = cls && isMulti && !have ? multiclassProblem(cls, scores) : null;
   const button = cls && (
-    <button className="btn" disabled={have || char.levels.length >= 20} onClick={() => choose(focus!)}>
+    <button className="btn" disabled={have || !!problem || (!replace && char.levels.length >= 20)} onClick={() => choose(focus!)}>
       {focus === replace ? `Your current class` : have ? `${cls.name} already taken` : replace ? `Switch to ${cls.name}` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
     </button>
   );
-  const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}. You can still add it, but it will be flagged.</div>;
+  const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}.</div>;
   const list = view.classes.map(refOf);
   const at = focus ? list.indexOf(focus) : -1;
   // Click a class to read it: a popup on laptops/PCs, a slide-up sheet on phones.
@@ -154,11 +153,6 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
             Close
           </button>
         </div>
-        {existingProblems.length > 0 && (
-          <div className="warnbox" style={{ margin: '12px 20px 0' }}>
-            Your current classes must also qualify: {existingProblems.map((p) => `${p.name} needs ${p.problem}`).join('; ')}
-          </div>
-        )}
         {grid}
         {classSheet}
       </div>
@@ -215,7 +209,15 @@ export function ClassesStep() {
     return levelSpecs(ref, lvl).filter((s) => isIncomplete(s, char.choices)).length + (st?.subclassLevel === lvl && needsSub(ref) ? 1 : 0);
   };
   const pendingClass = (ref: string) => Array.from({ length: classLevel(char, ref) }, (_, k) => pendingAt(ref, k + 1)).reduce((a, b) => a + b, 0);
-  const canMulti = char.settings.multiclass;
+  // Why another class can't be added: your current classes and at least one new one must meet their multiclass requirements.
+  const multiBlock = (() => {
+    if (char.levels.length >= 20) return 'You are at character level 20.';
+    const scores = scoresOf(sheet);
+    const unmet = sheet.analysis.classes.map((c) => ({ name: c.cls.name, problem: multiclassProblem(c.cls, scores) })).filter((c) => c.problem);
+    if (unmet.length) return `To multiclass, ${unmet.map((c) => `${c.name} needs ${c.problem}`).join('; ')}. Set your scores in Abilities.`;
+    if (!view.classes.some((c) => !order.includes(refOf(c)) && !multiclassProblem(c, scores))) return "To multiclass, you need 13+ in another class's main ability. Set your scores in Abilities.";
+    return null;
+  })();
 
   const goTo = (ref: string, lvl?: number) => {
     setTab(ref);
@@ -326,12 +328,15 @@ export function ClassesStep() {
             </button>
           );
         })}
-        {canMulti && (
-          <button className="ctab add" onClick={() => setPicker(true)} disabled={char.levels.length >= 20}>
-            ＋ Add class
-          </button>
-        )}
+        <button className="ctab add" onClick={() => setPicker(true)} disabled={!!multiBlock} aria-describedby={multiBlock ? 'multi-block' : undefined}>
+          ＋ Add class
+        </button>
       </div>
+      {multiBlock && (
+        <p id="multi-block" className="xs muted" style={{ margin: '8px 0 0' }}>
+          {multiBlock}
+        </p>
+      )}
 
       {looseSpecs.length > 0 && (
         <div className="panel pad" style={{ margin: '14px 0' }}>

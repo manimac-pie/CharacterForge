@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { expandItemStatblocks } from './itemText';
 import { expandVersions, resolveCopies } from './resolve';
 import { type Any, lcKey } from './util';
 
@@ -57,6 +58,8 @@ export interface GameData {
     /** Keyed by "name|raceName|raceSource" (lowercase). */
     raceFeature: Map<string, Any>;
   };
+  /** Rules, conditions, actions, senses and the like that book text links to, keyed by "tag|name|source" (lowercase). */
+  glossary?: Map<string, Any>;
   /** Homebrew files that failed to load. */
   brewErrors?: string[];
   /** Fluff (lore text + images) keyed by lcKey(name, source). */
@@ -167,6 +170,10 @@ export async function loadGameData(base: string, onProgress: Progress = () => {}
     'foundry-feats.json',
     'foundry-races.json',
     'foundry-optionalfeatures.json',
+    'variantrules.json',
+    'conditionsdiseases.json',
+    'actions.json',
+    'senses.json',
     ...Object.keys(classIndex as Record<string, string>).map((k) => `class/fluff-class-${k}.json`),
   ]);
   files.push(...optional);
@@ -316,6 +323,11 @@ export function processRaw(raw: Record<string, any>): GameData {
     ...get('items-base.json', 'baseitem'),
     ...resolveCopies(get('items.json', 'item'), byNameSource).filter((i) => !i.rarity || i.rarity === 'none'),
   ];
+  // Item stat blocks in feature text (Soulknife's Psychic Blade) become the item's traits.
+  const itemIdx = new Map(items.map((i) => [lcKey(i.name, i.source), i]));
+  const masteries = get('items-base.json', 'itemMastery');
+  for (const m of [classFeatures, subclassFeatures])
+    for (const [k, f] of m) if (JSON.stringify(f.entries ?? []).includes('"statblock"')) m.set(k, { ...f, entries: expandItemStatblocks(f.entries, (n, s) => itemIdx.get(lcKey(n, s)), masteries) });
 
   // Feats: expand _versions (e.g. "Magic Initiate; Cleric") so background refs resolve.
   const baseFeats = resolveCopies(get('feats.json', 'feat'), byNameSource);
@@ -347,9 +359,22 @@ export function processRaw(raw: Record<string, any>): GameData {
   for (const f of get('foundry-optionalfeatures.json', 'optionalfeature')) foundry.optionalFeature.set(lcKey(f.name, f.source), f);
   for (const f of get('foundry-races.json', 'raceFeature')) if (f.raceName) foundry.raceFeature.set(`${f.name}|${f.raceName}|${f.raceSource}`.toLowerCase(), f);
 
+  const glossary = new Map<string, Any>();
+  const gloss = (tag: string, list: Any[]) => list.forEach((e) => glossary.set(`${tag}|${lcKey(e.name, e.source)}`, e));
+  gloss('variantrule', get('variantrules.json', 'variantrule'));
+  gloss('condition', get('conditionsdiseases.json', 'condition'));
+  gloss('disease', get('conditionsdiseases.json', 'disease'));
+  gloss('status', get('conditionsdiseases.json', 'status'));
+  gloss('action', get('actions.json', 'action'));
+  gloss('sense', get('senses.json', 'sense'));
+  gloss('skill', get('skills.json', 'skill'));
+  gloss('itemMastery', get('items-base.json', 'itemMastery'));
+  gloss('language', get('languages.json', 'language'));
+
   return {
     sources,
     foundry,
+    glossary,
     races,
     backgrounds: resolveCopies(get('backgrounds.json', 'background'), byNameSource),
     feats,

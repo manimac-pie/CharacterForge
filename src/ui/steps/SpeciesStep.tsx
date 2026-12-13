@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Sheet, SpeciesInfoBody, SpeciesStatline, speciesFacts, useIsPhone } from './ClassSheet';
-import { useEntityFilter } from './common';
-import { type Any, refOf } from '../../data/util';
+import { SpeciesInfoBody, SpeciesStatline, speciesFacts } from './ClassSheet';
+import { EntityPicker } from './EntityPicker';
+import type { Any } from '../../data/util';
 import { variantOptions } from '../../rules/analyze';
-import { Art, fluffArt, initials } from '../Art';
+import { Art, fluffArt } from '../Art';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
 import { AppliedList, StepChoices, sourceAbbr, sourceName } from './common';
@@ -94,108 +94,21 @@ export function SpeciesStep() {
 
 /** Species cards: click to read (popup on laptops/PCs, slide-up sheet on phones), then Choose. */
 function SpeciesPicker({ current, onPick, onCancel }: { current?: string; onPick: (ref: string) => void; onCancel?: () => void }) {
-  const { view, ui } = useApp();
-  const f = useEntityFilter(view.races);
-  const phone = useIsPhone();
-  const [focus, setFocus] = useState<string | undefined>(() => current ?? (view.races[0] ? refOf(view.races[0]) : undefined));
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const race = focus ? view.races.find((r) => refOf(r).toLowerCase() === focus.toLowerCase()) : undefined;
-  const list = f.filtered.map(refOf);
-  const at = focus ? list.indexOf(focus) : -1;
-  const sub = (r: Any) => {
-    const x = speciesFacts(r);
-    return [x.size, x.darkvision ? `Darkvision ${x.darkvision} ft` : ''].filter(Boolean).join(' · ');
-  };
-  const isCurrent = !!focus && focus.toLowerCase() === current?.toLowerCase();
-  const button = race && (
-    <button className="btn" disabled={isCurrent} onClick={() => onPick(focus!)}>
-      {isCurrent ? 'Your current species' : `Choose ${race.name}`}
-    </button>
-  );
-  const lineages = race ? variantOptions(race).map((v) => v.label) : [];
+  const { view } = useApp();
   return (
-    <div className="panel cp wide">
-      <div className="pad sp-head">
-        <div className="row wrap" style={{ gap: 10 }}>
-          <h3>Choose your species</h3>
-          <div className="spacer" />
-          {onCancel && current && (
-            <button className="btn secondary sm" onClick={onCancel}>
-              Keep {view.races.find((r) => refOf(r).toLowerCase() === current.toLowerCase())?.name ?? 'current'}
-            </button>
-          )}
-        </div>
-        <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
-          <input className="input" style={{ flex: 1, minWidth: 180 }} placeholder={`Search ${view.races.length} species…`} value={f.q} onChange={(e) => f.setQ(e.target.value)} aria-label="Search species" />
-          {f.sources.length > 1 && (
-            <div className="chips">
-              <button className={`chip ${!f.src ? 'on' : ''}`} onClick={() => f.setSrc('')}>
-                All
-              </button>
-              {f.sources.map((s) => (
-                <button key={s} className={`chip ${f.src === s ? 'on' : ''}`} onClick={() => f.setSrc(f.src === s ? '' : s)} title={sourceName(view, s)}>
-                  {sourceAbbr(view, s)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="class-grid">
-        {f.filtered.map((r) => {
-          const ref = refOf(r);
-          const cur = ref.toLowerCase() === current?.toLowerCase();
-          return (
-            <button
-              key={ref}
-              className={`pick ${focus === ref ? 'on' : ''}`}
-              aria-pressed={focus === ref}
-              onClick={() => {
-                setFocus(ref);
-                setSheetOpen(true);
-              }}
-            >
-              <Art art={fluffArt(view, 'race', r)} show={ui.showArt} mono={initials(r.name)} />
-              <div className="b">
-                <b>{r.name}</b>
-                <div className="xs muted">
-                  {sourceAbbr(view, r.source)}
-                  {sub(r) && ` · ${sub(r)}`}
-                </div>
-                {cur && <div className="req ok">● current species</div>}
-              </div>
-            </button>
-          );
-        })}
-        {!f.filtered.length && <p className="muted small">Nothing matches. Enable more books in Settings.</p>}
-      </div>
-      {sheetOpen && race && (
-        <Sheet
-          popup={!phone}
-          art={fluffArt(view, 'race', race)}
-          eyebrow={sourceName(view, race.source)}
-          title={race.name}
-          pos={at >= 0 ? { i: at, n: list.length } : undefined}
-          onPrev={at > 0 ? () => setFocus(list[at - 1]) : undefined}
-          onNext={at >= 0 && at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
-          onClose={() => setSheetOpen(false)}
-          footer={
-            phone ? (
-              <>
-                <div className="mini">
-                  <b>{race.name}</b>
-                  {speciesFacts(race).size}
-                </div>
-                {button}
-              </>
-            ) : (
-              button
-            )
-          }
-        >
-          <SpeciesInfoBody race={race} lineages={lineages} />
-        </Sheet>
-      )}
-    </div>
+    <EntityPicker
+      list={view.races}
+      noun="species"
+      current={current}
+      onPick={onPick}
+      onCancel={onCancel}
+      art={(r) => fluffArt(view, 'race', r)}
+      sub={(r: Any) => {
+        const x = speciesFacts(r);
+        return [x.size, x.darkvision ? `Darkvision ${x.darkvision} ft` : ''].filter(Boolean).join(' · ');
+      }}
+      mini={(r) => speciesFacts(r).size}
+      body={(r) => <SpeciesInfoBody race={r} lineages={variantOptions(r).map((v) => v.label)} />}
+    />
   );
 }

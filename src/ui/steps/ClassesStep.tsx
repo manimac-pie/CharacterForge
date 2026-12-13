@@ -8,7 +8,8 @@ import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
 import { choiceProgress } from '../choiceProgress';
-import { AppliedList, sourceAbbr, sourceName } from './common';
+import { AppliedList, sourceAbbr, sourceName, useEntityFilter } from './common';
+import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
 import { Entries } from '../Entries';
 import { focusChoice } from '../focus';
@@ -31,6 +32,8 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   const replacing = replace ? view.findClass(replace) : undefined;
   const [focus, setFocus] = useState<string | undefined>(() => replace ?? view.classes.map(refOf).find((r) => !current.includes(r)));
   const cls = focus ? view.findClass(focus) : undefined;
+  const f = useEntityFilter(view.classes);
+  const search = <SearchHead f={f} total={view.classes.length} noun="classes" />;
 
   const phone = useIsPhone();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -46,7 +49,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
 
   const grid = (
     <div className="class-grid">
-      {view.classes.map((c) => {
+      {f.filtered.map((c) => {
         const ref = refOf(c);
         const have = current.includes(ref);
         const problem = isMulti ? multiclassProblem(c, scores) : null;
@@ -71,6 +74,11 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
           </button>
         );
       })}
+      {!f.filtered.length && (
+          <p className="muted small" style={{ gridColumn: '1 / -1' }}>
+            Nothing matches. Enable more books in Settings.
+          </p>
+        )}
     </div>
   );
 
@@ -82,7 +90,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
     </button>
   );
   const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}.</div>;
-  const list = view.classes.map(refOf);
+  const list = f.filtered.map(refOf);
   const at = focus ? list.indexOf(focus) : -1;
   // Click a class to read it: a popup on laptops/PCs, a slide-up sheet on phones.
   const classSheet = sheetOpen && cls && (
@@ -91,9 +99,9 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
       art={fluffArt(view, 'class', cls)}
       eyebrow={sourceName(view, cls.source)}
       title={cls.name}
-      pos={{ i: at, n: list.length }}
+      pos={at >= 0 ? { i: at, n: list.length } : undefined}
       onPrev={at > 0 ? () => setFocus(list[at - 1]) : undefined}
-      onNext={at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
+      onNext={at >= 0 && at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
       onClose={() => setSheetOpen(false)}
       footer={
         phone ? (
@@ -127,11 +135,10 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
               </button>
             )}
           </div>
-          <p className="small muted">
-            {replacing
-              ? `Picking another class keeps your ${replacing.name} levels where they are; its subclass and the choices you made for it are cleared.`
-              : 'Your first class sets your saving throws, starting proficiencies and maximum hit points at level 1.'}
-          </p>
+          {replacing && (
+            <p className="small muted">Picking another class keeps your {replacing.name} levels where they are; its subclass and the choices you made for it are cleared.</p>
+          )}
+          {search}
         </div>
         {grid}
         {classSheet}
@@ -152,6 +159,9 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
           <button className="btn secondary sm" onClick={onClose}>
             Close
           </button>
+        </div>
+        <div className="pad sp-head" style={{ paddingTop: 0, paddingBottom: 0 }}>
+          {search}
         </div>
         {grid}
         {classSheet}

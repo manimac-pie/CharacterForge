@@ -170,6 +170,18 @@ export function spellCounts(info: CasterInfo, level: number, mods: Record<string
   return { cantrips, known, prepared, spellbook, maxLevel: maxSpellLevel(info, level) };
 }
 
+/**
+ * How many spellbook spells may be of each spell level or higher (index = spell level, 1–9).
+ * The book: the spells you add at each class level must be of a level you can cast at that class level, so a
+ * Wizard 5 has 6 + 2 spells from levels 1–2 (level 1 only), 2 + 2 from levels 3–4 (up to level 2) and 2 from level 5 (up to level 3).
+ */
+export function spellbookCaps(info: CasterInfo, level: number): number[] {
+  const added = (info.entity.spellsKnownProgressionFixed ?? []) as number[];
+  const caps = Array<number>(10).fill(0);
+  for (let l = 1; l <= level; l++) for (let k = 1; k <= maxSpellLevel(info, l); k++) caps[k] += added[l - 1] ?? 0;
+  return caps;
+}
+
 /** Homebrew-style class lists on the spell: classes.fromClassList / fromClassListVariant / fromSubclass. */
 export function spellHasClass(sp: Any, cls: Any, sub?: Any): boolean {
   const c = sp.classes ?? {};

@@ -27,6 +27,8 @@ export interface DataView {
   findOptionalFeature: (ref?: string) => Any | undefined;
   findSpell: (ref?: string) => Any | undefined;
   findItem: (ref?: string) => Any | undefined;
+  /** What a {@tag name|source} in book text links to: a rule, condition, spell, feat… */
+  findTerm: (tag: string, name: string, source?: string) => Any | undefined;
   subclassesOf: (cls: Any) => Any[];
   fluffOf: (kind: 'race' | 'background' | 'class', e?: Any) => Any | undefined;
 }
@@ -83,6 +85,17 @@ export function makeView(data: GameData, settings: Settings): DataView {
     findOptionalFeature: finder(optIdx, 'PHB'),
     findSpell: finder(spellIdx, 'PHB'),
     findItem: finder(itemIdx, 'PHB'),
+    findTerm: (tag, name, source) => {
+      const finders: Record<string, (ref?: string) => Any | undefined> = { spell: finder(spellIdx, 'PHB'), feat: finder(featIdx, 'PHB'), item: finder(itemIdx, 'PHB'), optfeature: finder(optIdx, 'PHB') };
+      if (finders[tag]) return finders[tag](`${name}|${source || 'PHB'}`);
+      const g = data.glossary;
+      if (!g) return undefined;
+      const hit = g.get(`${tag}|${lcKey(name, source || 'PHB')}`);
+      if (hit) return hit;
+      // Not in the book named (or the 2014 Player's Handbook when none is): this edition's version, else any.
+      const all = [...g.entries()].filter(([k]) => k.startsWith(`${tag}|${name.toLowerCase()}|`)).map(([, e]) => e);
+      return all.find((e) => e.source === defSrc) ?? all[0];
+    },
     subclassesOf: (cls: Any) => (cls?.subclasses ?? []).filter(allowed).sort(byName),
     fluffOf: (kind, e) => {
       if (!e) return undefined;

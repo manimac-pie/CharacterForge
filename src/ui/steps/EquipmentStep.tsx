@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { refOf, rollDice } from '../../data/util';
+import { COIN_KINDS, startingCoins } from '../../rules/derive';
 import { useApp } from '../context';
 import { StepChoices } from './common';
 
@@ -10,9 +11,11 @@ export function EquipmentStep() {
   const extra = char.equipment.extra;
   const matches = q.length >= 2 ? view.items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
   const setExtra = (fn: (e: typeof extra) => typeof extra) => setChar((c) => ({ ...c, equipment: { ...c.equipment, extra: fn(c.equipment.extra) } }));
-  const coins = char.equipment.coins;
   const mode = char.settings.startingGear;
   const setMode = (m: 'equipment' | 'gold') => setChar((c) => ({ ...c, settings: { ...c.settings, startingGear: m } }));
+  // The boxes show what you have; the character keeps the difference from the starting equipment.
+  const setCoin = (k: (typeof COIN_KINDS)[number], total: number) =>
+    setChar((c) => ({ ...c, equipment: { ...c.equipment, coins: { ...c.equipment.coins, [k]: total - startingCoins(gear.cp)[k] } } }));
   const rollGold = () => {
     const d = gear.goldDice;
     if (!d) return;
@@ -42,7 +45,7 @@ export function EquipmentStep() {
               🎲 Roll {gear.goldDice.text} GP
             </button>
             <span className="small">
-              Gold: <b>{coins.gp} GP</b> <span className="muted">(you can also type it under Coins)</span>
+              Gold: <b>{sheet.coins.gp} GP</b> <span className="muted">(you can also type it under Coins)</span>
             </span>
           </div>
         )}
@@ -131,17 +134,17 @@ export function EquipmentStep() {
 
       <div className="panel pad">
         <h3>Coins</h3>
-        <p className="small muted">Added on top of the coins in your starting equipment. Total: {sheet.coins.gp} GP, {sheet.coins.sp} SP, {sheet.coins.cp} CP{sheet.coins.ep ? `, ${sheet.coins.ep} EP` : ''}{sheet.coins.pp ? `, ${sheet.coins.pp} PP` : ''}.</p>
+        <p className="small muted">Includes the coins from your starting equipment.</p>
         <div className="coins">
-          {(['cp', 'sp', 'ep', 'gp', 'pp'] as const).map((k) => (
+          {COIN_KINDS.map((k) => (
             <label className="field" key={k}>
               {k.toUpperCase()}
               <input
                 className="input"
                 type="number"
                 min={0}
-                value={coins[k]}
-                onChange={(e) => setChar((c) => ({ ...c, equipment: { ...c.equipment, coins: { ...c.equipment.coins, [k]: Math.max(0, Number(e.target.value) || 0) } } }))}
+                value={sheet.coins[k]}
+                onChange={(e) => setCoin(k, Math.max(0, Number(e.target.value) || 0))}
               />
             </label>
           ))}

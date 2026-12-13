@@ -10,6 +10,7 @@ import type { StepId } from './rules/types';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
 import { SettingsPage } from './ui/SettingsPage';
+import { TermPopover } from './ui/TermPopover';
 import { STEPS, Wizard } from './ui/Wizard';
 
 type Screen = 'home' | 'settings' | 'wizard';
@@ -270,6 +271,7 @@ export default function App() {
             setPinned={(p) => setUi({ ...ui, pinned: p })}
             openSettings={openSettings}
           />
+          <TermPopover />
         </Ctx.Provider>
       ) : (
         <Home ui={ui} view={view} loading={false} progress={progress} hasCharacter={false} onNew={startNew} onContinue={() => {}} onFile={handleFile} onSettings={openSettings} />

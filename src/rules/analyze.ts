@@ -13,7 +13,7 @@ import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
 import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
-import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts } from './spellcasting';
+import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps } from './spellcasting';
 import { type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
 import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
@@ -1107,6 +1107,8 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     const byName = new Map<string, Any>();
     for (const w of view.items) {
       if (!w.weaponCategory || !Array.isArray(w.mastery) || !w.mastery.length) continue;
+      // Weapons a feature makes (Soulknife's Psychic Blade) come with their mastery for free; they're not a pick.
+      if (w.mastery.some((m: Any) => typeof m !== 'string')) continue;
       if (w.firearm || w.age) continue; // firearms need their own proficiency
       if (meleeOnly && String(w.type ?? '').split('|')[0] !== 'M') continue;
       if (!isWeaponProficient(g.weapons, w)) continue;
@@ -1114,7 +1116,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       const prev = byName.get(k);
       if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
     }
-    const masteryOf = (w: Any) => parseRef(String(w.mastery[0])).name;
+    const masteryOf = (w: Any) => parseRef(String(typeof w.mastery[0] === 'string' ? w.mastery[0] : w.mastery[0]?.uid)).name;
     const vals = addSpec(ctx, {
       id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
       step: 'class',
@@ -1149,7 +1151,28 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       const n = (k: number, what: string) => `${k} ${what}${k === 1 ? '' : 's'}`;
       addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${n(counts.cantrips, 'cantrip')}`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(spellOption) });
       if (counts.spellbook) {
-        const book = addSpec(ctx, { id: `spells:${st.ref}:book`, step: 'spells', section: sec, label: `Spellbook: choose ${n(counts.known, 'spell')}`, count: counts.known, kind: 'spell', options: upTo });
+        // As in the book, each level's new spells must be of a level you could cast then: a spell is greyed out
+        // once there are as many of its level or higher as the class levels that allow them.
+        const bookId = `spells:${st.ref}:book`;
+        const caps = spellbookCaps(st.caster!, st.level);
+        const picked = (char.choices[bookId] ?? []).map((v) => view.findSpell(v)?.level as number | undefined).filter((l): l is number => !!l);
+        const atLeast = (k: number) => picked.filter((l) => l >= k).length;
+        const tight = (lvl: number) => Array.from({ length: lvl - 1 }, (_, i) => i + 2).some((k) => atLeast(k) >= caps[k]);
+        const full = Array.from({ length: counts.maxLevel - 1 }, (_, i) => i + 2).find((k) => atLeast(k) >= caps[k]);
+        const book = addSpec(ctx, {
+          id: bookId,
+          step: 'spells',
+          section: sec,
+          label: `Spellbook: choose ${n(counts.known, 'spell')}${full ? ` (limit reached for level ${full}${full < counts.maxLevel ? '+' : ''} spells)` : ''}`,
+          count: counts.known,
+          kind: 'spell',
+          options: upTo.map((o) => (!(char.choices[bookId] ?? []).includes(o.value) && tight(o.entity?.level ?? 0) ? { ...o, disabled: true } : o)),
+        });
+        for (let k = 2; k <= 9; k++)
+          if (atLeast(k) > caps[k]) {
+            ctx.warnings.push({ step: 'spells', text: `${sec}: your spellbook can have only ${caps[k]} spells of level ${k} or higher (you have ${atLeast(k)})` });
+            break;
+          }
         const always = new Set(g.alwaysSpells.filter((x) => x.note === 'always prepared').map((x) => x.ref));
         const inBook = [...upTo.filter((o) => book.includes(o.value)), ...g.bookSpells.filter((x) => x.cls === st.ref).map((x) => spellOption(view.findSpell(x.ref)!))];
         // Players may leave preparing to themselves (ticking the circles on the sheet during play).

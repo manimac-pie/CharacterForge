@@ -100,6 +100,19 @@ describe.runIf(process.env.INTEGRATION)('spell selection', () => {
     expect(r.sheet.spellcasting[0].spells.map((s) => s.name)).toEqual(['Magic Missile', 'Shield']);
   });
 
+  it("Wizard spellbook follows the book: each level's spells are of a level you could cast then", async () => {
+    const id = 'spells:Wizard|XPHB:book';
+    // Wizard 5: 8 spells from levels 1–2 (level 1), 4 from levels 3–4 (up to 2), 2 from level 5 (up to 3).
+    const r = await build('Wizard|XPHB', 5, { choices: { [id]: ['Fireball|XPHB', 'Counterspell|XPHB', 'Misty Step|XPHB'] } });
+    expect(r.spec(id)?.label).toBe('Spellbook: choose 14 spells (limit reached for level 3 spells)');
+    const opt = (name: string) => r.spec(id)?.options.find((o) => o.label === name);
+    expect(opt('Lightning Bolt')?.disabled).toBe(true);
+    expect(opt('Invisibility')?.disabled).toBeFalsy();
+    expect(opt('Shield')?.disabled).toBeFalsy();
+    const over = await build('Wizard|XPHB', 5, { choices: { [id]: ['Fireball|XPHB', 'Counterspell|XPHB', 'Lightning Bolt|XPHB'] } });
+    expect(over.sheet.warnings.some((w) => /only 2 spells of level 3 or higher/.test(w.text))).toBe(true);
+  });
+
   it('Eldritch Knight: Wizard list, with 2014 school limits', async () => {
     const choices = { 'spells:Fighter|PHB:known': ['Shield|PHB', 'Sleep|PHB', 'Charm Person|PHB'] };
     const r = await build('Fighter|PHB', 3, { edition: '2014', subclass: 'Eldritch Knight|PHB', choices });

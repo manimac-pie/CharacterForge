@@ -36,7 +36,7 @@ const cleanProf = (x: any) => {
 };
 
 /** First plain paragraph of some entries (book text), tags removed. */
-function firstPara(entries: any): string | undefined {
+export function firstPara(entries: any): string | undefined {
   let out: string | undefined;
   const walk = (n: any) => {
     if (out) return;

@@ -20,6 +20,9 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     const spec = s0.analysis.specs.find((s) => s.id === 'cls:Fighter|XPHB:L1:Weapon Mastery:masteries');
     expect(spec?.count).toBe(3);
     expect(spec?.options.find((o) => o.label === 'Longsword')?.detail).toBe('Sap');
+    // Soulknife's Psychic Blade has Vex for free; it isn't something to pick.
+    expect(spec?.options.some((o) => o.label === 'Psychic Blade')).toBe(false);
+    expect(spec?.options.every((o) => o.detail && !o.detail.includes('object'))).toBe(true);
     c.choices[spec!.id] = ['Longsword|XPHB', 'Longbow|XPHB', 'Javelin|XPHB'];
     c.equipment.extra = [{ name: 'Longsword', ref: 'Longsword|XPHB', qty: 1 }];
     const s = derive(c, view);
@@ -66,5 +69,21 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     expect(enabled('Longsword')).toBe(false);
     expect(enabled('Greataxe')).toBe(false);
     expect(s.profs.weapons).toContain('Martial weapons with the Finesse or Light property');
+  });
+
+  it("Soulknife's Psychic Blades text shows the blade's traits, as the book's box does", async () => {
+    const view = makeView(await realData(), defaultSettings('2024'));
+    const c = newCharacter(defaultSettings('2024'));
+    c.classes = [{ ref: 'Rogue|XPHB', subclass: 'Soulknife|XPHB' }];
+    c.levels = Array.from({ length: 3 }, () => ({ cls: 'Rogue|XPHB' }));
+    const s = derive(c, view);
+    const text = JSON.stringify(s.features.find((f) => f.name === 'Psychic Blades')?.entries);
+    expect(text).toContain('Simple Melee Weapon · 1d6 Psychic · Finesse, Thrown (60/120)');
+    expect(text).toContain('Mastery: Vex');
+    expect(text).toContain("doesn't count against the number of properties");
+    expect(text).not.toContain('statblock');
+    const ref = buildReference(s);
+    const blade = ref.featureGroups.flatMap((g) => g.items).find((i) => i.name === 'Psychic Blades');
+    expect(JSON.stringify(blade?.blocks)).toContain('1d6 Psychic');
   });
 });

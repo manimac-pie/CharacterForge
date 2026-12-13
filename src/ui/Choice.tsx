@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { masteryEntries, weaponLine } from '../data/itemText';
 import { type Any, titleCase } from '../data/util';
 import type { ChoiceSpec, Option } from '../rules/types';
 import { useApp } from './context';
@@ -158,21 +159,7 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
     const e = o.entity;
     if (e?.weaponCategory) {
       // Weapons: stats line + the mastery property's book text
-      const PROP: Record<string, string> = { F: 'Finesse', L: 'Light', H: 'Heavy', '2H': 'Two-Handed', R: 'Reach', V: 'Versatile', T: 'Thrown', A: 'Ammunition', LD: 'Loading', AF: 'Ammunition', RLD: 'Reload', S: 'Special' };
-      const DMG: Record<string, string> = { S: 'Slashing', P: 'Piercing', B: 'Bludgeoning' };
-      const props = (e.property ?? []).map((x: Any) => {
-        const k = String(typeof x === 'string' ? x : x?.uid ?? '').split('|')[0];
-        const n = PROP[k] ?? k;
-        return n === 'Versatile' && e.dmg2 ? `Versatile (${e.dmg2})` : (n === 'Thrown' || n === 'Ammunition') && e.range ? `${n} (${e.range})` : n;
-      });
-      const meta = [`${titleCase(e.weaponCategory)} ${String(e.type ?? '').startsWith('R') ? 'Ranged' : 'Melee'} Weapon`, e.dmg1 && `${e.dmg1} ${DMG[e.dmgType] ?? e.dmgType ?? ''}`.trim(), props.join(', '), e.weight && `${e.weight} lb.`].filter(Boolean).join(' · ');
-      const mastery = (e.mastery ?? []).map((m: Any) => String(typeof m === 'string' ? m : m?.uid ?? '').split('|')[0]);
-      const props2 = mastery.map((m: string) => {
-        const hits = (view.data.itemMasteries ?? []).filter((x: Any) => x.name === m);
-        const mm = hits.find((x: Any) => x.source === pref) ?? hits[0];
-        return { type: 'entries', name: `Mastery: ${m}`, entries: mm?.entries ?? [] };
-      });
-      return { name: e.name ?? o.label, meta, entries: [...props2, ...(e.entries ?? [])] };
+      return { name: e.name ?? o.label, meta: weaponLine(e), entries: [...masteryEntries(e, view.data.itemMasteries ?? [], pref), ...(e.entries ?? [])] };
     }
     if (e?.entries) return { name: spec.kind === 'item' && e.name ? e.name : o.label, entries: e.entries, e };
     const name = o.label.replace(/\s*\(.*\)$/, '').toLowerCase();
@@ -373,7 +360,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
 const SCHOOL: Record<string, string> = { A: 'Abjuration', C: 'Conjuration', D: 'Divination', E: 'Enchantment', V: 'Evocation', I: 'Illusion', N: 'Necromancy', T: 'Transmutation' };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function OptionMeta({ e }: { e: any }) {
+export function OptionMeta({ e }: { e: any }) {
   if (e.level !== undefined && e.school) {
     const time = (e.time ?? []).map((t: { number: number; unit: string }) => `${t.number} ${t.unit}`).join(', ');
     const range = e.range?.distance ? `${e.range.distance.amount ?? ''} ${e.range.distance.type}`.trim() : e.range?.type;

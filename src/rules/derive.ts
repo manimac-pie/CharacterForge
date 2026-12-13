@@ -103,6 +103,13 @@ function computeScores(char: Character, a: Analysis): Record<Ability, AbilityLin
   return out;
 }
 
+export const COIN_KINDS = ['cp', 'sp', 'ep', 'gp', 'pp'] as const;
+
+/** The coins starting equipment gives, from its value in copper. */
+export function startingCoins(cp: number): Sheet['coins'] {
+  return { cp: cp % 10, sp: Math.floor((cp % 100) / 10), ep: 0, gp: Math.floor(cp / 100), pp: 0 };
+}
+
 export function derive(char: Character, view: DataView): Sheet {
   // Pass 1 without scores (for ability totals), pass 2 with scores (prereqs, prepared counts).
   const pass1 = analyze(char, view);
@@ -188,11 +195,9 @@ export function derive(char: Character, view: DataView): Sheet {
 
   // Inventory
   const inventory: InventoryItem[] = [...a.gear.items, ...char.equipment.extra];
-  const coinsIn = char.equipment.coins;
-  const startGp = Math.floor(a.gear.cp / 100);
-  const startSp = Math.floor((a.gear.cp % 100) / 10);
-  const startCp = a.gear.cp % 10;
-  const coins = { cp: coinsIn.cp + startCp, sp: coinsIn.sp + startSp, ep: coinsIn.ep, gp: coinsIn.gp + startGp, pp: coinsIn.pp };
+  // The character stores how far their coins differ from what the starting equipment gives (less, once spent).
+  const start = startingCoins(a.gear.cp);
+  const coins = Object.fromEntries(COIN_KINDS.map((k) => [k, Math.max(0, char.equipment.coins[k] + start[k])])) as Sheet['coins'];
   const invItems = inventory.map((i) => (i.ref ? view.findItem(i.ref) : undefined)).filter(Boolean) as Any[];
 
   // AC

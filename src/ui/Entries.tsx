@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Renders 5etools "entries" (the book text) faithfully: paragraphs, named sections,
- * lists, tables, insets, and inline {@tags}. Spell/feat/item tags show the book text on hover.
+ * lists, tables, insets, and inline {@tags}. Linked words (rules, conditions, spells…) open their book text in a popover.
  */
 import { Fragment, type ReactNode, createContext, useContext } from 'react';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import type { Any } from '../data/util';
+import { openTerm, termEntity } from './terms';
 
 /**
  * When on (species traits), a list whose items all have names is shown as a table: the option's name, then its
@@ -16,17 +17,6 @@ const OptionTables = createContext<string | null>(null);
 const optionLabel = (name?: string) => name?.match(/\b(Lineage|Ancestry|Legacy)\b/)?.[1] ?? 'Option';
 
 const TAG_RE = /\{@(\w+)\s*((?:[^{}]|\{[^{}]*\})*?)\}/g;
-
-function tooltipFor(view: DataView | undefined, tag: string, parts: string[]): string | undefined {
-  if (!view) return undefined;
-  let e: Any | undefined;
-  if (tag === 'spell') e = view.findSpell(`${parts[0]}|${parts[1] || 'PHB'}`);
-  else if (tag === 'feat') e = view.findFeat(`${parts[0]}|${parts[1] || 'PHB'}`);
-  else if (tag === 'item') e = view.findItem(`${parts[0]}|${parts[1] || 'PHB'}`);
-  else if (tag === 'optfeature') e = view.findOptionalFeature(`${parts[0]}|${parts[1] || 'PHB'}`);
-  if (!e?.entries) return undefined;
-  return flattenText(e.entries).slice(0, 700);
-}
 
 export function flattenText(entries: any): string {
   const out: string[] = [];
@@ -69,12 +59,24 @@ export function InlineText({ text, view }: { text: string; view?: DataView }) {
     const parts = body.split('|');
     if (STYLE_TAGS[tag]) nodes.push(STYLE_TAGS[tag](<InlineText text={body} view={view} />, k++));
     else if (REF_TAGS.has(tag)) {
-      const displayIdx = tag === 'classFeature' ? 5 : tag === 'subclassFeature' ? 7 : 2;
-      const display = stripTags(parts[displayIdx] || parts[0]);
+      const display = stripTags(m[0]);
+      const term = { tag, name: stripTags(parts[0]), source: parts[1] || undefined };
       nodes.push(
-        <span key={k++} className="ref" title={tooltipFor(view, tag, parts)}>
-          {display}
-        </span>,
+        termEntity(view, term) ? (
+          <span
+            key={k++}
+            className="ref"
+            role="button"
+            tabIndex={0}
+            aria-haspopup="dialog"
+            onClick={(e) => openTerm(term, e.currentTarget)}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openTerm(term, e.currentTarget))}
+          >
+            {display}
+          </span>
+        ) : (
+          <Fragment key={k++}>{display}</Fragment>
+        ),
       );
     } else nodes.push(<Fragment key={k++}>{stripTags(m[0])}</Fragment>);
     last = m.index! + m[0].length;

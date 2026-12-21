@@ -94,6 +94,7 @@ export const AC_CALCS: Record<string, { label: string; base: number; abilities: 
   unarmoredBarb: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'con'], shield: true },
   unarmoredMonk: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'wis'], shield: false },
   unarmoredBard: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'cha'], shield: true },
+  genie: { label: "Genie's Splendor", base: 10, abilities: ['dex', 'cha'], shield: true },
   mage: { label: 'Mage Armor', base: 13, abilities: ['dex'], shield: true },
 };
 

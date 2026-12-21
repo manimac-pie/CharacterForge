@@ -440,7 +440,9 @@ function fromFormFields(doc: PDFDocument, view: DataView): PdfImportResult {
     .map((line) => {
       const m = /^(.*?)\s*\((\d+)\)$/.exec(line);
       const name = m ? m[1] : line;
-      const it = view.items.find((i) => i.name.toLowerCase() === name.toLowerCase());
+      const lc = name.toLowerCase();
+      // Magic items too, and ones made from a variant ("+1 Longsword") from any of the books in use.
+      const it = [...view.items, ...view.magicItems].find((i) => i.name.toLowerCase() === lc) ?? [...new Set(view.magicVariants.map((v) => v.source))].map((src) => view.findItem(`${name}|${src}`)).find(Boolean);
       return { name, ref: it ? refOf(it) : undefined, qty: m ? Number(m[2]) : 1 };
     });
   for (const [k, f] of Object.entries(COINS)) char.equipment.coins[k as keyof typeof COINS] = Number(get(f)) || 0;

@@ -350,6 +350,14 @@ export function ReviewStep() {
             <div className="panel pad">
               <h3 style={{ marginBottom: 6 }}>Equipment</h3>
               <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ')}</div>
+              {s.inventory.map(
+                (i, at) =>
+                  i.custom?.text && (
+                    <p key={at} className="small" style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>
+                      <b>{i.name}.</b> {i.custom.text}
+                    </p>
+                  ),
+              )}
             </div>
           )}
         </div>

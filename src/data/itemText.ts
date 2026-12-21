@@ -1,8 +1,8 @@
 /** Weapons described the way the book's stat lines and boxes do. */
 import { type Any, titleCase } from './util';
 
-const PROP: Record<string, string> = { F: 'Finesse', L: 'Light', H: 'Heavy', '2H': 'Two-Handed', R: 'Reach', V: 'Versatile', T: 'Thrown', A: 'Ammunition', LD: 'Loading', AF: 'Ammunition', RLD: 'Reload', S: 'Special' };
-const DMG: Record<string, string> = { A: 'Acid', B: 'Bludgeoning', C: 'Cold', F: 'Fire', O: 'Force', L: 'Lightning', N: 'Necrotic', P: 'Piercing', I: 'Poison', Y: 'Psychic', R: 'Radiant', S: 'Slashing', T: 'Thunder' };
+export const PROP: Record<string, string> = { F: 'Finesse', L: 'Light', H: 'Heavy', '2H': 'Two-Handed', R: 'Reach', V: 'Versatile', T: 'Thrown', A: 'Ammunition', LD: 'Loading', AF: 'Ammunition', RLD: 'Reload', S: 'Special' };
+export const DMG: Record<string, string> = { A: 'Acid', B: 'Bludgeoning', C: 'Cold', F: 'Fire', O: 'Force', L: 'Lightning', N: 'Necrotic', P: 'Piercing', I: 'Poison', Y: 'Psychic', R: 'Radiant', S: 'Slashing', T: 'Thunder' };
 const code = (x: Any) => String(typeof x === 'string' ? x : x?.uid ?? '').split('|')[0];
 
 /** "Simple Melee Weapon · 1d6 Psychic · Finesse, Thrown (60/120) · 2 lb." */

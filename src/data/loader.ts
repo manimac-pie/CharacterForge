@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { expandItemStatblocks } from './itemText';
+import { isMundane, withItemText } from './magicItems';
 import { expandVersions, resolveCopies } from './resolve';
 import { type Any, lcKey } from './util';
 
@@ -74,7 +75,14 @@ export interface GameData {
   subclassFeatures: Map<string, Any>;
   spells: Any[];
   spellLookup: Any;
+  /** Ordinary items only, so magic ones never turn up among weapon, tool or starting gear choices. */
   items: Any[];
+  magicItems: Any[];
+  /** "+1 Weapon", "Flame Tongue"…: magic items made from an ordinary one (see magicItems.ts). */
+  magicVariants: Any[];
+  /** What weapon properties and kinds of tools do, as book text. */
+  itemProperties: Any[];
+  itemTypes: Any[];
   languages: Any[];
   /** Skill descriptions (PHB + XPHB). */
   skills: Any[];
@@ -98,7 +106,7 @@ export interface GameData {
   /** The default image URL pinned to the latest 5etools-img release (unset if it couldn't be looked up). */
   defaultImageUrl?: string;
   /** Fluff (lore text + images) keyed by lcKey(name, source). */
-  fluff: { race: Map<string, Any>; background: Map<string, Any>; class: Map<string, Any>; subclass: Map<string, Any> };
+  fluff: { race: Map<string, Any>; background: Map<string, Any>; class: Map<string, Any>; subclass: Map<string, Any>; item: Map<string, Any> };
 }
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -202,6 +210,8 @@ export async function loadGameData(dataUrl: string, onProgress: Progress = () =>
     'fluff-races.json',
     'skills.json',
     'fluff-backgrounds.json',
+    'fluff-items.json',
+    'magicvariants.json',
     'class/foundry.json',
     'foundry-feats.json',
     'foundry-races.json',
@@ -257,6 +267,12 @@ const BREW_TARGETS: Record<string, [string, string]> = {
   optionalfeature: ['optionalfeatures.json', 'optionalfeature'],
   item: ['items.json', 'item'],
   baseitem: ['items-base.json', 'baseitem'],
+  itemProperty: ['items-base.json', 'itemProperty'],
+  itemType: ['items-base.json', 'itemType'],
+  itemEntry: ['items-base.json', 'itemEntry'],
+  itemMastery: ['items-base.json', 'itemMastery'],
+  itemFluff: ['fluff-items.json', 'itemFluff'],
+  magicvariant: ['magicvariants.json', 'magicvariant'],
   language: ['languages.json', 'language'],
   raceFluff: ['fluff-races.json', 'raceFluff'],
   backgroundFluff: ['fluff-backgrounds.json', 'backgroundFluff'],
@@ -356,11 +372,14 @@ export function processRaw(raw: Record<string, any>): GameData {
     if (f.startsWith('spells/') && !f.endsWith('index.json')) spells.push(...(json.spell ?? []));
   }
 
-  // Items: base items + mundane gear (skip magic items)
-  const items = [
-    ...get('items-base.json', 'baseitem'),
-    ...resolveCopies(get('items.json', 'item'), byNameSource).filter((i) => !i.rarity || i.rarity === 'none'),
-  ];
+  // Items: base items + mundane gear, with magic items kept apart
+  const sharedText = get('items-base.json', 'itemEntry');
+  const allItems = [...get('items-base.json', 'baseitem'), ...resolveCopies(get('items.json', 'item'), byNameSource)].map((i) => withItemText(i, sharedText));
+  const items = allItems.filter(isMundane);
+  const variantSource = (v: Any) => v.source ?? v.inherits?.source;
+  const magicVariants = resolveCopies(get('magicvariants.json', 'magicvariant'), (t, c) => t.name === c.name && variantSource(t) === c.source)
+    .filter((v) => v.inherits)
+    .map((v) => ({ ...v, source: variantSource(v) }));
   // Item stat blocks in feature text (Soulknife's Psychic Blade) become the item's traits.
   const itemIdx = new Map(items.map((i) => [lcKey(i.name, i.source), i]));
   const masteries = get('items-base.json', 'itemMastery');
@@ -428,6 +447,10 @@ export function processRaw(raw: Record<string, any>): GameData {
     spells,
     spellLookup: raw['generated/gendata-spell-source-lookup.json'] ?? {},
     items,
+    magicItems: allItems.filter((i) => !isMundane(i)),
+    magicVariants,
+    itemProperties: get('items-base.json', 'itemProperty'),
+    itemTypes: get('items-base.json', 'itemType'),
     languages: get('languages.json', 'language'),
     itemMasteries: get('items-base.json', 'itemMastery'),
     skills: get('skills.json', 'skill'),
@@ -436,6 +459,7 @@ export function processRaw(raw: Record<string, any>): GameData {
       background: fluffMap(get('fluff-backgrounds.json', 'backgroundFluff')),
       class: fluffMap(classFluff),
       subclass: fluffMap(subclassFluff),
+      item: fluffMap(get('fluff-items.json', 'itemFluff')),
     },
   };
 }

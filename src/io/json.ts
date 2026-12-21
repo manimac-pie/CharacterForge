@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { cleanCustom } from '../data/customItem';
 import { APP_ID, type Character, SCHEMA_VERSION, emptyDetails, newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
 import type { Sheet } from '../rules/derive';
@@ -74,7 +75,7 @@ export function parseCharacter(raw: any): Character {
     },
     choices: sanitizeChoices(raw.choices),
     equipment: {
-      extra: Array.isArray(raw.equipment?.extra) ? raw.equipment.extra.filter((i: any) => typeof i?.name === 'string').map((i: any) => ({ name: i.name, ref: str(i.ref), qty: Number(i.qty) || 1 })) : [],
+      extra: Array.isArray(raw.equipment?.extra) ? raw.equipment.extra.filter((i: any) => typeof i?.name === 'string').map((i: any) => ({ name: i.name, ref: str(i.ref), qty: Number(i.qty) || 1, custom: str(i.ref) ? undefined : cleanCustom(i.custom) })) : [],
       coins: { ...base.equipment.coins, ...(raw.equipment?.coins ?? {}) },
     },
     details: { ...emptyDetails(), ...(raw.details ?? {}) },
@@ -92,6 +93,14 @@ function sanitizeChoices(raw: any): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, v] of Object.entries(raw)) if (Array.isArray(v)) out[k] = v.map(String);
+  // Scholar's skill used to be saved as its place in the list.
+  for (const k of Object.keys(out)) {
+    const m = /^(cls:Wizard\|.*Scholar.*:fd:expertise):alt$/.exec(k);
+    if (!m) continue;
+    const skill = ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion'][Number(out[k][0] ?? NaN)];
+    if (skill) out[`${m[1]}:expertise:0`] ??= [skill];
+    delete out[k];
+  }
   return out;
 }
 

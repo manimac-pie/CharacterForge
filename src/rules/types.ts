@@ -7,6 +7,8 @@ export interface Option {
   label: string;
   detail?: string;
   disabled?: boolean;
+  /** Set on a pick that breaks a rule (shown at the choice; the choice doesn't count as finished). */
+  problem?: string;
   /** 5etools entity, used to show description. */
   entity?: Any;
 }
@@ -27,6 +29,8 @@ export interface ChoiceSpec {
   optional?: boolean;
   /** Proficiency category of the options, used to flag duplicates ('mixed' = values prefixed "skill:" / "tool:" / "lang:"). */
   profCat?: 'skill' | 'tool' | 'language' | 'save' | 'expertise' | 'mixed';
+  /** Picking a skill you're already proficient in gives Expertise in it (Keen Mind, Observant). The feature's name. */
+  upgrade?: string;
   kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item';
 }
 
@@ -54,6 +58,8 @@ export interface Grants {
   abilityBonus: AbilityBonus[];
   skills: Set<string>;
   expertise: Set<string>;
+  /** Skills that also add another ability's modifier, minimum +1 (Enchanting Conversationalist). */
+  skillBonus: { skill: string; ability: Ability }[];
   tools: Set<string>;
   languages: Set<string>;
   weapons: Set<string>;
@@ -97,6 +103,7 @@ export function emptyGrants(): Grants {
     abilityBonus: [],
     skills: new Set(),
     expertise: new Set(),
+    skillBonus: [],
     tools: new Set(),
     languages: new Set(),
     weapons: new Set(),

@@ -4,5 +4,6 @@ import type { ChoiceSpec } from '../rules/types';
 export function choiceProgress(spec: ChoiceSpec, value: string[]) {
   const have = value.filter((v) => spec.options.some((o) => o.value === v)).length;
   const need = Math.min(spec.count, spec.options.length);
-  return { have, need, done: have >= need && (!!spec.weights || have <= spec.count) };
+  const wrong = spec.options.some((o) => o.problem && value.includes(o.value));
+  return { have, need, done: !wrong && have >= need && (!!spec.weights || have <= spec.count) };
 }

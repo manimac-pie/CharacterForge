@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { type SpeciesSheetNotes, type SpeciesUnlock, speciesSheetNotes, speciesUnlocks } from './speciesUnlocks';
+import { customEntity } from '../data/customItem';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import { ABILITIES, type Ability, type Any, SKILLS, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
@@ -89,7 +90,7 @@ export interface Sheet {
   classLine: string;
   speciesLine: string;
   backgroundLine: string;
-  warnings: { step: StepId; text: string }[];
+  warnings: { step: StepId; text: string; spec?: string }[];
 }
 
 const SIZE_NAMES: Record<string, string> = { T: 'Tiny', S: 'Small', M: 'Medium', L: 'Large', H: 'Huge', G: 'Gargantuan', V: 'Varies' };
@@ -136,7 +137,8 @@ export function derive(char: Character, view: DataView): Sheet {
   const skills = SKILLS.map((s) => {
     const prof = g.skills.has(s.name);
     const exp = prof && g.expertise.has(s.name);
-    const value = m(s.ability) + (exp ? pb * 2 : prof ? pb : jack ? Math.floor(pb / 2) : 0);
+    const extra = g.skillBonus.filter((b) => b.skill === s.name).reduce((sum, b) => sum + Math.max(1, m(b.ability)), 0);
+    const value = m(s.ability) + (exp ? pb * 2 : prof ? pb : jack ? Math.floor(pb / 2) : 0) + extra;
     return { name: s.name, ability: s.ability, prof, expertise: exp, value };
   });
   const perception = skills.find((s) => s.name === 'perception')!.value;
@@ -205,12 +207,15 @@ export function derive(char: Character, view: DataView): Sheet {
   // The character stores how far their coins differ from what the starting equipment gives (less, once spent).
   const start = startingCoins(a.gear.cp);
   const coins = Object.fromEntries(COIN_KINDS.map((k) => [k, Math.max(0, char.equipment.coins[k] + start[k])])) as Sheet['coins'];
-  const invItems = inventory.map((i) => (i.ref ? view.findItem(i.ref) : undefined)).filter(Boolean) as Any[];
+  const invItems = inventory.map((i) => (i.ref ? view.findItem(i.ref) : customEntity(i))).filter(Boolean) as Any[];
 
   // AC
   const armors = invItems.filter((i) => ['LA', 'MA', 'HA'].includes(baseType(i.type)));
-  const hasShield = invItems.some((i) => baseType(i.type) === 'S');
-  const shieldBonus = hasShield ? 2 : 0;
+  // Magic armor, shields and weapons add their own bonus ("+1 Chain Mail").
+  const plus = (i: Any, k: string) => Number(i[k]) || 0;
+  const shields = invItems.filter((i) => baseType(i.type) === 'S');
+  const hasShield = shields.length > 0;
+  const shieldBonus = Math.max(0, ...shields.map((i) => (i.ac ?? 2) + plus(i, 'bonusAc')));
   const dex = m('dex');
   // Unarmored formulas (Unarmored Defense, Draconic Resilience, Dragon Hide…) come from the data and the override table.
   const candidates: { ac: number; note: string; shieldOk: boolean }[] = [{ ac: 10 + dex, note: 'Unarmored', shieldOk: true }];
@@ -223,7 +228,7 @@ export function derive(char: Character, view: DataView): Sheet {
     const t = baseType(ar.type);
     const dexPart = t === 'LA' ? dex : t === 'MA' ? Math.min(dex, g.mediumDexMax) : 0;
     const armoredBonus = g.acBonusArmored + (t === 'HA' ? g.acBonusHeavy : 0);
-    candidates.push({ ac: (ar.ac ?? 10) + dexPart + armoredBonus, note: ar.name, shieldOk: true });
+    candidates.push({ ac: (ar.ac ?? 10) + plus(ar, 'bonusAc') + dexPart + armoredBonus, note: ar.name, shieldOk: true });
   }
   const scored = candidates.map((c) => ({ ...c, total: c.ac + (hasShield && c.shieldOk ? shieldBonus : 0) }));
   const best = scored.sort((x, y) => y.total - x.total)[0];
@@ -231,15 +236,19 @@ export function derive(char: Character, view: DataView): Sheet {
   const acNote = `${best.note}${hasShield && best.shieldOk ? ' + shield' : ''}`;
 
   // Attacks
-  const weaponProf = (w: Any) => isWeaponProficient(g.weapons, w);
+  // A magic weapon counts as the weapon it's made from (a "+1 Longsword" is a longsword).
+  const kindOf = (w: Any): string => (w._base || w.baseItem ? (view.findItem(w._base ?? w.baseItem)?.name ?? w.name) : w.name);
+  const weaponProf = (w: Any) => isWeaponProficient(g.weapons, { ...w, name: kindOf(w) });
   const archery = g.optionalFeatures.some((o) => /^archery\|/i.test(o.ref)) || featNames.includes('archery');
   const attacks: Attack[] = [];
   for (const w of invItems.filter((i, idx, arr) => i.weaponCategory && arr.indexOf(i) === idx)) {
     const ranged = baseType(w.type) === 'R';
     const finesse = props(w).includes('F');
     const abMod = ranged ? dex : finesse ? Math.max(m('str'), dex) : m('str');
-    const bonus = abMod + (weaponProf(w) ? pb : 0) + (ranged && archery ? 2 : 0);
-    const dmgMod = abMod !== 0 ? ` ${abMod > 0 ? '+' : '−'} ${Math.abs(abMod)}` : '';
+    const bonus = abMod + (weaponProf(w) ? pb : 0) + (ranged && archery ? 2 : 0) + plus(w, 'bonusWeapon') + plus(w, 'bonusWeaponAttack');
+    const dmgPlus = abMod + plus(w, 'bonusWeapon') + plus(w, 'bonusWeaponDamage');
+    const dmgMod = dmgPlus !== 0 ? ` ${dmgPlus > 0 ? '+' : '−'} ${Math.abs(dmgPlus)}` : '';
+    const mastery = g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === kindOf(w).toLowerCase())?.mastery;
     attacks.push({
       name: w.name,
       bonus: signed(bonus),
@@ -247,7 +256,7 @@ export function derive(char: Character, view: DataView): Sheet {
       notes: [
         w.range ? `range ${w.range}` : '',
         props(w).includes('V') && w.dmg2 ? `versatile ${w.dmg2}` : '',
-        g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === w.name.toLowerCase()) ? `mastery: ${g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === w.name.toLowerCase())!.mastery}` : '',
+        mastery ? `mastery: ${mastery}` : '',
       ]
         .filter(Boolean)
         .join(', '),

@@ -3,6 +3,7 @@
  * Reference content for the extra PDF pages: every feature/trait/feat and
  * every spell with its full book text, converted from 5etools entries into simple styled blocks.
  */
+import { customLine } from '../data/customItem';
 import { stripTags } from '../data/tags';
 import { type Any, refOf } from '../data/util';
 import type { Sheet } from '../rules/derive';
@@ -205,6 +206,16 @@ export function buildReference(sheet: Sheet): Reference {
       items.push({ name: `${m.mastery} (${weapons.join(', ')})`, blocks: entriesToBlocks(m.entries) });
     }
     featureGroups.push({ title: 'Weapon mastery properties', items });
+  }
+
+  // What the user wrote about their own items
+  const described = sheet.inventory.filter((i) => i.custom?.text);
+  if (described.length) {
+    const blocks = (i: (typeof described)[number]): Block[] => [
+      ...(customLine(i) ? [{ runs: [{ t: customLine(i), i: true }] }] : []),
+      ...i.custom!.text!.split(/\n+/).map((t) => ({ runs: [{ t }] })),
+    ];
+    featureGroups.push({ title: 'Custom items', items: described.map((i) => ({ name: i.name, blocks: blocks(i) })) });
   }
 
   // Spells from every caster class plus always-prepared / innate spells

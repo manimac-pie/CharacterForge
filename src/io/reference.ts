@@ -189,7 +189,9 @@ export function buildReference(sheet: Sheet): Reference {
     const title = groupOf(f.source);
     let g = featureGroups.find((x) => x.title === title);
     if (!g) featureGroups.push((g = { title, items: [] }));
-    if (!g.items.some((x) => x.name === f.name)) g.items.push({ name: f.name, level: f.level, blocks: entriesToBlocks(f.entries ?? []) });
+    // A species trait that starts later (Large Form) is labelled with the level it starts at.
+    const startsAt = f.source === 'Species' ? sheet.speciesUnlocks.find((u) => u.whole && u.trait === f.name)?.level : undefined;
+    if (!g.items.some((x) => x.name === f.name)) g.items.push({ name: f.name, level: f.level ?? startsAt, blocks: entriesToBlocks(f.entries ?? []) });
   }
 
   // Weapon mastery properties for the chosen weapons (2024)

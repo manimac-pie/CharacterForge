@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type GameData, type SourceInfo, homebrewLabel } from '../data/loader';
-import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, type HpMethod, type Settings } from '../model/settings';
+import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, type HpMethod, type Settings, switchEdition } from '../model/settings';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
 import { HomebrewPanel } from './HomebrewPanel';
@@ -10,8 +10,10 @@ interface Props {
   data: GameData;
   initial: Settings;
   ui: UiPrefs;
+  /** New character: the edition was already picked on the home page, so it isn't asked again here. */
   isNew: boolean;
-  onCancel: () => void;
+  /** Leave without starting/saving. Gets the current settings so a new character's choices can be kept. */
+  onCancel: (s: Settings) => void;
   onSave: (s: Settings) => void;
   /** Tells the app which homebrew to load while settings are open. */
   onBrewChange: (list: string[]) => void;
@@ -98,7 +100,7 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
   const toggleSource = (id: string) => set('sources', s.sources.includes(id) ? s.sources.filter((x) => x !== id) : [...s.sources, id]);
-  const setEdition = (ed: Edition) => setS((p) => ({ ...p, edition: ed, sources: [...new Set([...p.sources.filter((x) => !CORE_SOURCES[p.edition].includes(x)), ...CORE_SOURCES[ed]])] }));
+  const setEdition = (ed: Edition) => setS((p) => switchEdition(p, ed));
   const img = (id: string) => ({ url: `${s.imageUrl.replace(/\/+$/, '')}/covers/${id}.webp` });
 
   const placed = new Set<string>();
@@ -131,10 +133,11 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
   return (
     <div className="page settings-page tsetup">
       <div className="ts-head">
-        <div className="eyebrow">{isNew ? 'New character' : "Saved inside this character's file"}</div>
-        <h1>{isNew ? 'Set up your table' : 'Settings'}</h1>
+        <div className="eyebrow">{isNew ? `New character · ${EDITION_LABELS[s.edition]} · Player's Handbook (${s.edition})` : "Saved inside this character's file"}</div>
+        <h1>{isNew ? 'Customize' : 'Settings'}</h1>
       </div>
 
+      {!isNew && (
       <div className="ts-eds" role="radiogroup" aria-label="Rules edition">
         {(['2014', '2024'] as Edition[]).map((ed) => (
           <button key={ed} className={`ts-ed ${s.edition === ed ? 'on' : ''}`} role="radio" aria-checked={s.edition === ed} onClick={() => setEdition(ed)}>
@@ -147,6 +150,7 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           </button>
         ))}
       </div>
+      )}
 
       <div className="ts-cards">
         <div className="panel ts-card">
@@ -240,8 +244,8 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           <b>{s.edition} rules</b> · {s.sources.length} book{s.sources.length === 1 ? '' : 's'} · {ABILITY_METHOD_LABELS[s.abilityMethod].split(' (')[0]} · {{ average: 'Average', roll: 'Rolled', max: 'Maximum' }[s.hpMethod]} HP
         </span>
         <span className="spacer" />
-        <button className="btn secondary" onClick={onCancel}>
-          Cancel
+        <button className="btn secondary" onClick={() => onCancel(s)}>
+          {isNew ? '← Back' : 'Cancel'}
         </button>
         <button className="btn" disabled={!s.sources.length} onClick={() => onSave(s)}>
           {isNew ? 'Start creating →' : 'Save changes'}

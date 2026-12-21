@@ -12,6 +12,8 @@ export function realData(homebrew: string[] = []): Promise<GameData> {
   const origFetch = globalThis.fetch;
   const cachingFetch = async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
+    // Tests read the cached `main` data rather than looking up the latest release.
+    if (url.startsWith('https://api.github.com/')) return new Response('{}', { status: 404 });
     const rel = url.startsWith(HOMEBREW_URL) ? `homebrew/${decodeURIComponent(url.slice(HOMEBREW_URL.length))}` : url.replace(DEFAULT_DATA_URL, '');
     const file = join(CACHE, rel);
     if (existsSync(file)) return new Response(readFileSync(file), { status: 200 });

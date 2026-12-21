@@ -5,6 +5,8 @@ import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILLS, refOf, signed
 import type { Character } from '../model/character';
 import { defaultSettings } from '../model/settings';
 import type { Sheet } from '../rules/derive';
+import { resourceLine } from '../rules/resources';
+import { traitLabel } from '../rules/speciesUnlocks';
 import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
@@ -126,6 +128,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   const attackLines: string[] = [];
   for (const a of sheet.attacks.slice(3)) attackLines.push(`${a.name}: ${a.bonus}, ${a.damage}${a.notes ? ` (${a.notes})` : ''}`);
   for (const a of sheet.attacks.slice(0, 3)) if (a.notes) attackLines.push(`${a.name}: ${a.notes}`);
+  for (const r of sheet.resources) attackLines.push(resourceLine(r));
   if (sheet.pact) attackLines.push(`Pact Magic: ${sheet.pact.count} slot${sheet.pact.count > 1 ? 's' : ''} of level ${sheet.pact.level} (short rest)`);
   for (const sc of sheet.spellcasting) attackLines.push(`${sc.name} spells: DC ${sc.dc}, attack ${signed(sc.attack)} (${sc.ability.toUpperCase()})`);
   text(TEXT_BLOCKS.attacks, attackLines.join('\n'));
@@ -166,7 +169,12 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     const key = /^\D+ \d+$/.test(f.source) ? f.source.replace(/ \d+$/, '') : f.source;
     groups.set(key, [...(groups.get(key) ?? []), f.name]);
   }
-  for (const [k, names] of groups) traitLines.push(`${k}: ${[...new Set(names)].join(', ')}`);
+  for (const [k, names] of groups) {
+    const list = [...new Set(names)].map((n) => (k === 'Species' ? traitLabel(n, sheet.speciesNotes) : n));
+    traitLines.push(`${k}: ${list.join(', ')}`);
+    // Species spells that come later, in short: "Fiendish Legacy (Infernal): Hellish Rebuke (once per Long Rest without a spell slot)"
+    if (k === 'Species') for (const l of sheet.speciesNotes.spellLines) traitLines.push(`${l.trait}: ${l.text}`);
+  }
   traitLines.unshift([sheet.darkvision ? `Darkvision ${sheet.darkvision} ft.` : '', ...sheet.senses.map((x) => `${x}.`), `Size: ${sheet.size}.`, sheet.speed.includes(',') ? `Speed: ${sheet.speed}.` : ''].filter(Boolean).join(' '));
   text(TEXT_BLOCKS.features, traitLines.join('\n\n'));
 

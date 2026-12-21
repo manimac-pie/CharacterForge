@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { parseClassFeatureRef } from '../../data/loader';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
 import { multiclassProblem } from '../../rules/analyze';
+import { type ClassResource, resourceFor, resourceUnit } from '../../rules/resources';
+import { type SpeciesUnlock, speciesUnlocks } from '../../rules/speciesUnlocks';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
@@ -11,7 +13,7 @@ import { choiceProgress } from '../choiceProgress';
 import { AppliedList, sourceAbbr, sourceName, useEntityFilter } from './common';
 import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
-import { Entries } from '../Entries';
+import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
 import { ClassInfoBody, ClassTraining, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
 
@@ -384,7 +386,7 @@ function isOptionList(entries: any): boolean {
 }
 
 /** A level's feature: title, the book's first paragraph, the rest folded under "More", then its choices. */
-function FeatureBlock({ name, entries, specs, children }: { name: string; entries: any; specs: ChoiceSpec[]; children?: ReactNode }) {
+function FeatureBlock({ name, entries, specs, resource, children }: { name: string; entries: any; specs: ChoiceSpec[]; resource?: ClassResource; children?: ReactNode }) {
   const { view, char } = useApp();
   const list: any[] = Array.isArray(entries) ? entries : entries ? [entries] : [];
   const [lead, rest] = typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
@@ -407,6 +409,7 @@ function FeatureBlock({ name, entries, specs, children }: { name: string; entrie
           <Entries entries={lead} view={view} optionTables />
         </div>
       )}
+      {resource && <FeatureAmount r={resource} />}
       {rest.length > 0 && (
         <details className="more">
           <summary>More</summary>
@@ -419,6 +422,75 @@ function FeatureBlock({ name, entries, specs, children }: { name: string; entrie
         <Choice key={s.id} spec={s} embedded />
       ))}
       {children}
+    </div>
+  );
+}
+
+/** How much of a limited-use feature the character has now, when it comes back, and when it next goes up. */
+function FeatureAmount({ r }: { r: ClassResource }) {
+  const facts = [
+    r.note,
+    ...(r.count === undefined ? [] : r.recovery.split('; ')),
+    r.next && `${r.next.count ?? 'Unlimited'} at ${r.cls} ${r.next.level}`,
+  ].filter(Boolean);
+  return (
+    <div className="amount">
+      <div className="subq">
+        At {r.cls} {r.level}
+      </div>
+      <div className="amount-line">
+        <b>{r.count ?? 'Unlimited'}</b>
+        {r.count !== undefined && <span>{resourceUnit(r)}</span>}
+        {r.unit === 'uses' && !!r.count && (
+          <span className="dots" aria-hidden>
+            {Array.from({ length: r.count }, (_, i) => (
+              <i key={i} />
+            ))}
+          </span>
+        )}
+        <span className="amount-more">{facts.join(' · ')}</span>
+      </div>
+    </div>
+  );
+}
+
+/** The class card's subclass line: the options' art fading in from the right, and what to do about it. */
+function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr: string; sub?: Any; due: boolean; subLevel: number }) {
+  const { view, ui } = useApp();
+  const title = cls.subclassTitle ?? 'Subclass';
+  const subs = view.subclassesOf(cls);
+  const names = subs.slice(0, 4).map((x) => x.shortName ?? x.name);
+  if (subs.length > 4) names.push(`${subs.length - 4} more`);
+  const pics = (sub ? [sub] : subs)
+    .map((x) => fluffArt(view, 'subclass', x))
+    .filter((x) => !!x)
+    .slice(0, 4);
+  // Most 2014 subclasses have no picture: one alone would look like the only option.
+  const showPics = ui.showArt && pics.length >= (sub ? 1 : 2);
+  const go = () => focusChoice(`subclass:${refStr}`);
+  return (
+    <div className={`ch-sub ${sub ? 'chosen' : due ? 'need' : 'later'}`}>
+      {showPics && (
+        <div className="sub-art" aria-hidden>
+          {pics.map((x) => (
+            <Art key={x.url} art={x} show />
+          ))}
+        </div>
+      )}
+      <div className="t">
+        <div className="top">
+          <b>
+            {!sub && due && <span className="lead-in">Choose your </span>}
+            {sub ? sub.name : title}
+          </b>
+          {(sub || due) && (
+            <button className="link small" onClick={go}>
+              {sub ? 'change' : 'choose ↓'}
+            </button>
+          )}
+        </div>
+        <span className="small">{sub ? `${title} · chosen at ${cls.name} ${subLevel}` : [...(due ? [] : [`At ${cls.name} ${subLevel}`]), ...names].join(' · ')}</span>
+      </div>
     </div>
   );
 }
@@ -440,19 +512,19 @@ function ClassPane({
   const st = sheet.analysis.classes.find((c) => c.ref === refStr);
   const info = levelIndexInfo(char);
   const scores = scoresOf(sheet);
+  // Species traits that unlock at a character level show in whichever class level reaches it.
+  const unlocks = useMemo(() => speciesUnlocks(view, char), [view, char]);
   if (!cls) return null;
   const lvl = classLevel(char, refStr);
   const problem = multi ? multiclassProblem(cls, scores) : null;
   const sub = st?.sub;
   const subName = sub ? sub.shortName ?? sub.name : undefined;
   const subLevel = st?.subclassLevel;
-  const title = cls.subclassTitle ?? 'Subclass';
   const mcGained = cls.multiclassing?.proficienciesGained;
   // The class feature that grants the subclass ("Rogue Subclass", "Roguish Archetype"); the picker sits inside it.
   const subFeatRef = (cls.classFeatures ?? []).find((f: Any) => typeof f === 'object' && f.gainSubclassFeature);
   const subFeatName = subFeatRef ? parseClassFeatureRef(subFeatRef.classFeature).name : undefined;
   const facts = classFacts(view, cls);
-  const subCount = view.subclassesOf(cls).length;
 
   return (
     <div className="cpane">
@@ -498,31 +570,7 @@ function ClassPane({
           )}
           {facts.lore && <p className="lead">{facts.lore}</p>}
           <ClassTraining cls={cls} />
-          {subLevel && (
-            <div className={`ch-sub ${!sub && lvl >= subLevel ? 'need' : ''}`}>
-              <div>
-                <div className="eyebrow">{title}</div>
-                {sub ? (
-                  <>
-                    <b>{sub.name}</b>
-                    <span className="small">Chosen at {cls.name} {subLevel}</span>
-                  </>
-                ) : lvl < subLevel ? (
-                  <>
-                    <b>At {cls.name} level {subLevel}</b>
-                    <span className="small">{subCount} options in your books</span>
-                  </>
-                ) : (
-                  <b>Not chosen yet</b>
-                )}
-              </div>
-              {!sub && lvl >= subLevel && (
-                <button className="link small" onClick={() => focusChoice(`subclass:${refStr}`)}>
-                  Choose it at {cls.name} {subLevel} ↓
-                </button>
-              )}
-            </div>
-          )}
+          {subLevel && <SubclassBanner cls={cls} refStr={refStr} sub={sub} due={lvl >= subLevel} subLevel={subLevel} />}
         </div>
       </div>
 
@@ -535,6 +583,7 @@ function ClassPane({
         const rs = levelSpecs(refStr, k);
         const p = pendingAt(refStr, k);
         const isMcRow = idx > 0 && k === 1;
+        const fromSpecies = unlocks.filter((u) => u.level === li.charLevel);
         return (
           <section key={k} id={`lv-${refStr}-${k}`} className={`panel clv ${p ? 'need' : ''}`}>
             <div className="clv-head">
@@ -612,18 +661,61 @@ function ClassPane({
                     <Choice key={sp.id} spec={sp} />
                   ))}
                   {shown.map((f, j) => (
-                    <FeatureBlock key={j} name={f.name} entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries} specs={rs.filter((sp) => owner(sp) === f.name)}>
+                    <FeatureBlock
+                      key={j}
+                      name={f.name}
+                      entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries}
+                      specs={rs.filter((sp) => owner(sp) === f.name)}
+                      resource={shown.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
+                    >
                       {f === subHost && <SubclassReader classRef={refStr} />}
                     </FeatureBlock>
                   ))}
-                  {!shown.length && !rs.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
+                  {!shown.length && !rs.length && !fromSpecies.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
                 </>
               );
             })()}
+            {fromSpecies.map((u) => (
+              <SpeciesUnlockBlock key={u.trait} unlock={u} />
+            ))}
             <AppliedList items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${k}:`) || (!!subName && x.from.startsWith(`${subName} ${k}:`)))} />
           </section>
         );
       })}
+    </div>
+  );
+}
+
+/** A species trait that unlocks at this character level: its spells (from the data) or the book's sentence, then the full trait text. */
+function SpeciesUnlockBlock({ unlock: u }: { unlock: SpeciesUnlock }) {
+  const { view, char } = useApp();
+  const speciesName = view.findRace(char.species)?.name ?? 'Species';
+  const showSentence = !!u.sentence && (!u.spells.length || u.spells.some((s) => !s.how));
+  return (
+    <div className="feat sp-unlock">
+      <div className="fhead">
+        <h4>{u.trait}</h4>
+        <span className="tag sp">From your species · {speciesName}</span>
+      </div>
+      {u.spells.length > 0 && (
+        <ul className="unlock-spells">
+          {u.spells.map((sp) => (
+            <li key={sp.tag}>
+              <InlineText text={sp.tag} view={view} />
+              {sp.how && <span className="muted"> · {sp.how}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {showSentence && <p className="unlock-sentence">{u.sentence}</p>}
+      {u.entries.length > 0 && (
+        <details className="more">
+          <summary>Book text</summary>
+          <div className="entries">
+            <Entries entries={u.entries} view={view} optionTables />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -649,10 +741,10 @@ function SubclassReader({ classRef }: { classRef: string }) {
   const phone = useIsPhone();
   const [sheetOpen, setSheetOpen] = useState(false);
   useEffect(() => {
-    const onFocus = (e: Event) => (e as CustomEvent<string>).detail === `subclass:${classRef}` && !current && setMode('browse');
+    const onFocus = (e: Event) => (e as CustomEvent<string>).detail === `subclass:${classRef}` && setMode('browse');
     window.addEventListener('cf-focus', onFocus);
     return () => window.removeEventListener('cf-focus', onFocus);
-  }, [classRef, current]);
+  }, [classRef]);
   if (!cls) return null;
   const subs = view.subclassesOf(cls);
   const lvl = classLevel(char, classRef);

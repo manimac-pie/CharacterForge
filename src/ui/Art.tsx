@@ -10,13 +10,13 @@ export interface ArtRef {
 
 export function imageUrl(view: DataView, href: Any | undefined): string | undefined {
   if (!href) return undefined;
-  if (href.type === 'internal' && href.path) return view.settings.imageUrl.replace(/\/+$/, '') + '/' + href.path;
+  if (href.type === 'internal' && href.path) return view.imageUrl.replace(/\/+$/, '') + '/' + href.path;
   if (href.type === 'external' && href.url) return href.url;
   return undefined;
 }
 
 /** First fluff image for a race/background/class (falls back to the base race for subraces/lineages). */
-export function fluffArt(view: DataView, kind: 'race' | 'background' | 'class', e?: Any): ArtRef | undefined {
+export function fluffArt(view: DataView, kind: 'race' | 'background' | 'class' | 'subclass', e?: Any): ArtRef | undefined {
   const f = view.fluffOf(kind, e);
   const img = f?.images?.[0];
   const url = imageUrl(view, img?.href);
@@ -24,7 +24,7 @@ export function fluffArt(view: DataView, kind: 'race' | 'background' | 'class', 
 }
 
 export function pathArt(view: DataView, path: string, credit?: string): ArtRef {
-  return { url: view.settings.imageUrl.replace(/\/+$/, '') + '/' + path, credit };
+  return { url: view.imageUrl.replace(/\/+$/, '') + '/' + path, credit };
 }
 
 interface Props {

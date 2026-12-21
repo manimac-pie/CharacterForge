@@ -1,3 +1,5 @@
+import { resourceAmount } from '../../rules/resources';
+import { traitLabel } from '../../rules/speciesUnlocks';
 import { useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
@@ -273,9 +275,40 @@ export function ReviewStep() {
               </div>
             </div>
           )}
+          {s.resources.length > 0 && (
+            <div className="panel pad">
+              <h3 style={{ marginBottom: 8 }}>Class resources</h3>
+              <table className="atk">
+                <thead>
+                  <tr>
+                    <th>Feature</th>
+                    <th>Amount</th>
+                    <th>Recovers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.resources.map((r) => (
+                    <tr key={`${r.cls}|${r.name}`}>
+                      <td>
+                        {r.name}
+                        {r.note && <div className="xs muted">{r.note}</div>}
+                      </td>
+                      <td>{resourceAmount(r)}</td>
+                      <td>{r.count === undefined ? '—' : r.recovery}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div className="panel pad">
             <h3 style={{ marginBottom: 6 }}>Features &amp; feats</h3>
-            <div className="small">{[...new Set(s.features.map((f) => f.name))].join(' · ') || '—'}</div>
+            <div className="small">{[...new Set(s.features.map((f) => (f.source === 'Species' ? traitLabel(f.name, s.speciesNotes) : f.name)))].join(' · ') || '—'}</div>
+            {s.speciesNotes.spellLines.map((l) => (
+              <div key={l.trait} className="small" style={{ marginTop: 4 }}>
+                <b>{l.trait}:</b> {l.text}
+              </div>
+            ))}
           </div>
           {(s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
             <div className="panel pad">

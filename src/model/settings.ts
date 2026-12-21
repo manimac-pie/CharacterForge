@@ -42,6 +42,12 @@ export function defaultSettings(edition: Edition = '2024'): Settings {
   };
 }
 
+/** Switch rules edition: swap the old edition's core books for the new one's, keeping any other books picked. */
+export function switchEdition(s: Settings, ed: Edition): Settings {
+  if (s.edition === ed) return s;
+  return { ...s, edition: ed, sources: [...new Set([...s.sources.filter((x) => !CORE_SOURCES[s.edition].includes(x)), ...CORE_SOURCES[ed]])] };
+}
+
 export const ABILITY_METHOD_LABELS: Record<AbilityMethod, string> = {
   pointbuy: 'Point buy (27 points)',
   standard: 'Standard array (15, 14, 13, 12, 10, 8)',

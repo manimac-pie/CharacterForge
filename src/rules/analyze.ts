@@ -799,7 +799,14 @@ export function mergeSubrace(race: Any, sub: Any): Any {
   for (const [k, v] of Object.entries(sub)) {
     if (['name', 'source', 'raceName', 'raceSource', 'page', 'overwrite', 'srd', 'basicRules', 'reprintedAs'].includes(k)) continue;
     if (k === 'entries') {
-      out.entries = [...(out.entries ?? []), ...(v as any[])];
+      // A subrace trait marked { data: { overwrite: "Infernal Legacy" } } replaces that race trait instead of adding to it.
+      const ents: any[] = [...(out.entries ?? [])];
+      for (const e of v as any[]) {
+        const i = e?.data?.overwrite ? ents.findIndex((x) => x?.name === e.data.overwrite) : -1;
+        if (i >= 0) ents[i] = e;
+        else ents.push(e);
+      }
+      out.entries = ents;
     } else if (k === 'ability' && out.ability && !overwrite.ability) {
       // Merge index-wise: race [{con:2}] + subrace [{wis:1}] => [{con:2, wis:1}]
       const sa = v as any[];

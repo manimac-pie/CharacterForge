@@ -8,6 +8,37 @@ export const DEFAULT_IMAGE_URL = 'https://raw.githubusercontent.com/5etools-mirr
 /** 5etools' community homebrew & third-party repository (same JSON format). */
 export const HOMEBREW_URL = 'https://raw.githubusercontent.com/TheGiddyLimit/homebrew/master/';
 
+export const sameUrl = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+// Looked up once per page load, so a new 5etools release is picked up on the next visit.
+const releaseCache = new Map<string, Promise<string | null>>();
+
+/** Tag of a repo's latest stable GitHub release (e.g. "v2.42.0"), or null if GitHub can't be reached. */
+function latestRelease(repo: string): Promise<string | null> {
+  let p = releaseCache.get(repo);
+  if (!p) {
+    p = fetch(`https://api.github.com/repos/${repo}/releases/latest`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => (j && typeof j.tag_name === 'string' ? j.tag_name : null))
+      .catch(() => null);
+    releaseCache.set(repo, p);
+  }
+  return p;
+}
+
+/**
+ * The default 5etools URLs point at the `main` branch; swap that for the latest stable release.
+ * Custom URLs are left alone, and if the release can't be looked up we fall back to `main`.
+ */
+async function pinToRelease(url: string, defaultUrl: string, repo: string): Promise<{ url: string; version?: string }> {
+  if (!sameUrl(url, defaultUrl)) return { url };
+  const tag = await latestRelease(repo);
+  return tag ? { url: defaultUrl.replace('/main/', `/${encodeURIComponent(tag)}/`), version: tag } : { url };
+}
+
+export const resolveDataUrl = (url: string) => pinToRelease(url, DEFAULT_DATA_URL, '5etools-mirror-3/5etools-src');
+export const resolveImageUrl = (url: string) => pinToRelease(url, DEFAULT_IMAGE_URL, '5etools-mirror-3/5etools-img');
+
 /** A homebrew entry in settings is either a path inside the homebrew repo ("collection/Avantris; Crooked Moon.json") or a full URL. */
 export function homebrewUrl(entry: string): string {
   if (/^https?:\/\//i.test(entry)) return entry;
@@ -62,8 +93,12 @@ export interface GameData {
   glossary?: Map<string, Any>;
   /** Homebrew files that failed to load. */
   brewErrors?: string[];
+  /** 5etools release the official data came from (e.g. "v2.42.0"); unset for a custom data URL or the `main` fallback. */
+  version?: string;
+  /** The default image URL pinned to the latest 5etools-img release (unset if it couldn't be looked up). */
+  defaultImageUrl?: string;
   /** Fluff (lore text + images) keyed by lcKey(name, source). */
-  fluff: { race: Map<string, Any>; background: Map<string, Any>; class: Map<string, Any> };
+  fluff: { race: Map<string, Any>; background: Map<string, Any>; class: Map<string, Any>; subclass: Map<string, Any> };
 }
 
 export type Progress = (done: number, total: number, label: string) => void;
@@ -146,7 +181,8 @@ export function parseSubclassFeatureRef(ref: string) {
 
 const byNameSource = (t: Any, c: Any) => t.name === c.name && t.source === c.source;
 
-export async function loadGameData(base: string, onProgress: Progress = () => {}, homebrew: string[] = []): Promise<GameData> {
+export async function loadGameData(dataUrl: string, onProgress: Progress = () => {}, homebrew: string[] = []): Promise<GameData> {
+  const [{ url: base, version }, img] = await Promise.all([resolveDataUrl(dataUrl), resolveImageUrl(DEFAULT_IMAGE_URL)]);
   const [classIndex, spellIndex] = await Promise.all([getJson(base, 'class/index.json'), getJson(base, 'spells/index.json')]);
   const files: string[] = [
     'books.json',
@@ -207,6 +243,8 @@ export async function loadGameData(base: string, onProgress: Progress = () => {}
   const data = processRaw(merged);
   data.sources.push(...brewSources);
   data.brewErrors = brewErrors;
+  data.version = version;
+  if (img.version) data.defaultImageUrl = img.url;
   return data;
 }
 
@@ -258,7 +296,7 @@ function mergeBrew(raw: Record<string, any>, brew: any, entry: string, idx: numb
     if (BREW_TARGETS[k]) push(BREW_TARGETS[k][0], BREW_TARGETS[k][1], tag(v));
     else if (k === 'spell') push(`spells/homebrew-${idx}.json`, 'spell', tag(v));
     else if (k === 'class' || k === 'classFeature' || k === 'subclass' || k === 'subclassFeature') push(`class/class-homebrew-${idx}.json`, k, tag(v));
-    else if (k === 'classFluff' || k === 'subclassFluff') push(`class/fluff-class-homebrew-${idx}.json`, 'classFluff', v);
+    else if (k === 'classFluff' || k === 'subclassFluff') push(`class/fluff-class-homebrew-${idx}.json`, k, v);
   }
   return sources;
 }
@@ -341,7 +379,12 @@ export function processRaw(raw: Record<string, any>): GameData {
     return m;
   };
   const classFluff: Any[] = [];
-  for (const [f, json] of Object.entries(raw)) if (f.startsWith('class/fluff-class-')) classFluff.push(...(json.classFluff ?? []));
+  const subclassFluff: Any[] = [];
+  for (const [f, json] of Object.entries(raw)) {
+    if (!f.startsWith('class/fluff-class-')) continue;
+    classFluff.push(...(json.classFluff ?? []));
+    subclassFluff.push(...(json.subclassFluff ?? []));
+  }
 
   // Foundry data
   const fcls = raw['class/foundry.json'] ?? {};
@@ -392,6 +435,7 @@ export function processRaw(raw: Record<string, any>): GameData {
       race: fluffMap(get('fluff-races.json', 'raceFluff')),
       background: fluffMap(get('fluff-backgrounds.json', 'backgroundFluff')),
       class: fluffMap(classFluff),
+      subclass: fluffMap(subclassFluff),
     },
   };
 }

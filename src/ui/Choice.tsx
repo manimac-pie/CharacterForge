@@ -78,6 +78,25 @@ export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
           )}
         </span>
       </div>
+      <ChoiceProblems spec={spec} value={value} />
+      {spec.weights ? (
+        <WeightedAbility spec={spec} value={value} />
+      ) : BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30 ? (
+        <BigList spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
+      ) : (
+        <ChipChoice spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
+      )}
+    </div>
+  );
+}
+
+/** Picks that no longer fit: not offered any more, or more than you can have. */
+export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: string[] }) {
+  const { setChoice } = useApp();
+  const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
+  const over = spec.weights ? 0 : Math.max(0, value.length - invalid.length - spec.count);
+  return (
+    <>
       {invalid.length > 0 && (
         <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
           No longer available with your current settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
@@ -91,49 +110,40 @@ export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
           You can only have {spec.count}: remove {over}.
         </div>
       )}
-      {spec.weights ? (
-        <WeightedAbility spec={spec} value={value} />
-      ) : BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30 ? (
-        <BigList spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
-      ) : (
-        <ChipChoice spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
-      )}
-    </div>
+    </>
   );
 }
 
-/** A finished embedded choice: each pick with its book text (when it has any), and a Change link. */
+/** A finished embedded choice: each pick with its book text (when it has any); "change" sits on the heading line. */
 function ChosenSummary({ spec, value, onChange }: { spec: ChoiceSpec; value: string[]; onChange: () => void }) {
   const { view } = useApp();
   const infoOf = useOptionInfo(spec);
   const picks = spec.options.filter((o) => value.includes(o.value));
   const plain = isSkillSpec(spec) || picks.every((o) => !infoOf(o)?.entries);
-  const change = (
-    <button className="link" onClick={onChange}>
-      Change
-    </button>
-  );
   return (
     <div className="choice embedded" data-choice={spec.id}>
-      <div className="subq">{picks.length > 1 ? 'Your choices' : 'Your choice'}</div>
+      <div className="subq">
+        {picks.length > 1 ? 'Your choices' : 'Your choice'}
+        <span className="cnt">
+          <button className="link" onClick={onChange}>
+            change
+          </button>
+        </span>
+      </div>
       {plain ? (
         <div className="chosen-card">
           <div className="top">
             <b>{picks.map((o) => o.label).join(', ')}</b>
-            <span className="spacer" />
-            {change}
           </div>
         </div>
       ) : (
-        picks.map((o, i) => {
+        picks.map((o) => {
           const info = infoOf(o);
           return (
             <div key={o.value} className="chosen-card">
               <div className="top">
                 <b>{info?.name ?? o.label}</b>
                 {info?.meta ? <span className="meta">{info.meta}</span> : o.entity?.source && <span className="meta">{o.entity.source}</span>}
-                <span className="spacer" />
-                {i === 0 && change}
               </div>
               {info?.entries && (
                 <div className="entries">

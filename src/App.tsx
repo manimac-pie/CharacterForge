@@ -4,7 +4,7 @@ import { makeView } from './data/view';
 import { ABILITIES } from './data/util';
 import { ImportError, importJsonText } from './io/json';
 import { type Character, newCharacter, withAbilityMethod } from './model/character';
-import { type Settings, defaultSettings } from './model/settings';
+import { type Edition, type Settings, defaultSettings, switchEdition } from './model/settings';
 import { derive } from './rules/derive';
 import type { StepId } from './rules/types';
 import { Ctx, type UiPrefs } from './ui/context';
@@ -91,13 +91,19 @@ export default function App() {
     window.scrollTo(0, 0);
   }, []);
 
-  const startNew = (edition: '2014' | '2024') => {
-    setDraftSettings(defaultSettings(edition));
-    setCharState(null);
+  // Home: Start goes straight into the builder with the home page's settings; Customize opens Settings first.
+  const startNew = () => {
+    setCharState(newCharacter(draftSettings));
+    setStep('species');
+    setScreen('wizard');
+    window.scrollTo(0, 0);
+  };
+  const customizeNew = () => {
     setSettingsFrom('new');
     setScreen('settings');
     window.scrollTo(0, 0);
   };
+  const pickEdition = (ed: Edition) => setDraftSettings((d) => switchEdition(d, ed));
 
   const saveSettings = (s: Settings) => {
     if (settingsFrom === 'new' || !char) {
@@ -236,9 +242,13 @@ export default function App() {
           initial={draftSettings}
           ui={ui}
           isNew={settingsFrom === 'new' || !char}
-          onCancel={() => {
+          onCancel={(s) => {
             setBrewDraft(null);
-            setScreen(char ? 'wizard' : 'home');
+            if (settingsFrom === 'new' || !char) {
+              // Keep a new character's choices so the home page shows them.
+              setDraftSettings(s);
+              setScreen('home');
+            } else setScreen('wizard');
           }}
           onSave={(s) => {
             setBrewDraft(null);
@@ -253,12 +263,14 @@ export default function App() {
           view={view}
           loading={!data}
           progress={progress}
+          draft={draftSettings}
+          onEdition={pickEdition}
           hasCharacter={!!char}
           characterName={char?.details.name}
-          onNew={startNew}
+          onStart={startNew}
+          onCustomize={customizeNew}
           onContinue={() => setScreen('wizard')}
           onFile={handleFile}
-          onSettings={openSettings}
         />
       ) : view && char && sheet ? (
         <Ctx.Provider value={{ view, char, sheet, setChar, setChoice, ui, goStep }}>
@@ -274,7 +286,19 @@ export default function App() {
           <TermPopover />
         </Ctx.Provider>
       ) : (
-        <Home ui={ui} view={view} loading={false} progress={progress} hasCharacter={false} onNew={startNew} onContinue={() => {}} onFile={handleFile} onSettings={openSettings} />
+        <Home
+          ui={ui}
+          view={view}
+          loading={false}
+          progress={progress}
+          draft={draftSettings}
+          onEdition={pickEdition}
+          hasCharacter={false}
+          onStart={startNew}
+          onCustomize={customizeNew}
+          onContinue={() => {}}
+          onFile={handleFile}
+        />
       )}
     </div>
   );

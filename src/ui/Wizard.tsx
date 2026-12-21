@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { WizardStep } from '../App';
 import { ABILITY_METHOD_LABELS } from '../model/settings';
 import { useApp } from './context';
-import { focusChoice } from './focus';
+import { StepTodo, StepTodoPhone } from './StepTodo';
 import { Summary } from './Summary';
 import { AbilitiesStep } from './steps/AbilitiesStep';
 import { BackgroundStep } from './steps/BackgroundStep';
@@ -38,7 +38,6 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
   const { sheet, char } = useApp();
   const idx = STEPS.findIndex((s) => s.id === step);
   const warnsFor = (id: WizardStep) => sheet.warnings.filter((w) => w.step === id);
-  const stepWarnings = warnsFor(step);
   const isReview = step === 'review';
   const isPinned = pinned && !isReview;
 
@@ -102,7 +101,6 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         <div className="wm-head">
           <h1>{STEPS[idx].label}</h1>
         </div>
-        {!isReview && <TodoStrip step={step} />}
         <div className="step-body">
           {step === 'species' && <SpeciesStep />}
           {step === 'class' && <ClassesStep />}
@@ -119,20 +117,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
               ← {STEPS[idx - 1].label}
             </button>
           )}
-          {!isReview && (
-            <span className="left">
-              {stepWarnings.length ? (
-                <>
-                  <b>
-                    {stepWarnings.length} thing{stepWarnings.length > 1 ? 's' : ''}
-                  </b>{' '}
-                  left on this step
-                </>
-              ) : (
-                <b className="ok">✓ Nothing left on this step</b>
-              )}
-            </span>
-          )}
+          {!isReview && <StepTodo key={step} step={step} />}
           <div className="spacer" />
           {idx < STEPS.length - 1 && (
             <button className="btn" onClick={() => go(STEPS[idx + 1].id)}>
@@ -169,21 +154,19 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
       </aside>
 
       {/* phone: summary bar + bottom navigation */}
-      <button className="m-sum" onClick={() => setDrawerOpen(true)}>
-        <b>{char.details.name || 'Your character'}</b>
-        <span className="st">
-          {char.levels.length > 0 && (
-            <>
-              AC <b>{sheet.ac}</b> HP <b>{sheet.hpMax}</b>
-            </>
-          )}
-          {sheet.warnings.length > 0 && (
-            <>
-              ⚠ <b>{sheet.warnings.length}</b>
-            </>
-          )}
-        </span>
-      </button>
+      <div className="m-sum">
+        <button className="main" onClick={() => setDrawerOpen(true)}>
+          <b>{char.details.name || 'Your character'}</b>
+          <span className="st">
+            {char.levels.length > 0 && (
+              <>
+                AC <b>{sheet.ac}</b> HP <b>{sheet.hpMax}</b>
+              </>
+            )}
+          </span>
+        </button>
+        {!isReview && <StepTodoPhone key={step} step={step} />}
+      </div>
       <nav className="m-nav" aria-label="Step navigation">
         <button className="btn secondary sm" disabled={idx === 0} onClick={() => go(STEPS[idx - 1].id)} aria-label="Previous step">
           ←
@@ -201,37 +184,4 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
       </nav>
     </div>
   );
-}
-
-/** "To do on this step" chips; clicking one jumps to that choice. */
-function TodoStrip({ step }: { step: WizardStep }) {
-  const { sheet } = useApp();
-  const warnings = sheet.warnings.filter((w) => w.step === step);
-  if (!warnings.length) return null;
-  const specFor = (text: string) => sheet.analysis.specs.find((s) => `${s.section}: ${s.label}` === text);
-  return (
-    <div className="todo" role="status">
-      To do on this step:
-      {warnings.slice(0, 8).map((w, i) => {
-        const spec = specFor(w.text);
-        return (
-          <button key={i} onClick={() => (spec ? focusChoice(spec.id) : subclassTarget(w.text, sheet) ? focusChoice(subclassTarget(w.text, sheet)!) : window.scrollTo({ top: 0, behavior: 'smooth' }))}>
-            {shorten(w.text)}
-          </button>
-        );
-      })}
-      {warnings.length > 8 && <span>+{warnings.length - 8} more</span>}
-    </div>
-  );
-}
-
-/** "Ranger: choose a Ranger Subclass" → the subclass choice on that class's timeline row. */
-function subclassTarget(text: string, sheet: ReturnType<typeof useApp>['sheet']): string | undefined {
-  const m = /^(.+?): choose a /.exec(text);
-  const st = m ? sheet.analysis.classes.find((c) => c.cls.name === m[1]) : undefined;
-  return st ? `subclass:${st.ref}` : undefined;
-}
-
-function shorten(text: string): string {
-  return text.replace(/: starting proficiencies/, '').replace(/^(.{70}).+$/, '$1…');
 }

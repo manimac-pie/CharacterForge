@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
+import { TEXT_BLOCKS } from '../io/fieldMap';
 import { exportPdf, importPdf, pdfSafe } from '../io/pdf';
 import { newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
@@ -90,5 +91,21 @@ describe.runIf(process.env.INTEGRATION)('pdf hit points and wizard prepare-yours
     const form = doc.getForm();
     expect(form.getTextField('HPMax').getText()).toBe(String(sheet.hpMax));
     expect(form.getTextField('HPCurrent').getText() ?? '').toBe('');
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('pdf class resources', () => {
+  it("lists a Paladin's Lay on Hands pool in Attacks & Spellcasting", async () => {
+    const settings = defaultSettings('2024');
+    const view = makeView(await realData(), settings);
+    const c = newCharacter(settings);
+    c.classes = [{ ref: 'Paladin|XPHB', subclass: 'Oath of Devotion|XPHB' }];
+    c.levels = Array.from({ length: 5 }, () => ({ cls: 'Paladin|XPHB' }));
+    const t = readFileSync('public/character-sheet.pdf');
+    const bytes = await exportPdf(c, derive(c, view), t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
+    const { PDFDocument } = await import('pdf-lib');
+    const text = (await PDFDocument.load(bytes)).getForm().getTextField(TEXT_BLOCKS.attacks).getText();
+    expect(text).toContain('Lay on Hands: 25 HP pool (Long Rest)');
+    expect(text).toContain('Channel Divinity: 2 uses');
   });
 });

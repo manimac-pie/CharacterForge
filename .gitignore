@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 .cache
+
+# Design mockups stay on this computer
+/mockups/

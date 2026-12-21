@@ -5,12 +5,14 @@
  * resolve even if their books are disabled.
  */
 import type { Settings } from '../model/settings';
-import type { GameData } from './loader';
+import { DEFAULT_IMAGE_URL, type GameData, sameUrl } from './loader';
 import { type Any, lcKey, parseRef, reprintSource } from './util';
 
 export interface DataView {
   data: GameData;
   settings: Settings;
+  /** Base URL for 5etools images: settings.imageUrl, pinned to the latest release when it's the default. */
+  imageUrl: string;
   allowed: (e: Any) => boolean;
   races: Any[];
   backgrounds: Any[];
@@ -30,7 +32,7 @@ export interface DataView {
   /** What a {@tag name|source} in book text links to: a rule, condition, spell, feat… */
   findTerm: (tag: string, name: string, source?: string) => Any | undefined;
   subclassesOf: (cls: Any) => Any[];
-  fluffOf: (kind: 'race' | 'background' | 'class', e?: Any) => Any | undefined;
+  fluffOf: (kind: 'race' | 'background' | 'class' | 'subclass', e?: Any) => Any | undefined;
 }
 
 function indexBy(list: Any[]): Map<string, Any> {
@@ -69,6 +71,7 @@ export function makeView(data: GameData, settings: Settings): DataView {
   return {
     data,
     settings,
+    imageUrl: data.defaultImageUrl && sameUrl(settings.imageUrl, DEFAULT_IMAGE_URL) ? data.defaultImageUrl : settings.imageUrl,
     allowed,
     races: data.races.filter(allowed).sort(byName),
     backgrounds: data.backgrounds.filter(allowed).sort(byName),

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { type SpeciesSheetNotes, type SpeciesUnlock, speciesSheetNotes, speciesUnlocks } from './speciesUnlocks';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import { ABILITIES, type Ability, type Any, SKILLS, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
@@ -6,6 +7,7 @@ import type { Character, InventoryItem } from '../model/character';
 import { levelIndexInfo } from '../model/levels';
 import { type Analysis, analyze, preparesOwn } from './analyze';
 import { AC_CALCS } from './foundry';
+import { type ClassResource, classResources } from './resources';
 import { computeSlots, maxSpellLevel } from './spellcasting';
 import type { FeatureEntry, StepId } from './types';
 import { isWeaponProficient, weaponProfLabel } from './weapons';
@@ -72,11 +74,16 @@ export interface Sheet {
   attacks: Attack[];
   profs: { armor: string[]; weapons: string[]; tools: string[]; languages: string[] };
   features: FeatureEntry[];
+  /** Species traits that unlock at later character levels, and what the sheets say about them at this level. */
+  speciesUnlocks: SpeciesUnlock[];
+  speciesNotes: SpeciesSheetNotes;
   feats: Any[];
   spellcasting: SpellClassSheet[];
   alwaysSpells: { spell: Any; from: string; note?: string }[];
   slots: number[];
   pact?: { count: number; level: number };
+  /** Limited-use class features (Lay on Hands, Rage…) at the current levels. */
+  resources: ClassResource[];
   inventory: InventoryItem[];
   coins: { cp: number; sp: number; ep: number; gp: number; pp: number };
   classLine: string;
@@ -304,6 +311,7 @@ export function derive(char: Character, view: DataView): Sheet {
   const feats = g.feats.map((f) => view.findFeat(f.ref)).filter(Boolean) as Any[];
 
   const languages = uniq([...g.languages].map(titleCase)).sort();
+  const unlocks = speciesUnlocks(view, char);
   return {
     analysis: a,
     abilities,
@@ -343,11 +351,14 @@ export function derive(char: Character, view: DataView): Sheet {
       languages,
     },
     features: g.features,
+    speciesUnlocks: unlocks,
+    speciesNotes: speciesSheetNotes(unlocks, Math.max(1, char.levels.length)),
     feats,
     spellcasting,
     alwaysSpells,
     slots: slotRes.slots,
     pact: slotRes.pact && slotRes.pact.count ? slotRes.pact : undefined,
+    resources: classResources(a.classes, Object.fromEntries(ABILITIES.map((ab) => [ab, m(ab)])) as Record<Ability, number>),
     inventory,
     coins,
     classLine,

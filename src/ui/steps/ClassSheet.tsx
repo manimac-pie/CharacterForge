@@ -1,8 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
  * Class / subclass info in the "sheet" design: art header with the name on it, the book's description,
- * a slim stats line, plain-text training, and features in full as in the book (subclass features grouped by
- * level, each level opening to its features).
+ * a slim stats line, plain-text training, and features in full as in the book. The subclass text is here too.
  * On phones it opens as a slide-up sheet; on laptops/PCs the same sheet opens as a centred popup.
  */
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -12,7 +11,7 @@ import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclas
 import { stripTags } from '../../data/tags';
 import { Art, type ArtRef, initials } from '../Art';
 import { useApp } from '../context';
-import { Entries } from '../Entries';
+import { Entries, InlineText } from '../Entries';
 
 type View = ReturnType<typeof useApp>['view'];
 
@@ -384,7 +383,7 @@ export function subclassParts(view: View, sub: Any) {
   const lead = first?.entries[0];
   const tagline = typeof lead === 'string' && lead.length < 70 && !/[.]$/.test(lead.trim()) ? stripTags(lead) : undefined;
   const isRef = (e: any) => e && typeof e === 'object' && e.type === 'refSubclassFeature';
-  const intro = first ? first.entries.filter((e: any) => !isRef(e) && e !== lead).concat(tagline ? [] : [lead]).filter((e: any) => typeof e === 'string') : [];
+  const intro: any[] = first ? first.entries.filter((e: any) => !isRef(e) && !(tagline && e === lead)) : [];
   const items: SubItem[] = [];
   headers.forEach((h: SubItem, i: number) => {
     const refs = h.entries.filter(isRef);
@@ -397,57 +396,43 @@ export function subclassParts(view: View, sub: Any) {
       if (i > 0 && h.entries.some((e) => !isRef(e))) items.push({ ...h, entries: h.entries.filter((e) => !isRef(e)) });
     } else if (i > 0) items.push(h);
   });
-  return { tagline, intro: intro.map((s: any) => stripTags(String(s))), items, named: items.map((x) => ({ level: x.level, name: x.name })) };
+  return { tagline, intro, items, named: items.map((x) => ({ level: x.level, name: x.name })) };
 }
 
+/** A subclass's book text: what it's about, then its features by level (the levels you have are open). */
 export function SubclassBody({ sub, className, level }: { sub: Any; className: string; level: number }) {
   const { view } = useApp();
   const parts = subclassParts(view, sub);
+  const [about, ...more] = parts.intro;
   const levels = [...new Set(parts.items.map((x) => x.level))];
   return (
-    <>
-      {parts.intro[0] && <p className="lead">{parts.intro[0]}</p>}
-      {levels.length > 0 && (
-        <div className="statline">
-          {levels.map((l) => {
-            const n = parts.items.filter((x) => x.level === l).length;
-            return (
-              <div key={l} className={l > level ? 'later' : ''}>
-                <b>{l}</b>
-                <small>
-                  {n} feature{n > 1 ? 's' : ''}
-                </small>
+    <div className="scp-text entries">
+      {typeof about === 'string' && (
+        <p className="lead">
+          <InlineText text={about} view={view} />
+        </p>
+      )}
+      <Entries entries={typeof about === 'string' ? more : parts.intro} view={view} optionTables />
+      {levels.map((l) => {
+        const feats = parts.items.filter((x) => x.level === l);
+        return (
+          <details key={l} className="scp-lvl" open={l <= level}>
+            <summary>
+              <b>
+                {className} level {l}
+              </b>
+              <span>{feats.map((x) => x.name).join(' · ')}</span>
+            </summary>
+            {feats.map((x, i) => (
+              <div key={i}>
+                <h5>{x.name}</h5>
+                <Entries entries={x.entries} view={view} optionTables />
               </div>
-            );
-          })}
-        </div>
-      )}
-      {levels.length > 0 && (
-        <div className="sh-sec">
-          <h3>Features by level</h3>
-          {levels.map((l) => {
-            const feats = parts.items.filter((x) => x.level === l);
-            return (
-              <details key={l} className={`frow ${l > level ? 'later' : ''}`} open={l <= level}>
-                <summary>
-                  <b>
-                    {className} level {l}
-                  </b>
-                  <span className="pv">{feats.map((x) => x.name).join(' · ')}</span>
-                  <span className="cv" aria-hidden>
-                    ›
-                  </span>
-                </summary>
-                <div className="fb entries">
-                  <Entries entries={feats.map((x) => ({ type: 'entries', name: x.name, entries: x.entries }))} view={view} optionTables />
-                </div>
-              </details>
-            );
-          })}
-        </div>
-      )}
+            ))}
+          </details>
+        );
+      })}
       {!parts.items.length && <p className="muted small">This subclass has no feature text in the data.</p>}
-    </>
+    </div>
   );
 }
-

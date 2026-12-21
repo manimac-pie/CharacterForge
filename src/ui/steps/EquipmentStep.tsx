@@ -1,16 +1,21 @@
-import { useState } from 'react';
-import { refOf, rollDice } from '../../data/util';
+import { useCallback, useState } from 'react';
+import { rollDice } from '../../data/util';
 import { COIN_KINDS, startingCoins } from '../../rules/derive';
 import { useApp } from '../context';
+import { ItemPic } from '../ItemPic';
 import { StepChoices } from './common';
+import { CustomItems } from './CustomItems';
+import { ItemBrowser, useExtraItems } from './ItemBrowser';
+import { Qty } from './Qty';
 
 export function EquipmentStep() {
   const { view, char, setChar, sheet } = useApp();
-  const [q, setQ] = useState('');
+  const [browse, setBrowse] = useState<{ start?: string }>();
+  const closeBrowser = useCallback(() => setBrowse(undefined), []);
+  const { extra, setQty } = useExtraItems();
+  // Items of the user's own are listed under Custom items.
+  const fromBooks = extra.map((it, at) => ({ it, at })).filter(({ it }) => it.ref);
   const gear = sheet.analysis.gear;
-  const extra = char.equipment.extra;
-  const matches = q.length >= 2 ? view.items.filter((i) => i.name.toLowerCase().includes(q.toLowerCase())).slice(0, 12) : [];
-  const setExtra = (fn: (e: typeof extra) => typeof extra) => setChar((c) => ({ ...c, equipment: { ...c.equipment, extra: fn(c.equipment.extra) } }));
   const mode = char.settings.startingGear;
   const setMode = (m: 'equipment' | 'gold') => setChar((c) => ({ ...c, settings: { ...c.settings, startingGear: m } }));
   // The boxes show what you have; the character keeps the difference from the starting equipment.
@@ -80,57 +85,39 @@ export function EquipmentStep() {
 
       <div className="panel pad">
         <h3>More items</h3>
-        <input className="input" style={{ marginTop: 10 }} placeholder="Search gear, weapons, armor…" value={q} onChange={(e) => setQ(e.target.value)} />
-        {matches.length > 0 && (
-          <div className="chips" style={{ marginTop: 8 }}>
-            {matches.map((i) => (
-              <button
-                key={refOf(i)}
-                className="chip"
-                onClick={() => {
-                  setExtra((e) => [...e, { name: i.name, ref: refOf(i), qty: 1 }]);
-                  setQ('');
-                }}
-              >
-                ＋ {i.name}
-                <small>{i.source}</small>
-              </button>
-            ))}
-          </div>
+        {fromBooks.length ? (
+          <ul className="xi">
+            {fromBooks.map(({ it, at }) => {
+              const item = view.findItem(it.ref);
+              return (
+                <li key={`${it.ref ?? it.name}:${at}`}>
+                  <ItemPic item={item} tilt />
+                  {item ? (
+                    <button className="nm" onClick={() => setBrowse({ start: it.ref })}>
+                      {it.name}
+                    </button>
+                  ) : (
+                    <span className="nm">{it.name}</span>
+                  )}
+                  <Qty item={it} onChange={(n) => setQty(at, n)} />
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="muted small" style={{ margin: '6px 0 0' }}>
+            No extra items.
+          </p>
         )}
-        <ul className="inv" style={{ marginTop: 10 }}>
-          {extra.map((it, idx) => (
-            <li key={idx}>
-              <span style={{ flex: 1 }}>{it.name}</span>
-              <input
-                className="input"
-                type="number"
-                min={1}
-                value={it.qty}
-                onChange={(e) => setExtra((ex) => ex.map((x, j) => (j === idx ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x)))}
-                aria-label={`${it.name} quantity`}
-              />
-              <button className="btn xs secondary" onClick={() => setExtra((ex) => ex.filter((_, j) => j !== idx))}>
-                Remove
-              </button>
-            </li>
-          ))}
-          {!extra.length && <li className="muted small">No extra items.</li>}
-        </ul>
-        <div className="row" style={{ marginTop: 10 }}>
-          <input
-            className="input"
-            placeholder="Add a custom item and press Enter"
-            onKeyDown={(e) => {
-              const v = (e.target as HTMLInputElement).value.trim();
-              if (e.key === 'Enter' && v) {
-                setExtra((ex) => [...ex, { name: v, qty: 1 }]);
-                (e.target as HTMLInputElement).value = '';
-              }
-            }}
-          />
+        <div className="xi-add">
+          <button className="btn" onClick={() => setBrowse({})}>
+            Browse items
+          </button>
         </div>
+        {browse && <ItemBrowser start={browse.start} onClose={closeBrowser} />}
       </div>
+
+      <CustomItems />
 
       <div className="panel pad">
         <h3>Coins</h3>

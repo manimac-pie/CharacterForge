@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { parseClassFeatureRef } from '../../data/loader';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
@@ -15,11 +15,12 @@ import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
 import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
-import { ClassInfoBody, ClassTraining, Sheet, SubclassBody, classFacts, subclassParts, useIsPhone } from './ClassSheet';
+import { ClassInfoBody, ClassTraining, Sheet, classFacts, useIsPhone } from './ClassSheet';
+import { SubclassPicker, SubclassSide } from './SubclassPicker';
+import { subclassPic } from '../subclassArt';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
-  const vals = (choices[spec.id] ?? []).filter((v) => v && spec.options.some((o) => o.value === v));
-  return vals.length < Math.min(spec.count, spec.options.length);
+  return !choiceProgress(spec, choices[spec.id] ?? []).done;
 }
 
 function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, number> {
@@ -386,20 +387,21 @@ function isOptionList(entries: any): boolean {
 }
 
 /** A level's feature: title, the book's first paragraph, the rest folded under "More", then its choices. */
-function FeatureBlock({ name, entries, specs, resource, children }: { name: string; entries: any; specs: ChoiceSpec[]; resource?: ClassResource; children?: ReactNode }) {
+function FeatureBlock({ name, entries, specs, resource, full, children }: { name: string; entries: any; specs: ChoiceSpec[]; resource?: ClassResource; full?: boolean; children?: ReactNode }) {
   const { view, char } = useApp();
   const list: any[] = Array.isArray(entries) ? entries : entries ? [entries] : [];
-  const [lead, rest] = typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
+  const [lead, rest] = !full && typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
   const prog = specs.map((s) => choiceProgress(s, char.choices[s.id] ?? []));
   const have = prog.reduce((a, p) => a + p.have, 0);
   const need = prog.reduce((a, p) => a + p.need, 0);
+  const done = prog.every((p) => p.done);
   return (
     <div className="feat">
       <div className="fhead">
         <h4>{name}</h4>
         {specs.length > 0 && (
-          <span className={`tag ${have >= need ? 'ok' : 'warn'}`}>
-            {have >= need ? '✓ ' : ''}
+          <span className={`tag ${done ? 'ok' : 'warn'}`}>
+            {done ? '✓ ' : ''}
             {have} / {need}
           </span>
         )}
@@ -462,18 +464,20 @@ function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr:
   const names = subs.slice(0, 4).map((x) => x.shortName ?? x.name);
   if (subs.length > 4) names.push(`${subs.length - 4} more`);
   const pics = (sub ? [sub] : subs)
-    .map((x) => fluffArt(view, 'subclass', x))
-    .filter((x) => !!x)
+    .map((x) => subclassPic(view, cls, x))
+    .filter((x) => !!x && !x.generic)
     .slice(0, 4);
-  // Most 2014 subclasses have no picture: one alone would look like the only option.
+  // Some subclasses have no picture: one alone would look like the only option.
   const showPics = ui.showArt && pics.length >= (sub ? 1 : 2);
   const go = () => focusChoice(`subclass:${refStr}`);
   return (
     <div className={`ch-sub ${sub ? 'chosen' : due ? 'need' : 'later'}`}>
       {showPics && (
         <div className="sub-art" aria-hidden>
-          {pics.map((x) => (
-            <Art key={x.url} art={x} show />
+          {pics.map((x, i) => (
+            <span key={i} style={{ '--pos': x!.pos } as CSSProperties}>
+              <Art art={x!.art} show />
+            </span>
           ))}
         </div>
       )}
@@ -514,6 +518,16 @@ function ClassPane({
   const scores = scoresOf(sheet);
   // Species traits that unlock at a character level show in whichever class level reaches it.
   const unlocks = useMemo(() => speciesUnlocks(view, char), [view, char]);
+  // The class whose chosen subclass is being changed (the picker is open again).
+  const [changing, setChanging] = useState<string>();
+  useEffect(() => {
+    const onFocus = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id.startsWith('subclass:')) setChanging(id.slice('subclass:'.length));
+    };
+    window.addEventListener('cf-focus', onFocus);
+    return () => window.removeEventListener('cf-focus', onFocus);
+  }, []);
   if (!cls) return null;
   const lvl = classLevel(char, refStr);
   const problem = multi ? multiclassProblem(cls, scores) : null;
@@ -651,28 +665,42 @@ function ClassPane({
               const owner = (sp: ChoiceSpec) => byName(sp) ?? (host && unhomed.includes(sp) ? host.name : undefined);
               const loose = rs.filter((sp) => !owner(sp) || !shown.some((f) => f.name === owner(sp)));
               // Before a subclass is picked, the picker goes inside the feature that grants it; once picked
-              // (that feature is replaced by the subclass's own), its summary leads the level.
+              // (that feature is replaced by the subclass's own), it stands beside the level's features.
               const subHere = subLevel === k;
               const subHost = subHere && !sub ? shown.find((f) => f.name === subFeatName && f.source === `${cls.name} ${k}`) : undefined;
-              return (
+              const picker = <SubclassPicker key={refStr} classRef={refStr} onDone={() => setChanging(undefined)} />;
+              const reopened = subHere && !!sub && changing === refStr;
+              const beside = subHere && !!sub && !reopened;
+              // While changing, the picker already shows the current subclass's features.
+              const blocks = reopened ? shown.filter((f) => f.source !== `${subName} ${k}`) : shown;
+              const body = (
                 <>
-                  {subHere && !subHost && <SubclassReader classRef={refStr} />}
+                  {subHere && !subHost && !beside && picker}
                   {loose.map((sp) => (
                     <Choice key={sp.id} spec={sp} />
                   ))}
-                  {shown.map((f, j) => (
+                  {blocks.map((f, j) => (
                     <FeatureBlock
                       key={j}
+                      full={beside}
                       name={f.name}
                       entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries}
                       specs={rs.filter((sp) => owner(sp) === f.name)}
-                      resource={shown.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
+                      resource={blocks.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
                     >
-                      {f === subHost && <SubclassReader classRef={refStr} />}
+                      {f === subHost && picker}
                     </FeatureBlock>
                   ))}
                   {!shown.length && !rs.length && !fromSpecies.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
                 </>
+              );
+              return beside ? (
+                <div className="scp-chosen">
+                  <SubclassSide classRef={refStr} sub={sub} onChange={() => setChanging(refStr)} />
+                  <div className="scp-main">{body}</div>
+                </div>
+              ) : (
+                body
               );
             })()}
             {fromSpecies.map((u) => (
@@ -710,7 +738,7 @@ function SpeciesUnlockBlock({ unlock: u }: { unlock: SpeciesUnlock }) {
       {showSentence && <p className="unlock-sentence">{u.sentence}</p>}
       {u.entries.length > 0 && (
         <details className="more">
-          <summary>Book text</summary>
+          <summary>Full Trait</summary>
           <div className="entries">
             <Entries entries={u.entries} view={view} optionTables />
           </div>
@@ -728,189 +756,4 @@ function describeGained(g: Any): string {
   if (g.tools?.length) parts.push(g.tools.map(clean).join(', '));
   if (g.skills?.length) parts.push('a skill');
   return parts.join(', ') || 'no proficiencies';
-}
-
-/** The subclass choice: cards to compare, an inline reader with every feature by level, and a short summary once chosen. */
-function SubclassReader({ classRef }: { classRef: string }) {
-  const { view, char, setChar } = useApp();
-  const cls = view.findClass(classRef);
-  const current = char.classes.find((p) => p.ref === classRef)?.subclass;
-  const [mode, setMode] = useState<'browse' | 'read' | 'done'>(current ? 'done' : 'browse');
-  const [focus, setFocus] = useState<string>(current ?? '');
-  const [q, setQ] = useState('');
-  const phone = useIsPhone();
-  const [sheetOpen, setSheetOpen] = useState(false);
-  useEffect(() => {
-    const onFocus = (e: Event) => (e as CustomEvent<string>).detail === `subclass:${classRef}` && setMode('browse');
-    window.addEventListener('cf-focus', onFocus);
-    return () => window.removeEventListener('cf-focus', onFocus);
-  }, [classRef]);
-  if (!cls) return null;
-  const subs = view.subclassesOf(cls);
-  const lvl = classLevel(char, classRef);
-  const title = cls.subclassTitle ?? 'Subclass';
-  const key = (x: Any) => `${x.name}|${x.source}`;
-  const chosen = current ? subs.find((x) => key(x) === current) ?? (cls.subclasses ?? []).find((x: Any) => key(x) === current) : undefined;
-  const choose = (v: string | undefined) => {
-    setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: v } : p)) }));
-    setMode(v ? 'done' : 'browse');
-    setSheetOpen(false);
-  };
-  const open = (v: string) => {
-    setFocus(v);
-    if (phone) setSheetOpen(true);
-  };
-  const keys = subs.map(key);
-  const fi = keys.indexOf(focus);
-  const fsub = subs[fi];
-  const subSheet = phone && sheetOpen && fsub && (
-    <Sheet
-      art={fluffArt(view, 'class', cls)}
-      dim
-      eyebrow={`${title} · ${sourceAbbr(view, fsub.source)}`}
-      title={fsub.name}
-      tagline={subclassParts(view, fsub).tagline}
-      pos={{ i: fi, n: keys.length }}
-      onPrev={fi > 0 ? () => setFocus(keys[fi - 1]) : undefined}
-      onNext={fi < keys.length - 1 ? () => setFocus(keys[fi + 1]) : undefined}
-      onClose={() => setSheetOpen(false)}
-      footer={
-        <>
-          <div className="mini">
-            <b>{fsub.name}</b>
-            {cls.name} {lvl}
-          </div>
-          {current === focus ? (
-            <button className="btn chosen" onClick={() => choose(undefined)}>
-              ✓ Chosen · clear
-            </button>
-          ) : (
-            <button className="btn" onClick={() => choose(focus)}>
-              Choose {fsub.name}
-            </button>
-          )}
-        </>
-      }
-    >
-      <SubclassBody sub={fsub} className={cls.name} level={lvl} />
-    </Sheet>
-  );
-
-  if (chosen && mode === 'done') {
-    const { tagline, named } = subclassParts(view, chosen);
-    const now = named.filter((f: { level: number }) => f.level <= lvl);
-    const next = named.find((f: { level: number }) => f.level > lvl);
-    return (
-      <div className="sc done" data-choice={`subclass:${classRef}`}>
-        <div className="sc-done">
-          <div className="row wrap" style={{ gap: 8 }}>
-            <span className="tag ok">✓ {title}</span>
-            <span className="nm">{chosen.name}</span>
-            {tagline && <i className="muted small">{tagline}</i>}
-          </div>
-          {now.length > 0 && (
-            <div className="ln">
-              Now: <b>{now.map((f: { name: string }) => f.name).join(', ')}</b>
-            </div>
-          )}
-          {next && (
-            <div className="ln">
-              Next: <b>{next.name}</b> at {cls.name} {next.level}
-            </div>
-          )}
-          <div className="act">
-            <button
-              className="btn secondary xs"
-              onClick={() => {
-                if (phone) open(current!);
-                else {
-                  setFocus(current!);
-                  setMode('read');
-                }
-              }}
-            >
-              Read {chosen.name}
-            </button>
-            <button
-              className="btn secondary xs"
-              onClick={() => {
-                setFocus(current!);
-                setMode('browse');
-              }}
-            >
-              Compare / change
-            </button>
-          </div>
-        </div>
-        {subSheet}
-      </div>
-    );
-  }
-
-  const browsing = mode !== 'read';
-  const shown = subs.filter((x) => !q || x.name.toLowerCase().includes(q.toLowerCase()));
-  const sub = subs.find((x) => key(x) === focus);
-  const parts = sub && subclassParts(view, sub);
-  return (
-    <div className={`sc ${chosen ? '' : 'need'}`} data-choice={`subclass:${classRef}`}>
-      <div className="sc-head">
-        <span className="t">{chosen ? title : `Choose your ${title}`}</span>
-        {browsing && <span className="muted xs">{subs.length} in your books</span>}
-        <div className="spacer" />
-        {chosen ? (
-          <button className="btn secondary xs" onClick={() => setMode('done')}>
-            Done
-          </button>
-        ) : (
-          <span className="muted small">0 / 1</span>
-        )}
-      </div>
-      {browsing && (
-        <>
-          {subs.length > 8 && (
-            <div style={{ padding: '0 14px 8px' }}>
-              <input className="input" placeholder={`Search ${subs.length} options…`} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search subclasses" />
-            </div>
-          )}
-          <div className="sc-cards">
-            {shown.map((x) => {
-              const v = key(x);
-              const tl = subclassParts(view, x).tagline;
-              return (
-                <button key={v} className={`sc-card ${focus === v && !phone ? 'focus' : ''}`} onClick={() => (phone ? open(v) : setFocus(focus === v ? '' : v))} aria-expanded={focus === v}>
-                  <b>{x.name}</b>
-                  {tl && <i>{tl}</i>}
-                  {current === v ? <span className="ck">✓ your choice</span> : <span className="xs muted">{sourceAbbr(view, x.source)}</span>}
-                </button>
-              );
-            })}
-            {!shown.length && <p className="muted small">No {title.toLowerCase()} options match. Enable more books in Settings.</p>}
-          </div>
-        </>
-      )}
-      {sub && parts && !phone ? (
-        <div className="sc-read">
-          <div className="sc-read-head">
-            <h3>{sub.name}</h3>
-            {parts.tagline && <i className="muted small">{parts.tagline}</i>}
-            <span className="tag">{sourceName(view, sub.source)}</span>
-            <div className="spacer" />
-            {current === focus ? (
-              <button className="btn secondary sm" onClick={() => choose(undefined)}>
-                Clear choice
-              </button>
-            ) : (
-              <button className="btn sm" onClick={() => choose(focus)}>
-                Choose {sub.name}
-              </button>
-            )}
-          </div>
-          <div className="sc-read-body sh-content">
-            <SubclassBody sub={sub} className={cls.name} level={lvl} />
-          </div>
-        </div>
-      ) : null}
-      {subSheet}
-    </div>
-  );
 }

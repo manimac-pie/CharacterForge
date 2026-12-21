@@ -26,8 +26,30 @@ export interface LevelEntry {
 
 export interface InventoryItem {
   name: string;
+  /** The book's item. Items without one are the user's own. */
   ref?: string;
   qty: number;
+  custom?: CustomItem;
+}
+
+/** What the user filled in for an item of their own. */
+export interface CustomItem {
+  kind: 'gear' | 'weapon' | 'armor' | 'shield';
+  text?: string;
+  /** Weapons. Damage type and properties are 5etools codes ("S", "F"). */
+  category?: 'simple' | 'martial';
+  ranged?: boolean;
+  dmg?: string;
+  /** Versatile: damage with two hands. */
+  dmg2?: string;
+  dmgType?: string;
+  props?: string[];
+  range?: string;
+  /** Added to attack and damage rolls. */
+  bonus?: number;
+  armor?: 'LA' | 'MA' | 'HA';
+  /** Armor: its base AC. Shields: what it adds. */
+  ac?: number;
 }
 
 export interface Details {

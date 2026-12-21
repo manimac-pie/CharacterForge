@@ -51,7 +51,7 @@ export function useStepTodos(step: WizardStep): Todo[] {
   return sheet.warnings
     .filter((w) => w.step === step)
     .map((w) => {
-      const spec = sheet.analysis.specs.find((s) => `${s.section}: ${s.label}` === w.text);
+      const spec = sheet.analysis.specs.find((s) => s.id === w.spec || `${s.section}: ${s.label}` === w.text);
       const target = spec?.id ?? subclassTarget(w.text, sheet);
       return {
         text: w.text,

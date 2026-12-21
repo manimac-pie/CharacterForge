@@ -18,7 +18,8 @@ export function Choice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
   const validCount = value.filter((v) => spec.options.some((o) => o.value === v)).length;
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
   const over = spec.weights ? 0 : Math.max(0, validCount - spec.count); // e.g. after lowering your level
-  const done = !over && validCount >= Math.min(spec.count, spec.options.length);
+  const wrong = spec.options.some((o) => o.problem && value.includes(o.value));
+  const done = !over && !wrong && validCount >= Math.min(spec.count, spec.options.length);
   // Finished choices fold into one line; "change" (or a to-do jump) opens them again.
   const [expanded, setExpanded] = useState(!done);
   useEffect(() => {
@@ -95,8 +96,17 @@ export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: strin
   const { setChoice } = useApp();
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
   const over = spec.weights ? 0 : Math.max(0, value.length - invalid.length - spec.count);
+  const wrong = spec.options.filter((o) => o.problem && value.includes(o.value));
   return (
     <>
+      {wrong.map((o) => (
+        <div key={o.value} className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
+          {o.problem}{' '}
+          <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => v !== o.value))}>
+            Remove
+          </button>
+        </div>
+      ))}
       {invalid.length > 0 && (
         <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
           No longer available with your current settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
@@ -247,6 +257,7 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
               {skills && on && <span aria-hidden>✓</span>}
               {o.label}
               {skills && abilityOf(o) ? <span className="ab">{abilityOf(o)}</span> : o.detail && <small>{o.detail}</small>}
+              {skills && spec.upgrade && o.detail && <small>{o.detail}</small>}
             </button>
           );
         })}
@@ -281,8 +292,9 @@ function WeightedAbility({ spec, value }: { spec: ChoiceSpec; value: string[] })
           <select className="input" value={value[i] ?? ''} onChange={(e) => set(i, e.target.value)}>
             <option value="">— choose —</option>
             {spec.options.map((o) => (
-              <option key={o.value} value={o.value}>
+              <option key={o.value} value={o.value} disabled={o.disabled && value[i] !== o.value}>
                 {o.label}
+                {o.disabled && o.detail ? ` (${o.detail})` : ''}
               </option>
             ))}
           </select>

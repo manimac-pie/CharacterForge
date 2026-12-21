@@ -5,6 +5,7 @@
  * resolve even if their books are disabled.
  */
 import type { Settings } from '../model/settings';
+import { makeVariant, variantFits, variantName } from './magicItems';
 import { DEFAULT_IMAGE_URL, type GameData, sameUrl } from './loader';
 import { type Any, lcKey, parseRef, reprintSource } from './util';
 
@@ -21,6 +22,8 @@ export interface DataView {
   classes: Any[];
   spells: Any[];
   items: Any[];
+  magicItems: Any[];
+  magicVariants: Any[];
   languages: Any[];
   findRace: (ref?: string) => Any | undefined;
   findBackground: (ref?: string) => Any | undefined;
@@ -28,11 +31,16 @@ export interface DataView {
   findFeat: (ref?: string) => Any | undefined;
   findOptionalFeature: (ref?: string) => Any | undefined;
   findSpell: (ref?: string) => Any | undefined;
+  /** Ordinary and magic items, including ones a variant makes ("+1 Longsword|XDMG"). */
   findItem: (ref?: string) => Any | undefined;
+  /** The ordinary items a variant ("+1 Weapon") can be made from. */
+  variantBases: (v: Any) => Any[];
+  /** The magic item a variant makes from one of them. */
+  variantItem: (v: Any, base: Any) => Any;
   /** What a {@tag name|source} in book text links to: a rule, condition, spell, feat… */
   findTerm: (tag: string, name: string, source?: string) => Any | undefined;
   subclassesOf: (cls: Any) => Any[];
-  fluffOf: (kind: 'race' | 'background' | 'class' | 'subclass', e?: Any) => Any | undefined;
+  fluffOf: (kind: 'race' | 'background' | 'class' | 'subclass' | 'item', e?: Any) => Any | undefined;
 }
 
 function indexBy(list: Any[]): Map<string, Any> {
@@ -57,7 +65,7 @@ export function makeView(data: GameData, settings: Settings): DataView {
   const featIdx = indexBy(data.feats);
   const optIdx = indexBy(data.optionalFeatures);
   const spellIdx = indexBy(data.spells);
-  const itemIdx = indexBy(data.items);
+  const itemIdx = indexBy([...data.magicItems, ...data.items]);
 
   const finder = (idx: Map<string, Any>, defaultSource: string) => (ref?: string) => {
     if (!ref) return undefined;
@@ -65,6 +73,37 @@ export function makeView(data: GameData, settings: Settings): DataView {
     return idx.get(lcKey(name, source));
   };
   const defSrc = settings.edition === '2024' ? 'XPHB' : 'PHB';
+
+  // Made items are kept, so the same one is always the same object.
+  const made = new Map<string, Any | undefined>();
+  const variantItem = (v: Any, base: Any): Any => {
+    const key = lcKey(variantName(v, base), v.source);
+    const have = made.get(key);
+    if (have) return have;
+    const item = makeVariant(v, base);
+    made.set(key, item);
+    return item;
+  };
+  const makeItem = (ref: string): Any | undefined => {
+    const { name, source } = parseRef(ref);
+    const key = lcKey(name, source);
+    if (!made.has(key)) {
+      let hit: Any | undefined;
+      for (const v of data.magicVariants) {
+        if (String(v.source).toLowerCase() !== source.toLowerCase() || !name.toLowerCase().startsWith(String(v.inherits.namePrefix ?? '').toLowerCase())) continue;
+        const bases = data.items.filter((b) => variantName(v, b).toLowerCase() === name.toLowerCase() && variantFits(v, b));
+        const base = bases.find((b) => b.source === defSrc) ?? bases[0];
+        if (base) {
+          hit = variantItem(v, base);
+          break;
+        }
+      }
+      made.set(key, hit);
+    }
+    return made.get(key);
+  };
+  const findBook = finder(itemIdx, 'PHB');
+  const findItem = (ref?: string) => findBook(ref) ?? (ref ? makeItem(ref) : undefined);
 
   const byName = (a: Any, b: Any) => a.name.localeCompare(b.name) || String(a.source).localeCompare(String(b.source));
 
@@ -80,6 +119,8 @@ export function makeView(data: GameData, settings: Settings): DataView {
     classes: data.classes.filter(allowed).sort(byName),
     spells: data.spells.filter(allowed).sort(byName),
     items: data.items.filter((i) => enabled.has(String(i.source).toUpperCase())).sort(byName),
+    magicItems: data.magicItems.filter(allowed).sort(byName),
+    magicVariants: data.magicVariants.filter((v) => allowed({ ...v, reprintedAs: v.inherits.reprintedAs })).sort(byName),
     languages: data.languages.filter(allowed).sort(byName),
     findRace: finder(raceIdx, defSrc),
     findBackground: finder(bgIdx, defSrc),
@@ -87,9 +128,15 @@ export function makeView(data: GameData, settings: Settings): DataView {
     findFeat: finder(featIdx, 'PHB'),
     findOptionalFeature: finder(optIdx, 'PHB'),
     findSpell: finder(spellIdx, 'PHB'),
-    findItem: finder(itemIdx, 'PHB'),
+    findItem,
+    variantBases: (v) => {
+      const seen = new Map<string, Any>();
+      for (const b of data.items.filter((i) => allowed(i) && variantFits(v, i))) if (!seen.has(b.name) || b.source === defSrc) seen.set(b.name, b);
+      return [...seen.values()].sort(byName);
+    },
+    variantItem,
     findTerm: (tag, name, source) => {
-      const finders: Record<string, (ref?: string) => Any | undefined> = { spell: finder(spellIdx, 'PHB'), feat: finder(featIdx, 'PHB'), item: finder(itemIdx, 'PHB'), optfeature: finder(optIdx, 'PHB') };
+      const finders: Record<string, (ref?: string) => Any | undefined> = { spell: finder(spellIdx, 'PHB'), feat: finder(featIdx, 'PHB'), item: findItem, optfeature: finder(optIdx, 'PHB') };
       if (finders[tag]) return finders[tag](`${name}|${source || 'PHB'}`);
       const g = data.glossary;
       if (!g) return undefined;

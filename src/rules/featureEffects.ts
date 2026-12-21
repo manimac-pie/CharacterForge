@@ -5,6 +5,9 @@
  *
  * Each override uses the same shapes as the Foundry data:
  *   - entryData: proficiencies / expertise / resist / immune / conditionImmune / senses
+ *       (plus expertiseInPickedSkills: [true] = Expertise in the skills this feature gave you;
+ *       abilityToPickedSkills: 'int' = also add that modifier to them, minimum +1;
+ *       insteadFrom: { skill, tool } = what you may take instead of a fixed proficiency you already have)
  *   - changes:   active-effect changes (see rules/foundry.ts), plus a few custom keys:
  *       custom.ac.bonus.armored        +N AC while wearing any armor (Defense)
  *       custom.ac.bonus.heavy          +N AC while wearing heavy armor (Soul of the Forge)
@@ -26,6 +29,9 @@ export interface Override {
   choose?: { label: string; options: Record<string, Override> };
 }
 
+const pick = (count: number, ...from: string[]) => [{ choose: { from, count } }];
+const HEAVY_ARMOR: Override = { entryData: { armorProficiencies: [{ heavy: true }] } };
+const HEAVY_AND_MARTIAL: Override = { entryData: { armorProficiencies: [{ heavy: true }], weaponProficiencies: [{ martial: true }] } };
 const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
 
 const ac = (calc: string) => [{ key: 'system.attributes.ac.calc', mode: 'OVERRIDE', value: calc }];
@@ -55,6 +61,56 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
 /** "name|className|subclassShortName|subclassSource|level|source" */
 export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'unarmored defense|bard|dance|xphb|3|xphb': { changes: ac('unarmoredBard') },
+  // "Your proficiency bonus is doubled for any ability check you make that uses either of those skills."
+  'blessings of knowledge|cleric|knowledge|phb|1|phb': { entryData: { expertiseInPickedSkills: [true] } },
+  'blessings of knowledge|cleric|knowledge|frhof|3|frhof': {
+    entryData: {
+      skillProficiencies: [{ choose: { from: ['arcana', 'history', 'nature', 'religion'], count: 2 } }],
+      toolProficiencies: [{ anyArtisansTool: 1 }],
+      expertiseInPickedSkills: [true],
+    },
+  },
+  'unfettered mind|cleric|knowledge|frhof|6|frhof': { entryData: { savingThrowProficiencies: [{ int: true }] } },
+  // Subclasses from other books that the Foundry data doesn't have
+  "reanimator's skill set|artificer|reanimator|rhw|3|rhw": { entryData: { toolProficiencies: [{ "alchemist's supplies": true }], insteadFrom: { tool: ['anyArtisansTool'] } } },
+  'primal lore|bard|moon|frhof|3|frhof': {
+    entryData: { languageProficiencies: [{ druidic: true }], skillProficiencies: pick(1, 'animal handling', 'insight', 'medicine', 'nature', 'perception', 'survival') },
+  },
+  'channeler|bard|spirits|rhw|3|rhw': { entryData: { toolProficiencies: [{ 'playing cards': true }], additionalSpells: [{ known: { 3: ['guidance|xphb#c'] } }] } },
+  'bonus proficiency|cleric|solidarity (psa)|psa|1|psa': HEAVY_ARMOR,
+  'bonus proficiency|cleric|solidarity (psa)|psa|3|psa': HEAVY_ARMOR,
+  'bonus proficiency|cleric|strength (psa)|psa|1|psa': HEAVY_ARMOR,
+  'bonus proficiency|cleric|strength (psa)|psa|3|psa': HEAVY_ARMOR,
+  'bonus proficiencies|cleric|zeal (psa)|psa|1|psa': HEAVY_AND_MARTIAL,
+  'bonus proficiencies|cleric|zeal (psa)|psa|3|psa': HEAVY_AND_MARTIAL,
+  'student of arcana|cleric|arcana|au|3|au': { entryData: { skillProficiencies: pick(1, 'arcana', 'history', 'insight', 'medicine', 'persuasion', 'religion') } },
+  'arcane archer lore|fighter|arcane archer|au|3|au': {
+    entryData: {
+      skillProficiencies: [{ arcana: true, nature: true }],
+      insteadFrom: { skill: ['acrobatics', 'animal handling', 'athletics', 'history', 'insight', 'intimidation', 'perception', 'persuasion', 'survival'] },
+    },
+  },
+  'knightly envoy|fighter|banneret|frhof|3|frhof': {
+    entryData: { languageProficiencies: [{ any: 1 }], skillProficiencies: pick(1, 'insight', 'intimidation', 'performance', 'persuasion') },
+  },
+  'bonus proficiencies|monk|mystic brews|wow|3|wow': {
+    entryData: {
+      skillProficiencies: [{ performance: true }],
+      toolProficiencies: [{ "brewer's supplies": true }],
+      insteadFrom: { skill: ['acrobatics', 'athletics', 'history', 'insight', 'religion', 'stealth'], tool: [] },
+    },
+  },
+  "genie's splendor|paladin|noble genies|frhof|3|frhof": {
+    entryData: { skillProficiencies: pick(1, 'acrobatics', 'intimidation', 'performance', 'persuasion') },
+    changes: ac('genie'),
+  },
+  'enchanting conversationalist|wizard|enchanter|au|3|au': { entryData: { skillProficiencies: pick(1, 'deception', 'intimidation', 'persuasion'), abilityToPickedSkills: 'int' } },
+  'training in war and song|wizard|bladesinger|frhof|3|frhof': {
+    entryData: {
+      weaponProficiencies: [{ 'melee martial weapons without the two-handed or heavy property': true }],
+      skillProficiencies: pick(1, 'acrobatics', 'athletics', 'performance', 'persuasion'),
+    },
+  },
   'avatar of battle|cleric|war|phb|17|phb': { entryData: { resist: ['nonmagical bludgeoning', 'nonmagical piercing', 'nonmagical slashing'] } },
   'avatar of battle|cleric|war|xphb|17|xphb': { entryData: { resist: ['bludgeoning', 'piercing', 'slashing'] } },
   'eyes of night|cleric|twilight|tce|1|tce': { entryData: { senses: [{ darkvision: 300 }] } },

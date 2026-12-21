@@ -39,6 +39,7 @@ export interface Analysis {
   background?: Any;
   classes: ClassState[];
   totalLevel: number;
+  /** `spec`: the choice that resolves it, which clicking the to-do jumps to. */
   warnings: { step: StepId; text: string; spec?: string }[];
   gear: StartingGear;
 }
@@ -73,8 +74,8 @@ function selected(ctx: Ctx, spec: ChoiceSpec): string[] {
   // Weighted picks are positional (index i gets weights[i]); keep empty slots in place.
   const ok = spec.weights ? vals.slice(0, spec.count).map((v) => (valid.has(v) ? v : '')) : vals.filter((v) => valid.has(v)).slice(0, spec.count);
   const over = vals.filter((v) => valid.has(v)).length - spec.count;
-  if (over > 0 && !spec.weights) ctx.warnings.push({ step: spec.step, text: `${spec.section}: remove ${over} (${spec.label})` });
-  if (bad.length) ctx.warnings.push({ step: spec.step, text: `${spec.section}: "${bad.map(labelOfValue).join(', ')}" is no longer available` });
+  if (over > 0 && !spec.weights) ctx.warnings.push({ step: spec.step, text: `${spec.section}: remove ${over} (${spec.label})`, spec: spec.id });
+  if (bad.length) ctx.warnings.push({ step: spec.step, text: `${spec.section}: "${bad.map(labelOfValue).join(', ')}" is no longer available`, spec: spec.id });
   return ok;
 }
 
@@ -87,7 +88,7 @@ function addSpec(ctx: Ctx, spec: ChoiceSpec): string[] {
   ctx.specs.push(spec);
   const vals = selected(ctx, spec);
   if (!spec.optional && vals.filter(Boolean).length < Math.min(spec.count, spec.options.filter((o) => !o.disabled).length)) {
-    ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${spec.label}` });
+    ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${spec.label}`, spec: spec.id });
   }
   return vals;
 }
@@ -405,7 +406,8 @@ function finalizeProficiencies(ctx: Ctx) {
         o.disabled = true;
         o.detail = `already proficient · ${other.label}`;
       } else if (earlier(other.owner, spec.id)) {
-        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.label} is already granted by ${other.label}, choose a different one` });
+        o.problem = `${o.label} is already granted by ${other.label}, choose a different one`;
+        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.problem}`, spec: spec.id });
       }
     }
   }
@@ -1086,7 +1088,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     }
     const sub = pick?.subclass ? (cls.subclasses ?? []).find((s: Any) => `${s.name}|${s.source}` === pick.subclass) : undefined;
     if (state.subclassLevel && level >= state.subclassLevel) {
-      if (!sub) ctx.warnings.push({ step: 'class', text: `${cls.name}: choose a ${cls.subclassTitle ?? 'subclass'}` });
+      if (!sub) ctx.warnings.push({ step: 'class', text: `${cls.name}: choose a ${cls.subclassTitle ?? 'subclass'}`, spec: `subclass:${ref}` });
       else {
         state.sub = sub;
         if (!view.allowed(sub)) ctx.warnings.push({ step: 'class', text: `${sub.name} (${sub.source}) isn't in your enabled books` });
@@ -1265,7 +1267,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         });
         for (let k = 2; k <= 9; k++)
           if (atLeast(k) > caps[k]) {
-            ctx.warnings.push({ step: 'spells', text: `${sec}: your spellbook can have only ${caps[k]} spells of level ${k} or higher (you have ${atLeast(k)})` });
+            ctx.warnings.push({ step: 'spells', text: `${sec}: your spellbook can have only ${caps[k]} spells of level ${k} or higher (you have ${atLeast(k)})`, spec: bookId });
             break;
           }
         const always = new Set(g.alwaysSpells.filter((x) => x.note === 'always prepared').map((x) => x.ref));
@@ -1293,7 +1295,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
           options: upTo,
         });
         const off = limit ? vals.filter((v) => !limit.schools.includes(view.findSpell(v)?.school)).length : 0;
-        if (limit && off > limit.free) ctx.warnings.push({ step: 'spells', text: `${sec}: only ${limit.free} can be from outside ${limit.names} (you have ${off})` });
+        if (limit && off > limit.free) ctx.warnings.push({ step: 'spells', text: `${sec}: only ${limit.free} can be from outside ${limit.names} (you have ${off})`, spec: `spells:${st.ref}:known` });
       } else if (counts.prepared > 0) {
         addSpec(ctx, { id: `spells:${st.ref}:prepared`, step: 'spells', section: sec, label: `Prepare ${n(counts.prepared, 'spell')}`, count: counts.prepared, kind: 'spell', options: upTo });
       }

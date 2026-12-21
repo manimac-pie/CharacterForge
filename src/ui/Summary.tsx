@@ -44,10 +44,9 @@ export function PortraitArt({ className, edit }: { className: string; edit?: boo
 
 export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
   const { char, sheet, goStep } = useApp();
-  const jump = (step: StepId, text: string) => {
+  const jump = (step: StepId, spec?: string) => {
     (onGo ?? goStep)(step);
-    const spec = sheet.analysis.specs.find((x) => `${x.section}: ${x.label}` === text);
-    if (spec) setTimeout(() => focusChoice(spec.id), 120);
+    if (spec) setTimeout(() => focusChoice(spec), 120);
   };
   const s = sheet;
   const hasClass = char.levels.length > 0;
@@ -115,7 +114,7 @@ export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
             <h4>To do ({s.warnings.length})</h4>
             <div className="warnbox" style={{ marginTop: 4 }}>
               {s.warnings.slice(0, 8).map((w, i) => (
-                <button key={i} onClick={() => jump(w.step, w.text)}>
+                <button key={i} onClick={() => jump(w.step, w.spec)}>
                   • {w.text}
                 </button>
               ))}

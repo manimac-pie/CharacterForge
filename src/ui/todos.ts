@@ -2,8 +2,6 @@ import type { WizardStep } from '../App';
 import { useApp } from './context';
 import { focusChoice } from './focus';
 
-type Sheet = ReturnType<typeof useApp>['sheet'];
-
 export interface Todo {
   /** Full warning text (shown as a tooltip). */
   text: string;
@@ -38,25 +36,14 @@ export function shortTodo(text: string, classNames: string[]): string {
   return classNames.length > 1 && who ? `${who} · ${t}` : t;
 }
 
-/** "Ranger: choose a Ranger Subclass" → the subclass choice on that class's timeline row. */
-function subclassTarget(text: string, sheet: Sheet): string | undefined {
-  const m = /^(.+?): choose a /.exec(text);
-  const st = m ? sheet.analysis.classes.find((c) => c.cls.name === m[1]) : undefined;
-  return st ? `subclass:${st.ref}` : undefined;
-}
-
 export function useStepTodos(step: WizardStep): Todo[] {
   const { sheet } = useApp();
   const classNames = [...new Set(sheet.analysis.classes.map((c) => String(c.cls.name)))];
   return sheet.warnings
     .filter((w) => w.step === step)
-    .map((w) => {
-      const spec = sheet.analysis.specs.find((s) => s.id === w.spec || `${s.section}: ${s.label}` === w.text);
-      const target = spec?.id ?? subclassTarget(w.text, sheet);
-      return {
-        text: w.text,
-        short: shortTodo(w.text, classNames),
-        go: () => (target ? focusChoice(target) : window.scrollTo({ top: 0, behavior: 'smooth' })),
-      };
-    });
+    .map((w) => ({
+      text: w.text,
+      short: shortTodo(w.text, classNames),
+      go: () => (w.spec ? focusChoice(w.spec) : window.scrollTo({ top: 0, behavior: 'smooth' })),
+    }));
 }

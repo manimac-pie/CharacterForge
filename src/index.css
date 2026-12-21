@@ -592,6 +592,9 @@ details.book-group[open] > summary::after { content: ' ▾'; }
 .fold-help li + li { margin-top: 4px; }
 .export { position: sticky; top: calc(var(--topbar-h) + 8px); z-index: 20; }
 .csheet.four { grid-template-columns: 190px 1fr 1fr 1.25fr; }
+/* Everything after the top row flows into even columns, however long each card is. */
+.csheet-rest { columns: 3; column-gap: 16px; margin-top: 16px; }
+.csheet-rest > * { break-inside: avoid; margin-bottom: 16px; }
 .idgrid.five { grid-template-columns: repeat(5, 1fr); }
 
 /* ---- responsive (keep last so these rules win) ---- */
@@ -600,6 +603,7 @@ details.book-group[open] > summary::after { content: ' ▾'; }
   .wiz.pinned { grid-template-columns: 64px minmax(0, 1fr); }
   .wiz.pinned .drawer { position: fixed; }
   .csheet.four { grid-template-columns: 180px 1fr; }
+  .csheet-rest { columns: 2; }
   .idgrid.five { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 820px) {
@@ -621,6 +625,7 @@ details.book-group[open] > summary::after { content: ' ▾'; }
   .form-grid .wide, .form-grid .half { grid-column: span 2; }
   .idgrid, .idgrid.five { grid-template-columns: 1fr 1fr; }
   .csheet.four { grid-template-columns: 1fr; }
+  .csheet-rest { columns: 1; }
   .export { top: var(--topbar-h); }
   .export-opts { align-items: flex-start; }
   .sheet-hero { grid-template-columns: 1fr; }

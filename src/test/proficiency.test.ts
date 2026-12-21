@@ -23,7 +23,8 @@ describe.runIf(process.env.INTEGRATION)('proficiencies do not stack', () => {
     expect(spec.options.find((o) => o.value === 'insight')!.disabled).toBeFalsy();
     c.choices[id] = ['arcana', 'insight'];
     const s = derive(c, view);
-    expect(s.warnings.some((w) => /Arcana is already granted by Sage/.test(w.text))).toBe(true);
+    expect(s.warnings.some((w) => /Arcana is already granted by Sage/.test(w.text) && w.spec === id)).toBe(true);
+    expect(s.analysis.specs.find((x) => x.id === id)!.options.filter((o) => o.problem).map((o) => o.value)).toEqual(['arcana']);
   });
 
   it('Expertise only on proficient skills, once each', async () => {

@@ -95,8 +95,8 @@ export function ReviewStep() {
                 key={i}
                 onClick={() => {
                   goStep(w.step);
-                  const spec = sheet.analysis.specs.find((x) => `${x.section}: ${x.label}` === w.text);
-                  if (spec) setTimeout(() => focusChoice(spec.id), 120);
+                  const { spec } = w;
+                  if (spec) setTimeout(() => focusChoice(spec), 120);
                 }}
               >
                 • {w.text}
@@ -228,53 +228,6 @@ export function ReviewStep() {
               </table>
             </div>
           )}
-          {s.spellcasting.map((sc) => (
-            <div className="panel pad" key={sc.ref}>
-              <h3 style={{ marginBottom: 6 }}>Spellcasting · {sc.name}</h3>
-              <div className="small muted" style={{ marginBottom: 8 }}>
-                Save DC {sc.dc} · Attack {signed(sc.attack)} · {ABILITY_NAMES[sc.ability]}
-              </div>
-              {sc.cantrips.length > 0 && (
-                <>
-                  <div className="spl">Cantrips</div>
-                  <div className="small">{sc.cantrips.map((x) => x.name).join(' · ')}</div>
-                </>
-              )}
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
-                const list = sc.spells.filter((x) => x.level === lvl);
-                if (!list.length) return null;
-                return (
-                  <div key={lvl}>
-                    <div className="spl">{ordinal[lvl - 1]} level</div>
-                    <div className="small">
-                      {list.map((x) => (sc.spellbook && sc.prepared.has(`${x.name}|${x.source}`) ? `${x.name} ●` : x.name)).join(' · ')}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-          {(s.slots.some(Boolean) || s.pact) && (
-            <div className="panel pad">
-              <h3 style={{ marginBottom: 6 }}>Spell slots</h3>
-              <div className="slots">
-                {s.slots.map((n, i) =>
-                  n ? (
-                    <div className="slot" key={i}>
-                      {ordinal[i]}
-                      <b>{n}</b>
-                    </div>
-                  ) : null,
-                )}
-                {s.pact && (
-                  <div className="slot">
-                    Pact L{s.pact.level}
-                    <b>{s.pact.count}</b>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
           {s.resources.length > 0 && (
             <div className="panel pad">
               <h3 style={{ marginBottom: 8 }}>Class resources</h3>
@@ -301,15 +254,6 @@ export function ReviewStep() {
               </table>
             </div>
           )}
-          <div className="panel pad">
-            <h3 style={{ marginBottom: 6 }}>Features &amp; feats</h3>
-            <div className="small">{[...new Set(s.features.map((f) => (f.source === 'Species' ? traitLabel(f.name, s.speciesNotes) : f.name)))].join(' · ') || '—'}</div>
-            {s.speciesNotes.spellLines.map((l) => (
-              <div key={l.trait} className="small" style={{ marginTop: 4 }}>
-                <b>{l.trait}:</b> {l.text}
-              </div>
-            ))}
-          </div>
           {(s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
             <div className="panel pad">
               <h3 style={{ marginBottom: 6 }}>Senses &amp; defenses</h3>
@@ -322,45 +266,103 @@ export function ReviewStep() {
               </div>
             </div>
           )}
-          {s.applied.length > 0 && (
-            <details className="panel pad">
-              <summary style={{ cursor: 'pointer' }}>
-                <b style={{ fontFamily: 'var(--font-head)' }}>Applied automatically</b> <span className="muted small">({s.applied.length} effects from the book data)</span>
-              </summary>
-              <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
-                {s.applied.map((x, i) => (
-                  <li key={i}>
-                    {x.text} <span className="muted">· {x.from}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <div className="panel pad">
-            <h3 style={{ marginBottom: 6 }}>Proficiencies</h3>
-            <div className="small">
-              {s.profs.armor.length > 0 && <div>Armor: {s.profs.armor.join(', ')}</div>}
-              {s.profs.weapons.length > 0 && <div>Weapons: {s.profs.weapons.join(', ')}</div>}
-              {s.masteries.length > 0 && <div>Weapon Mastery: {s.masteries.map((m) => `${m.weaponName} (${m.mastery})`).join(', ')}</div>}
-              {s.profs.tools.length > 0 && <div>Tools: {s.profs.tools.join(', ')}</div>}
-              {s.profs.languages.length > 0 && <div>Languages: {s.profs.languages.join(', ')}</div>}
+        </div>
+      </div>
+      <div className="csheet-rest">
+        {s.spellcasting.map((sc) => (
+          <div className="panel pad" key={sc.ref}>
+            <h3 style={{ marginBottom: 6 }}>Spellcasting · {sc.name}</h3>
+            <div className="small muted" style={{ marginBottom: 8 }}>
+              Save DC {sc.dc} · Attack {signed(sc.attack)} · {ABILITY_NAMES[sc.ability]}
             </div>
+            {sc.cantrips.length > 0 && (
+              <>
+                <div className="spl">Cantrips</div>
+                <div className="small">{sc.cantrips.map((x) => x.name).join(' · ')}</div>
+              </>
+            )}
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
+              const list = sc.spells.filter((x) => x.level === lvl);
+              if (!list.length) return null;
+              return (
+                <div key={lvl}>
+                  <div className="spl">{ordinal[lvl - 1]} level</div>
+                  <div className="small">
+                    {list.map((x) => (sc.spellbook && sc.prepared.has(`${x.name}|${x.source}`) ? `${x.name} ●` : x.name)).join(' · ')}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          {s.inventory.length > 0 && (
-            <div className="panel pad">
-              <h3 style={{ marginBottom: 6 }}>Equipment</h3>
-              <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ')}</div>
-              {s.inventory.map(
-                (i, at) =>
-                  i.custom?.text && (
-                    <p key={at} className="small" style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>
-                      <b>{i.name}.</b> {i.custom.text}
-                    </p>
-                  ),
+        ))}
+        {(s.slots.some(Boolean) || s.pact) && (
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 6 }}>Spell slots</h3>
+            <div className="slots">
+              {s.slots.map((n, i) =>
+                n ? (
+                  <div className="slot" key={i}>
+                    {ordinal[i]}
+                    <b>{n}</b>
+                  </div>
+                ) : null,
+              )}
+              {s.pact && (
+                <div className="slot">
+                  Pact L{s.pact.level}
+                  <b>{s.pact.count}</b>
+                </div>
               )}
             </div>
-          )}
+          </div>
+        )}
+        <div className="panel pad">
+          <h3 style={{ marginBottom: 6 }}>Features &amp; feats</h3>
+          <div className="small">{[...new Set(s.features.map((f) => (f.source === 'Species' ? traitLabel(f.name, s.speciesNotes) : f.name)))].join(' · ') || '—'}</div>
+          {s.speciesNotes.spellLines.map((l) => (
+            <div key={l.trait} className="small" style={{ marginTop: 4 }}>
+              <b>{l.trait}:</b> {l.text}
+            </div>
+          ))}
         </div>
+        <div className="panel pad">
+          <h3 style={{ marginBottom: 6 }}>Proficiencies</h3>
+          <div className="small">
+            {s.profs.armor.length > 0 && <div>Armor: {s.profs.armor.join(', ')}</div>}
+            {s.profs.weapons.length > 0 && <div>Weapons: {s.profs.weapons.join(', ')}</div>}
+            {s.masteries.length > 0 && <div>Weapon Mastery: {s.masteries.map((m) => `${m.weaponName} (${m.mastery})`).join(', ')}</div>}
+            {s.profs.tools.length > 0 && <div>Tools: {s.profs.tools.join(', ')}</div>}
+            {s.profs.languages.length > 0 && <div>Languages: {s.profs.languages.join(', ')}</div>}
+          </div>
+        </div>
+        {s.inventory.length > 0 && (
+          <div className="panel pad">
+            <h3 style={{ marginBottom: 6 }}>Equipment</h3>
+            <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ')}</div>
+            {s.inventory.map(
+              (i, at) =>
+                i.custom?.text && (
+                  <p key={at} className="small" style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>
+                    <b>{i.name}.</b> {i.custom.text}
+                  </p>
+                ),
+            )}
+          </div>
+        )}
+        {s.applied.length > 0 && (
+          <details className="panel pad">
+            <summary style={{ cursor: 'pointer' }}>
+              <b style={{ fontFamily: 'var(--font-head)' }}>Applied automatically</b> <span className="muted small">({s.applied.length} effects from the book data)</span>
+            </summary>
+            <ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+              {s.applied.map((x, i) => (
+                <li key={i}>
+                  {x.text} <span className="muted">· {x.from}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     </>
   );

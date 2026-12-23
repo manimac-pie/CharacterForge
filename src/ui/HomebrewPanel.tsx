@@ -135,7 +135,8 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
   const [shown, setShown] = useState(homebrew);
   const [sel, setSel] = useState<string | null>(start && !startLink ? start : null);
   const [reading, setReading] = useState(!!start && !startLink);
-  const [unpicked, setUnpicked] = useState<string[]>([]);
+  // Books ticked in a pasted link. None are to begin with.
+  const [ticked, setTicked] = useState<string[]>([]);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   // Uploads taken off the list are kept until the popup closes, so they can be ticked again.
@@ -169,17 +170,17 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
     if (showReader && currentEntry) setAsked((p) => (p.includes(currentEntry) ? p : [...p, currentEntry]));
   }, [showReader, currentEntry]);
 
-  const picks = mode === 'link' ? books.filter((b) => b.usable && !unpicked.includes(b.entry)).map((b) => b.entry) : [];
+  const picks = mode === 'link' ? books.filter((b) => b.usable && ticked.includes(b.entry)).map((b) => b.entry) : [];
   const isOn = (entry: string) => (mode === 'link' ? picks : homebrew).includes(entry);
   const toggle = (entry: string) => {
-    if (mode === 'link') setUnpicked((p) => (p.includes(entry) ? p.filter((x) => x !== entry) : [...p, entry]));
+    if (mode === 'link') setTicked((p) => (p.includes(entry) ? p.filter((x) => x !== entry) : [...p, entry]));
     else if (homebrew.includes(entry)) onChange(homebrew.filter((x) => x !== entry));
     else onChange([...homebrew, entry], isUploadedBrew(entry) && kept.current[entry] ? { [entry]: kept.current[entry] } : undefined);
   };
   const search = (text: string) => {
     setQ(text);
     setReading(false);
-    setUnpicked([]);
+    setTicked([]);
     setUploadErrors([]);
     setShown(homebrew);
   };
@@ -346,8 +347,15 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
               <div className="hb-pane hb-list" key={mode}>
                 {share && (
                   <div className="hb-sum">
-                    {books.length} book{books.length === 1 ? '' : 's'} in this link
-                    {share.missing > 0 && <span className="muted"> · {share.missing} not found</span>}
+                    <span>
+                      {books.length} book{books.length === 1 ? '' : 's'} in this link
+                      {share.missing > 0 && <span className="muted"> · {share.missing} not found</span>}
+                    </span>
+                    {books.filter((b) => b.usable).length > 1 && (
+                      <button className="link" onClick={() => setTicked(picks.length ? [] : books.map((b) => b.entry))}>
+                        {picks.length ? 'Deselect all' : 'Select all'}
+                      </button>
+                    )}
                   </div>
                 )}
                 {groups.map((g) => (

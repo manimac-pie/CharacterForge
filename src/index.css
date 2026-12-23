@@ -1344,7 +1344,8 @@ details.more > .entries { margin-top: 8px; padding-left: 12px; border-left: 2px 
 .hb-pane { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .hb-list { padding: 8px 16px 20px 22px; }
 .hb-read { padding: 22px 26px 28px; border-left: 1px solid var(--border); }
-.hb-sum { padding: 6px 0; font-family: var(--font-head); font-size: 17px; font-weight: 700; color: var(--head); }
+.hb-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; font-family: var(--font-head); font-size: 17px; font-weight: 700; color: var(--head); }
+.hb-sum .link { flex: none; font-family: var(--font-body); font-weight: 400; padding: 6px 0; }
 .hb-sum .muted { font: 400 13px var(--font-body); }
 .hb-series { display: flex; align-items: center; gap: 12px; margin: 18px 0 8px; font-size: 17px; }
 .hb-series::after { content: ''; flex: 1; height: 1px; background: var(--border); }

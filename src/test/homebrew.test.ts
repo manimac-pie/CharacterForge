@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { homebrewLabel, isHomebrewJson, isUploadedBrew, uploadedBrewEntry } from '../data/loader';
 import { characterToJson, importJsonText } from '../io/json';
 import { makeView } from '../data/view';
@@ -102,8 +102,14 @@ describe('uploaded homebrew files', () => {
 });
 
 describe.runIf(process.env.INTEGRATION)('uploaded homebrew: The Crooked Moon', () => {
-  const text = readFileSync(join(process.cwd(), '.cache', 'data', 'homebrew', CM), 'utf8');
-  const entry = uploadedBrewEntry('Crooked Moon.json', text);
+  // Read in a hook: the body of a skipped describe still runs, and the file is only there once realData has cached it.
+  let text: string;
+  let entry: string;
+  beforeAll(async () => {
+    await realData([CM]);
+    text = readFileSync(join(process.cwd(), '.cache', 'data', 'homebrew', CM), 'utf8');
+    entry = uploadedBrewEntry('Crooked Moon.json', text);
+  }, 60_000);
 
   it('loads like the same file from the homebrew collection, without changing the saved copy', async () => {
     const json = JSON.parse(text);

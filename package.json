@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:data": "INTEGRATION=1 vitest run",
-    "report:gaps": "node scripts/foundry-gaps.mjs --list"
+    "report:gaps": "node scripts/foundry-gaps.mjs --list",
+    "covers": "node scripts/homebrew-covers.mjs"
   },
   "dependencies": {
     "@fontsource/cabin": "^5.3.1",

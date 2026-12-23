@@ -1,5 +1,5 @@
 import type { Ability } from '../data/util';
-import { multiclassProblem } from '../rules/analyze';
+import { multiclassProblem, variantOptions } from '../rules/analyze';
 import { describe, expect, it } from 'vitest';
 import { newCharacter } from '../model/character';
 import { addClass, autoOrder, classLevel, levelIndexInfo, moveLevel, setClassLevel, setTotalLevel } from '../model/levels';
@@ -104,5 +104,35 @@ describe('multiclass requirements', () => {
   it('2024 classes need 13 in their primary ability', () => {
     expect(multiclassProblem({ primaryAbility: [{ str: true }, { dex: true }] }, scores({ dex: 13 }))).toBeNull();
     expect(multiclassProblem({ primaryAbility: [{ dex: true, wis: true }] }, scores({ dex: 13 }))).toBe('DEX 13 & WIS 13');
+  });
+});
+
+describe('species names with regex characters', () => {
+  it('names its versions without breaking on brackets', () => {
+    const race = { name: 'Elf (Feywild', source: 'Brew', versions: [{ name: 'Elf (Feywild; Sea' }, { name: 'Elf (Feywild, Sky' }] };
+    expect(variantOptions(race).map((o) => o.label)).toEqual(['Sea', 'Sky']);
+  });
+});
+
+describe('importing hand-edited files', () => {
+  const file = (extra: object) => JSON.stringify({ app: 'dnd-character-creator', schemaVersion: 1, ...extra });
+  it('reads numbers written as text as numbers', () => {
+    const c = importJsonText(file({ abilities: { base: { str: '15', dex: 'lots' } }, equipment: { coins: { gp: '10' } } }));
+    expect(c.abilities.base.str).toBe(15);
+    expect(c.abilities.base.dex).toBe(8);
+    expect(c.equipment.coins.gp).toBe(10);
+  });
+  it('falls back to defaults for settings of the wrong type', () => {
+    const c = importJsonText(file({ settings: { edition: '5e', sources: 'XPHB', feats: 'yes', homebrew: [1, 'a.json'] } }));
+    expect(c.settings.edition).toBe('2024');
+    expect(c.settings.sources).toEqual(['XPHB', 'XDMG']);
+    expect(c.settings.feats).toBe(true);
+    expect(c.settings.homebrew).toEqual(['a.json']);
+  });
+  it('keeps only text details and an image portrait', () => {
+    const c = importJsonText(file({ details: { name: 42, eyes: 'grey', portrait: 'https://example.com/x.jpg' } }));
+    expect(c.details.name).toBe('');
+    expect(c.details.eyes).toBe('grey');
+    expect(c.details.portrait).toBeUndefined();
   });
 });

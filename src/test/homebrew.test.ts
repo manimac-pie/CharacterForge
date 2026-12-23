@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { homebrewLabel, isHomebrewJson, isUploadedBrew, uploadedBrewEntry } from '../data/loader';
+import { characterToJson, importJsonText } from '../io/json';
 import { makeView } from '../data/view';
 import { refOf } from '../data/util';
 import { newCharacter } from '../model/character';
@@ -67,5 +71,54 @@ describe.runIf(process.env.INTEGRATION)('starting gold', () => {
     expect(b.analysis.gear.items).toHaveLength(0);
     expect(b.coins.gp).toBe(155 + 50);
     expect(b.analysis.specs.filter((x) => x.step === 'equipment')).toHaveLength(0);
+  });
+});
+
+describe('uploaded homebrew files', () => {
+  it('names an upload after its file, and a changed file gets a new entry', () => {
+    const a = uploadedBrewEntry('My Brew.json', '{"feat":[]}');
+    expect(isUploadedBrew(a)).toBe(true);
+    expect(homebrewLabel(a)).toBe('My Brew');
+    expect(uploadedBrewEntry('My Brew.json', '{"feat":[]}')).toBe(a);
+    expect(uploadedBrewEntry('My Brew.json', '{"feat":[1]}')).not.toBe(a);
+    expect(homebrewLabel('collection/50% Off.json')).toBe('50% Off');
+  });
+
+  it('accepts only files with character content', () => {
+    expect(isHomebrewJson({ _meta: { sources: [] }, race: [{ name: 'X' }] })).toBe(true);
+    expect(isHomebrewJson({ subclass: [{ name: 'X' }] })).toBe(true);
+    expect(isHomebrewJson({ app: 'dnd-character-creator', classes: [] })).toBe(false);
+    expect(isHomebrewJson({ monster: [{ name: 'X' }] })).toBe(false);
+    expect(isHomebrewJson([1, 2])).toBe(false);
+  });
+
+  it('keeps uploaded contents in saved characters, only for files still listed', () => {
+    const entry = uploadedBrewEntry('b.json', 'x');
+    const gone = uploadedBrewEntry('old.json', 'y');
+    const c = newCharacter({ ...defaultSettings('2024'), homebrew: [entry], homebrewFiles: { [entry]: { feat: [{ name: 'F' }] }, [gone]: { feat: [] } } });
+    const back = importJsonText(characterToJson(c));
+    expect(back.settings.homebrewFiles).toEqual({ [entry]: { feat: [{ name: 'F' }] } });
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('uploaded homebrew: The Crooked Moon', () => {
+  const text = readFileSync(join(process.cwd(), '.cache', 'data', 'homebrew', CM), 'utf8');
+  const entry = uploadedBrewEntry('Crooked Moon.json', text);
+
+  it('loads like the same file from the homebrew collection, without changing the saved copy', async () => {
+    const json = JSON.parse(text);
+    const data = await realData([entry], { [entry]: json });
+    const brew = data.sources.filter((s) => s.group === 'homebrew');
+    expect(brew.map((s) => s.id).sort()).toEqual(['CrookedMoon14', 'CrookedMoon24']);
+    expect(brew.every((s) => s.brew === entry)).toBe(true);
+    expect(data.brewErrors).toEqual([]);
+    const view = makeView(data, { ...defaultSettings('2024'), sources: ['XPHB', 'CrookedMoon24'] });
+    expect(view.races.some((r) => r.name === 'Ashborn')).toBe(true);
+    expect(json).toEqual(JSON.parse(text));
+  });
+
+  it('says to upload again when a character lists a file it no longer carries', async () => {
+    const data = await realData([entry]);
+    expect(data.brewErrors).toEqual(['Crooked Moon: the uploaded file isn’t saved with this character. Upload it again in Settings.']);
   });
 });

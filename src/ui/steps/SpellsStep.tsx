@@ -4,6 +4,7 @@ import { ABILITY_NAMES, type Ability, type Any, refOf, signed } from '../../data
 import { preparesOwn } from '../../rules/analyze';
 import { type SpellGroup, type SpellList, castingFeature, nextSpellLevel, slotRule, spellGroups, togglePick } from '../../rules/spellGroups';
 import { maxSpellLevel, onClassList } from '../../rules/spellcasting';
+import { picksNeeded } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { ChoiceList, ChoiceProblems } from '../Choice';
 import { choiceProgress } from '../choiceProgress';
@@ -423,7 +424,7 @@ function CasterStats({ group }: { group: SpellGroup }) {
 function YourSpells({ list, picks, spells, reading, onRead, onRemove }: { list: SpellList; picks: string[]; spells: Any[]; reading?: string; onRead: (s: Any) => void; onRemove: (ref: string) => void }) {
   const given = new Map(list.given.map((g) => [refOf(g.spell), g]));
   const mine = spells.filter((s) => picks.includes(refOf(s)) || given.has(refOf(s)));
-  const left = list.spec ? Math.min(list.spec.count, list.spec.options.length) - picks.length : 0;
+  const left = list.spec ? picksNeeded(list.spec) - picks.length : 0;
   return (
     <div className="sps-yours">
       <h3>

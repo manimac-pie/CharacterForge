@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { PDFDocument, type PDFHexString, PDFName } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
 import { TEXT_BLOCKS } from '../io/fieldMap';
@@ -107,5 +108,25 @@ describe.runIf(process.env.INTEGRATION)('pdf class resources', () => {
     const text = (await PDFDocument.load(bytes)).getForm().getTextField(TEXT_BLOCKS.attacks).getText();
     expect(text).toContain('Lay on Hands: 25 HP pool (Long Rest)');
     expect(text).toContain('Channel Divinity: 2 uses');
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('pdf with uploaded homebrew', () => {
+  it('carries the uploaded file in the attachment but not in the uncompressed copy', async () => {
+    const data = await realData();
+    const entry = 'upload:abc/My Brew.json';
+    const brew = { _meta: { sources: [{ json: 'MyBrew', full: 'My Brew' }] }, feat: [{ name: 'Brew Feat', source: 'MyBrew', entries: ['x'.repeat(5000)] }] };
+    const settings = { ...defaultSettings('2024'), homebrew: [entry], homebrewFiles: { [entry]: brew } };
+    const c = newCharacter(settings);
+    const view = makeView(data, settings);
+    const t = readFileSync('public/character-sheet.pdf');
+    const bytes = await exportPdf(c, derive(c, view), t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
+    const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
+    expect(back.char.settings.homebrewFiles).toEqual({ [entry]: brew });
+    // The second copy (document info, hex) leaves the file out; its files list still names it.
+    const info = (await PDFDocument.load(bytes)).getInfoDict().lookup(PDFName.of('CharacterForgeData'));
+    const copy = JSON.parse((info as PDFHexString).decodeText());
+    expect(copy.settings.homebrew).toEqual([entry]);
+    expect(copy.settings.homebrewFiles).toBeUndefined();
   });
 });

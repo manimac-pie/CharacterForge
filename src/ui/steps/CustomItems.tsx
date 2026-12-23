@@ -5,6 +5,7 @@ import { DMG } from '../../data/itemText';
 import type { CustomItem, InventoryItem } from '../../model/character';
 import { useExtraItems } from './ItemBrowser';
 import { Qty } from './Qty';
+import { NumberField } from '../NumberField';
 
 export function CustomItems() {
   const { extra, setExtra, setQty } = useExtraItems();
@@ -62,7 +63,6 @@ function CustomForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: 
   const [name, setName] = useState(item?.name ?? '');
   const [c, setC] = useState<CustomItem>(item?.custom ?? { kind: 'gear' });
   const set = (p: Partial<CustomItem>) => setC((old) => ({ ...old, ...p }));
-  const number = (v: string) => (v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
   const props = c.props ?? [];
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -117,7 +117,7 @@ function CustomForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: 
             </label>
             <label className="field">
               Magic bonus
-              <input className="input" type="number" value={c.bonus ?? ''} onChange={(e) => set({ bonus: number(e.target.value) })} placeholder="0" />
+              <NumberField className="input" min={-20} max={20} allowEmpty value={c.bonus} onChange={(n) => set({ bonus: n })} placeholder="0" />
             </label>
             {props.includes('V') && (
               <label className="field">
@@ -156,7 +156,7 @@ function CustomForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: 
           </label>
           <label className="field">
             Base AC
-            <input className="input" type="number" min={0} value={c.ac ?? ''} onChange={(e) => set({ ac: number(e.target.value) })} placeholder="11" />
+            <NumberField className="input" max={30} allowEmpty value={c.ac} onChange={(n) => set({ ac: n })} placeholder="11" />
           </label>
         </div>
       )}
@@ -164,7 +164,7 @@ function CustomForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: 
         <div className="cf-grid">
           <label className="field">
             AC bonus
-            <input className="input" type="number" min={0} value={c.ac ?? ''} onChange={(e) => set({ ac: number(e.target.value) })} placeholder="2" />
+            <NumberField className="input" max={30} allowEmpty value={c.ac} onChange={(n) => set({ ac: n })} placeholder="2" />
           </label>
         </div>
       )}

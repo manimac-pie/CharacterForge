@@ -1,4 +1,5 @@
 import type { InventoryItem } from '../../model/character';
+import { NumberField } from '../NumberField';
 
 /** How many of an item you have: − 2 +, or ✕ to take away the last one. */
 export function Qty({ item, onChange }: { item: InventoryItem; onChange: (qty: number) => void }) {
@@ -8,7 +9,7 @@ export function Qty({ item, onChange }: { item: InventoryItem; onChange: (qty: n
       <button onClick={() => onChange(qty - 1)} aria-label={qty > 1 ? `Remove one ${name}` : `Remove ${name}`}>
         {qty > 1 ? '−' : '✕'}
       </button>
-      <input type="number" min={1} value={qty} onChange={(e) => onChange(Math.max(1, Math.floor(Number(e.target.value)) || 1))} aria-label={`${name} quantity`} />
+      <NumberField min={1} value={qty} onChange={(n) => n !== undefined && onChange(n)} aria-label={`${name} quantity`} />
       <button onClick={() => onChange(qty + 1)} aria-label={`Add another ${name}`}>
         +
       </button>

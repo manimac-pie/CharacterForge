@@ -15,6 +15,7 @@ import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
 import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
+import { NumberField } from '../NumberField';
 import { ClassInfoBody, ClassTraining, Sheet, classFacts, useIsPhone } from './ClassSheet';
 import { SubclassPicker, SubclassSide } from './SubclassPicker';
 import { subclassPic } from '../subclassArt';
@@ -666,17 +667,14 @@ function ClassPane({
             {char.settings.hpMethod === 'manual' && (
               <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
                 Hit points (d{cls.hd?.faces})
-                <input
+                <NumberField
                   className="input hp-input"
-                  type="number"
                   min={1}
                   max={99}
+                  allowEmpty
                   placeholder={String(idx === 0 ? (cls.hd?.faces ?? 8) : Math.floor((cls.hd?.faces ?? 8) / 2) + 1)}
-                  value={char.levels[idx].hp ?? ''}
-                  onChange={(e) => {
-                    const v = Math.max(1, Math.min(99, Number(e.target.value) || 0)) || undefined;
-                    setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }));
-                  }}
+                  value={char.levels[idx].hp}
+                  onChange={(v) => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }))}
                 />
                 {sheet.abilities.con.mod !== 0 && <span>{`${signed(sheet.abilities.con.mod)} CON`}</span>}
               </label>
@@ -684,16 +682,13 @@ function ClassPane({
             {char.settings.hpMethod === 'roll' && idx > 0 && (
               <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
                 HP roll (d{cls.hd?.faces})
-                <input
+                <NumberField
                   className="input hp-input"
-                  type="number"
                   min={1}
-                  max={cls.hd?.faces}
-                  value={char.levels[idx].hp ?? ''}
-                  onChange={(e) => {
-                    const v = Math.max(1, Math.min(cls.hd?.faces ?? 12, Number(e.target.value) || 0)) || undefined;
-                    setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }));
-                  }}
+                  max={cls.hd?.faces ?? 12}
+                  allowEmpty
+                  value={char.levels[idx].hp}
+                  onChange={(v) => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }))}
                 />
                 <button className="btn xs" onClick={() => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: rollDice(1, cls.hd?.faces ?? 8)[0] } : l)) }))}>
                   🎲 Roll

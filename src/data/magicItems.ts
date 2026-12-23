@@ -4,7 +4,7 @@
  * variants: rules that turn an ordinary item into a magic one ("+1 Longsword").
  */
 import { DMG } from './itemText';
-import { type Any, clone, refOf, titleCase } from './util';
+import { type Any, clone, escapeRegExp, refOf, titleCase } from './util';
 
 const code = (t: any) => String(t ?? '').split('|')[0];
 
@@ -14,7 +14,7 @@ export const isMundane = (i: Any): boolean => !i.rarity || i.rarity === 'none';
 /** The base item with a variant's name: "+1 " + "Longsword", "Longsword" + " of Sharpness". */
 export function variantName(v: Any, base: Any): string {
   const x = v.inherits ?? {};
-  const name = x.nameRemove ? String(base.name).replace(new RegExp(x.nameRemove.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '') : base.name;
+  const name = x.nameRemove ? String(base.name).replace(new RegExp(escapeRegExp(x.nameRemove)), '') : base.name;
   return `${x.namePrefix ?? ''}${name}${x.nameSuffix ?? ''}`;
 }
 

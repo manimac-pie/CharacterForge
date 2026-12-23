@@ -20,8 +20,10 @@ export interface Settings {
   startingGear: 'equipment' | 'gold';
   dataUrl: string;
   imageUrl: string;
-  /** Homebrew / third-party files: paths in 5etools' homebrew repo or full URLs. */
+  /** Homebrew / third-party files: paths in 5etools' homebrew repo, full URLs, or uploaded files ("upload:…"). */
   homebrew: string[];
+  /** The contents of uploaded homebrew files, by their entry in `homebrew`. Saved with the character, as nothing is kept between visits. */
+  homebrewFiles?: Record<string, unknown>;
 }
 
 export const CORE_SOURCES: Record<Edition, string[]> = {

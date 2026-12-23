@@ -3,6 +3,7 @@ import { ABILITY_METHOD_LABELS } from '../../model/settings';
 import { POINT_BUY_COST, STANDARD_ARRAY, pointBuySpent } from '../../rules/derive';
 import { ChoiceList } from '../Choice';
 import { useApp } from '../context';
+import { NumberField } from '../NumberField';
 
 function roll4d6(): number {
   const d = rollDice(4, 6).sort((a, b) => a - b);
@@ -113,14 +114,7 @@ export function AbilitiesStep() {
                     )}
                     {method === 'roll' && rolls?.length !== 6 && <span className="muted">—</span>}
                     {method === 'manual' && (
-                      <input
-                        className="input"
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={base[ab]}
-                        onChange={(e) => setBase({ ...base, [ab]: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })}
-                      />
+                      <NumberField className="input" min={1} max={30} value={base[ab]} onChange={(n) => n !== undefined && setBase({ ...base, [ab]: n })} aria-label={`${ABILITY_NAMES[ab]} score`} />
                     )}
                   </td>
                   <td className="num small" title={line.sources.map((s) => `${signed(s.amount)} ${s.from}`).join('\n')}>

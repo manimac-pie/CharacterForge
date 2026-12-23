@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { masteryEntries, weaponLine } from '../data/itemText';
 import { ABILITY_NAMES, type Ability, type Any, titleCase } from '../data/util';
-import type { ChoiceSpec, Option } from '../rules/types';
+import { type ChoiceSpec, type Option, picksNeeded } from '../rules/types';
 import { assignAbility, increaseState, isIncrease, shownSpecs } from './choiceProgress';
 import { useApp } from './context';
 import { Entries } from './Entries';
@@ -80,7 +80,7 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
   const over = Math.max(0, validCount - spec.count); // e.g. after lowering your level
   const wrong = spec.options.some((o) => o.problem && value.includes(o.value));
-  const done = !over && !wrong && validCount >= Math.min(spec.count, spec.options.length);
+  const done = !over && !wrong && validCount >= picksNeeded(spec);
   const [expanded, setExpanded] = useExpanded(done, [spec.id]);
   const chosenLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
 

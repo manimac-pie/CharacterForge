@@ -6,8 +6,9 @@ import { DEFAULT_DATA_URL, type GameData, HOMEBREW_URL, loadGameData } from '../
 const CACHE = join(process.cwd(), '.cache', 'data');
 const cached = new Map<string, Promise<GameData>>();
 
-export function realData(homebrew: string[] = []): Promise<GameData> {
-  const key = homebrew.join('\n');
+/** `uploads`: uploaded homebrew contents by entry (their entries must also be in `homebrew`). */
+export function realData(homebrew: string[] = [], uploads: Record<string, unknown> = {}): Promise<GameData> {
+  const key = `${homebrew.join('\n')}\n--uploads--\n${Object.keys(uploads).join('\n')}`;
   if (cached.has(key)) return cached.get(key)!;
   const origFetch = globalThis.fetch;
   const cachingFetch = async (input: RequestInfo | URL): Promise<Response> => {
@@ -25,7 +26,7 @@ export function realData(homebrew: string[] = []): Promise<GameData> {
     return new Response(text, { status: 200 });
   };
   globalThis.fetch = cachingFetch as typeof fetch;
-  const p = loadGameData(DEFAULT_DATA_URL, () => {}, homebrew).finally(() => {
+  const p = loadGameData(DEFAULT_DATA_URL, () => {}, homebrew, uploads).finally(() => {
     globalThis.fetch = origFetch;
   });
   cached.set(key, p);

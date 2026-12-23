@@ -1,10 +1,11 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { type GameData, type SourceInfo, homebrewLabel } from '../data/loader';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { GameData, SourceInfo } from '../data/loader';
 import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, HP_METHOD_LABELS, type HpMethod, type Settings, switchEdition } from '../model/settings';
 import { Art } from './Art';
+import type { BrewDraft } from '../App';
 import type { UiPrefs } from './context';
-import { HomebrewPanel } from './HomebrewPanel';
-import { useIsPhone } from './steps/ClassSheet';
+import { HomebrewPopup, brewBook, useBrewContents, useBrewIndex } from './HomebrewPanel';
+import { Popup } from './Popup';
 
 interface Props {
   data: GameData;
@@ -16,7 +17,9 @@ interface Props {
   onCancel: (s: Settings) => void;
   onSave: (s: Settings) => void;
   /** Tells the app which homebrew to load while settings are open. */
-  onBrewChange: (list: string[]) => void;
+  onBrewChange: (brew: BrewDraft) => void;
+  /** Loads the homebrew again, for files that couldn't be opened. */
+  onBrewReload: () => void;
   loadingBrew: boolean;
 }
 
@@ -34,34 +37,10 @@ function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
   return <button className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
 
-/** A centred popup on laptops/PCs, a slide-up sheet on phones (same look as the class and species pickers). */
-function Popup({ title, onClose, foot, children }: { title: string; onClose: () => void; foot: ReactNode; children: ReactNode }) {
-  const phone = useIsPhone();
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [onClose]);
-  return (
-    <div className={`sheet-back ${phone ? '' : 'popup'}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet set-pop ${phone ? '' : 'popup'}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="set-pop-h">
-          <h2>{title}</h2>
-          <button className="ts-x" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </div>
-        <div className="sheet-body set-pop-b">{children}</div>
-        <div className="sheet-foot">{foot}</div>
-      </div>
-    </div>
-  );
-}
-
-export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBrewChange, loadingBrew }: Props) {
+export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBrewChange, onBrewReload, loadingBrew }: Props) {
   const [s, setS] = useState<Settings>(initial);
   // Load homebrew as soon as it's added, so its books can be picked right away.
-  useEffect(() => onBrewChange(s.homebrew), [s.homebrew, onBrewChange]);
+  useEffect(() => onBrewChange({ homebrew: s.homebrew, homebrewFiles: s.homebrewFiles }), [s.homebrew, s.homebrewFiles, onBrewChange]);
   // Switch on the books of newly added homebrew (matching the current edition).
   const handledBrews = useRef(new Set(initial.homebrew));
   useEffect(() => {
@@ -72,12 +51,14 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
     fresh.forEach((x) => handledBrews.current.add(x.brew!));
     if (enable.length) setS((p) => ({ ...p, sources: [...new Set([...p.sources, ...enable])] }));
   }, [data.sources, s.homebrew, s.edition]);
-  const setHomebrew = (list: string[]) =>
+  /** `uploads`: contents of newly uploaded files, by entry. Files taken off the list lose their contents too. */
+  const setHomebrew = (list: string[], uploads: Record<string, unknown> = {}) =>
     setS((p) => {
       const removed = p.homebrew.filter((x) => !list.includes(x));
       const removedSources = new Set(data.sources.filter((x) => x.brew && removed.includes(x.brew)).map((x) => x.id));
       removed.forEach((r) => handledBrews.current.delete(r));
-      return { ...p, homebrew: list, sources: p.sources.filter((x) => !removedSources.has(x)) };
+      const files = Object.entries({ ...p.homebrewFiles, ...uploads }).filter(([k]) => list.includes(k));
+      return { ...p, homebrew: list, homebrewFiles: files.length ? Object.fromEntries(files) : undefined, sources: p.sources.filter((x) => !removedSources.has(x)) };
     });
   const [filter, setFilter] = useState('');
   const [pop, setPop] = useState<'books' | 'brew' | null>(null);
@@ -110,9 +91,29 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
     return { ...g, list: list.filter((x) => !filter || `${x.name} ${x.id}`.toLowerCase().includes(filter.toLowerCase())) };
   });
 
-  const picked = s.sources.map((id) => sources.find((x) => x.id === id)).filter((x): x is SourceInfo => !!x);
+  // Homebrew has its own card.
+  const isBrew = (id: string) => data.sources.some((x) => x.id === id && x.group === 'homebrew');
+  const official = s.sources.filter((id) => !isBrew(id));
+  const picked = official.map((id) => sources.find((x) => x.id === id)).filter((x): x is SourceInfo => !!x);
   const pickedNames = picked.slice(0, 3).map((x) => x.name.replace(/ \((2014|2024)\)$/, ''));
   const closePop = () => setPop(null);
+
+  // Homebrew card
+  const { index: brewIndex } = useBrewIndex();
+  const [fixing, setFixing] = useState<string>();
+  const openBrew = (entry?: string) => {
+    setFixing(entry);
+    setPop('brew');
+  };
+  const failedBrew = s.homebrew.filter((e) => data.brewFailed?.includes(e));
+  const goodBrew = s.homebrew.filter((e) => !failedBrew.includes(e));
+  const { found: brewFound } = useBrewContents(brewIndex ? goodBrew.filter((e) => !brewIndex.byEntry.has(e)) : [], s.homebrewFiles);
+  const brewBooks = goodBrew.map((e) => {
+    const c = brewFound[e] instanceof Error ? undefined : brewFound[e];
+    return { ...brewBook(e, brewIndex, c), url: brewIndex?.covers[e] ?? c?.cover };
+  });
+  const brewTitles = brewBooks.map((b) => b.title);
+  const brewFan = brewBooks.filter((b): b is typeof b & { url: string } => !!b.url).slice(0, 4);
   const bookLinks = (
     <span className="row small" style={{ gap: 8 }}>
       <span className="muted">{s.sources.length} on</span>
@@ -157,7 +158,7 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           <div className="hd">
             <span className="ic">📚</span>
             <h2>Books</h2>
-            <span className="n">{s.sources.length} on</span>
+            <span className="n">{official.length} on</span>
           </div>
           {ui.showArt && picked.length > 0 && (
             <div className="ts-fan">
@@ -168,7 +169,7 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           )}
           <div className="foot">
             <span className="small muted">
-              {picked.length ? pickedNames.join(', ') + (picked.length > 3 ? ` and ${picked.length - 3} more` : '') : <span style={{ color: 'var(--warn)' }}>No books on. Choose at least one.</span>}
+              {picked.length ? pickedNames.join(', ') + (picked.length > 3 ? ` and ${picked.length - 3} more` : '') : s.sources.length ? 'Homebrew only' : <span style={{ color: 'var(--warn)' }}>No books on. Choose at least one.</span>}
             </span>
             <button className="btn secondary" onClick={() => setPop('books')}>
               Choose books
@@ -182,15 +183,32 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
             <h2>Homebrew</h2>
             <span className="n">{s.homebrew.length ? `${s.homebrew.length} added` : 'none'}</span>
           </div>
-          <p className="small muted" style={{ margin: '0 0 14px' }}>
-            {s.homebrew.length ? s.homebrew.map(homebrewLabel).join(', ') : 'Homebrew and third-party books from the 5etools homebrew collection, or any link to a homebrew file.'}
-          </p>
+          {ui.showArt && brewFan.length > 0 && (
+            <div className="ts-fan">
+              {brewFan.map((b) => (
+                <Art key={b.entry} className="pc" art={{ url: b.url }} show mono={b.title} />
+              ))}
+            </div>
+          )}
           <div className="foot">
-            <span className="spacer" />
-            <button className="btn secondary" onClick={() => setPop('brew')}>
-              {s.homebrew.length ? 'Manage homebrew' : 'Add homebrew'}
+            <span className="small muted">{brewTitles.length ? brewTitles.slice(0, 2).join(', ') + (brewTitles.length > 2 ? ` and ${brewTitles.length - 2} more` : '') : failedBrew.length ? '' : 'No homebrew yet'}</span>
+            <button className="btn secondary" onClick={() => openBrew()}>
+              {s.homebrew.length ? 'Manage' : 'Add homebrew'}
             </button>
           </div>
+          {failedBrew.length > 0 && (
+            <div className="hb-failed">
+              <span>
+                {failedBrew.length} book{failedBrew.length === 1 ? '' : 's'} couldn’t be opened
+              </span>
+              <button className="link" onClick={() => openBrew(failedBrew[0])}>
+                Fix
+              </button>
+              <button className="link" onClick={() => setHomebrew(s.homebrew.filter((e) => !failedBrew.includes(e)))}>
+                Remove
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="panel ts-card wide">
@@ -329,17 +347,17 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
       )}
 
       {pop === 'brew' && (
-        <Popup
-          title="Homebrew"
+        <HomebrewPopup
+          homebrew={s.homebrew}
+          files={s.homebrewFiles}
+          onChange={setHomebrew}
+          onReload={onBrewReload}
           onClose={closePop}
-          foot={
-            <button className="btn" onClick={closePop}>
-              Done
-            </button>
-          }
-        >
-          <HomebrewPanel homebrew={s.homebrew} onChange={setHomebrew} sources={data.sources} loading={loadingBrew} errors={data.brewErrors ?? []} />
-        </Popup>
+          loading={loadingBrew}
+          failed={failedBrew}
+          start={fixing}
+          showArt={ui.showArt}
+        />
       )}
     </div>
   );

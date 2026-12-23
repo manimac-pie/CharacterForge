@@ -40,15 +40,44 @@ async function pinToRelease(url: string, defaultUrl: string, repo: string): Prom
 export const resolveDataUrl = (url: string) => pinToRelease(url, DEFAULT_DATA_URL, '5etools-mirror-3/5etools-src');
 export const resolveImageUrl = (url: string) => pinToRelease(url, DEFAULT_IMAGE_URL, '5etools-mirror-3/5etools-img');
 
-/** A homebrew entry in settings is either a path inside the homebrew repo ("collection/Avantris; Crooked Moon.json") or a full URL. */
+/**
+ * A homebrew entry in settings is a path inside the homebrew repo ("collection/Avantris; Crooked Moon.json"), a full URL,
+ * or a file the user uploaded: "upload:<hash>/<file name>", whose contents are kept in settings.homebrewFiles.
+ */
 export function homebrewUrl(entry: string): string {
   if (/^https?:\/\//i.test(entry)) return entry;
   return HOMEBREW_URL + entry.split('/').map(encodeURIComponent).join('/');
 }
 
+const UPLOAD = 'upload:';
+export const isUploadedBrew = (entry: string) => entry.startsWith(UPLOAD);
+
+/** The entry for an uploaded file. The hash of its text tells a changed file from the one already loaded. */
+export function uploadedBrewEntry(fileName: string, text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${UPLOAD}${(h >>> 0).toString(36)}/${fileName.replace(/\//g, '_')}`;
+}
+
 export function homebrewLabel(entry: string): string {
-  const file = decodeURIComponent(entry.split('/').pop() ?? entry).replace(/\.json$/i, '');
-  return file;
+  // A 5etools share link saved as if it were a file.
+  if (/loadexthomebrew/i.test(entry)) return '5etools link';
+  const file = entry.split('/').pop() ?? entry;
+  let name = file;
+  if (!isUploadedBrew(entry)) {
+    try {
+      name = decodeURIComponent(file);
+    } catch {
+      /* a "%" that isn't an escape: show it as it is */
+    }
+  }
+  return name.replace(/\.json$/i, '');
+}
+
+/** Does this parsed JSON hold anything a character can use? (Not a character file, not some other JSON.) */
+export function isHomebrewJson(json: unknown): boolean {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return false;
+  return Object.entries(json).some(([k, v]) => Array.isArray(v) && v.length > 0 && (k in BREW_TARGETS || BREW_EXTRA_KEYS.includes(k)));
 }
 
 export interface SourceInfo {
@@ -101,6 +130,8 @@ export interface GameData {
   glossary?: Map<string, Any>;
   /** Homebrew files that failed to load. */
   brewErrors?: string[];
+  /** The settings entries of those files. */
+  brewFailed?: string[];
   /** 5etools release the official data came from (e.g. "v2.42.0"); unset for a custom data URL or the `main` fallback. */
   version?: string;
   /** The default image URL pinned to the latest 5etools-img release (unset if it couldn't be looked up). */
@@ -189,7 +220,8 @@ export function parseSubclassFeatureRef(ref: string) {
 
 const byNameSource = (t: Any, c: Any) => t.name === c.name && t.source === c.source;
 
-export async function loadGameData(dataUrl: string, onProgress: Progress = () => {}, homebrew: string[] = []): Promise<GameData> {
+/** `uploads`: the contents of uploaded homebrew files, by entry (settings.homebrewFiles). */
+export async function loadGameData(dataUrl: string, onProgress: Progress = () => {}, homebrew: string[] = [], uploads: Record<string, unknown> = {}): Promise<GameData> {
   const [{ url: base, version }, img] = await Promise.all([resolveDataUrl(dataUrl), resolveImageUrl(DEFAULT_IMAGE_URL)]);
   const [classIndex, spellIndex] = await Promise.all([getJson(base, 'class/index.json'), getJson(base, 'spells/index.json')]);
   const files: string[] = [
@@ -229,6 +261,7 @@ export async function loadGameData(dataUrl: string, onProgress: Progress = () =>
   const raw: Record<string, any> = {};
   const brews: { entry: string; json: any }[] = [];
   const brewErrors: string[] = [];
+  const brewFailed: string[] = [];
   await Promise.all([
     ...files.map(async (f) => {
       raw[f] = await getJson(base, f, optional.has(f));
@@ -237,8 +270,9 @@ export async function loadGameData(dataUrl: string, onProgress: Progress = () =>
     }),
     ...homebrew.map(async (entry) => {
       try {
-        brews.push({ entry, json: await fetchJson(homebrewUrl(entry)) });
+        brews.push({ entry, json: isUploadedBrew(entry) ? uploadedJson(entry, uploads) : await fetchJson(homebrewUrl(entry)) });
       } catch (e) {
+        brewFailed.push(entry);
         brewErrors.push(`${homebrewLabel(entry)}: ${e instanceof Error ? e.message : String(e)}`);
       }
       done++;
@@ -253,10 +287,21 @@ export async function loadGameData(dataUrl: string, onProgress: Progress = () =>
   const data = processRaw(merged);
   data.sources.push(...brewSources);
   data.brewErrors = brewErrors;
+  data.brewFailed = brewFailed;
   data.version = version;
   if (img.version) data.defaultImageUrl = img.url;
   return data;
 }
+
+function uploadedJson(entry: string, uploads: Record<string, unknown>): unknown {
+  const json = uploads[entry];
+  if (!json || typeof json !== 'object') throw new Error('the uploaded file isn’t saved with this character. Upload it again in Settings.');
+  // A copy: building the data adds properties to its entries, and the original is saved with the character.
+  return structuredClone(json);
+}
+
+/** Homebrew keys handled outside BREW_TARGETS (see mergeBrew). */
+const BREW_EXTRA_KEYS = ['spell', 'class', 'classFeature', 'subclass', 'subclassFeature', 'classFluff', 'subclassFluff'];
 
 /** Where each homebrew key goes in the official file layout. */
 const BREW_TARGETS: Record<string, [string, string]> = {

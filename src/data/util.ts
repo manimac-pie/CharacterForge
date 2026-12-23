@@ -50,6 +50,11 @@ export function sameRef(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
+/** Escapes text so it matches itself literally inside a RegExp (names from the data can hold "(" or "+"). */
+export function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function lcKey(name: string, source: string): string {
   return `${name}|${source}`.toLowerCase();
 }

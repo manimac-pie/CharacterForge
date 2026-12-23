@@ -10,11 +10,11 @@
 import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclassFeatureKey } from '../data/loader';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
-import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
+import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, escapeRegExp, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
 import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
 import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps } from './spellcasting';
-import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
+import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants, picksNeeded } from './types';
 import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
 import { equipmentChoices, type StartingGear } from './equipment';
@@ -87,7 +87,7 @@ function addSpec(ctx: Ctx, spec: ChoiceSpec): string[] {
   if (!spec.options.length || spec.count <= 0) return [];
   ctx.specs.push(spec);
   const vals = selected(ctx, spec);
-  if (!spec.optional && vals.filter(Boolean).length < Math.min(spec.count, spec.options.filter((o) => !o.disabled).length)) {
+  if (!spec.optional && vals.filter(Boolean).length < picksNeeded(spec)) {
     ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${spec.label}`, spec: spec.id });
   }
   return vals;
@@ -933,7 +933,7 @@ export function variantOptions(race: Any): { value: string; label: string; entit
     value: v.name,
     label:
       String(v.name)
-        .replace(new RegExp(`^${race.name}[;,]?\\s*`), '')
+        .replace(new RegExp(`^${escapeRegExp(race.name)}[;,]?\\s*`), '')
         .replace(/^\((.*)\)$/, '$1') || v.name,
     entity: v,
   }));

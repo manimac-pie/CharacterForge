@@ -14,6 +14,8 @@ import { TermPopover } from './ui/TermPopover';
 import { STEPS, Wizard } from './ui/Wizard';
 
 type Screen = 'home' | 'settings' | 'wizard';
+/** The homebrew being edited in Settings. */
+export type BrewDraft = Pick<Settings, 'homebrew' | 'homebrewFiles'>;
 export type WizardStep = StepId | 'review';
 
 export default function App() {
@@ -37,8 +39,10 @@ export default function App() {
 
   const dataUrl = char?.settings.dataUrl ?? draftSettings.dataUrl;
   // While Settings is open, load the homebrew being edited there so its books can be picked immediately.
-  const [brewDraft, setBrewDraft] = useState<string[] | null>(null);
-  const activeBrew = (screen === 'settings' && brewDraft) || char?.settings.homebrew || draftSettings.homebrew || [];
+  const [brewDraft, setBrewDraft] = useState<BrewDraft | null>(null);
+  const brewFrom: BrewDraft = (screen === 'settings' && brewDraft) || char?.settings || draftSettings;
+  const activeBrew = brewFrom.homebrew ?? [];
+  // Uploaded files' entries carry a hash of their contents, so the key changes when a file does.
   const dataKey = `${dataUrl}\n${activeBrew.join('\n')}`;
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -48,13 +52,14 @@ export default function App() {
     setLoadError(null);
     setDataLoading(true);
     // Keep showing the current data while homebrew loads; official files are cached.
-    loadGameData(dataUrl, (done, total) => !cancelled && setProgress({ done, total }), activeBrew)
+    loadGameData(dataUrl, (done, total) => !cancelled && setProgress({ done, total }), activeBrew, brewFrom.homebrewFiles)
       .then((d) => {
         if (cancelled) return;
         setData(d);
         setLoadedUrl(dataKey);
         setDataLoading(false);
-        if (d.brewErrors?.length) setBanner({ kind: 'warn', text: "Some homebrew couldn't be loaded:", notes: d.brewErrors });
+        // Settings shows this on its Homebrew card.
+        if (d.brewErrors?.length && screen !== 'settings') setBanner({ kind: 'warn', text: "Some homebrew couldn't be loaded:", notes: d.brewErrors });
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -66,7 +71,7 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataKey, loadedUrl]);
-  const onBrewChange = useCallback((list: string[]) => setBrewDraft(list), []);
+  const onBrewChange = useCallback((brew: BrewDraft) => setBrewDraft(brew), []);
 
   const settings = char?.settings ?? draftSettings;
   const view = useMemo(() => (data ? makeView(data, settings) : null), [data, settings]);
@@ -161,7 +166,10 @@ export default function App() {
     <div className={`app ${mode}`}>
       <header className="topbar">
         <button className="brand" onClick={() => setScreen('home')}>
-          <span className="logo">✦</span>Character Forge
+          <span className="logo">
+            <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" />
+          </span>
+          Character Forge
         </button>
         {(char || screen === 'settings') && <span className="ed">{editionLabel}</span>}
         {screen === 'wizard' && char && (
@@ -256,6 +264,7 @@ export default function App() {
           }}
           onBrewChange={onBrewChange}
           loadingBrew={dataLoading}
+          onBrewReload={() => setLoadedUrl('')}
         />
       ) : screen === 'home' || !data ? (
         <Home

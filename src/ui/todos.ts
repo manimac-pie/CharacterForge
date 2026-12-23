@@ -1,4 +1,5 @@
 import type { WizardStep } from '../App';
+import { escapeRegExp } from '../data/util';
 import { useApp } from './context';
 import { focusChoice } from './focus';
 
@@ -11,8 +12,6 @@ export interface Todo {
   go: () => void;
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * Shorter labels: "Rogue 1: Weapon Mastery: Choose 2 kinds of weapons for Weapon Mastery" → "Weapon Mastery: choose 2 kinds of weapons".
  * The class name is kept only when the character has more than one class.
@@ -21,7 +20,7 @@ export function shortTodo(text: string, classNames: string[]): string {
   let t = text.replace(/: starting proficiencies(?=:)/i, '');
   let who = '';
   for (const n of classNames) {
-    const m = new RegExp(`^${esc(n)}(?: \\d+)?: `).exec(t);
+    const m = new RegExp(`^${escapeRegExp(n)}(?: \\d+)?: `).exec(t);
     if (m) {
       who = n;
       t = t.slice(m[0].length);

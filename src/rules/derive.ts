@@ -3,7 +3,7 @@ import { type SpeciesSheetNotes, type SpeciesUnlock, speciesSheetNotes, speciesU
 import { customEntity } from '../data/customItem';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
-import { ABILITIES, type Ability, type Any, SKILLS, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
+import { ABILITIES, type Ability, type Any, SKILLS, escapeRegExp, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
 import type { Character, InventoryItem } from '../model/character';
 import { levelIndexInfo } from '../model/levels';
 import { type Analysis, analyze, preparesOwn } from './analyze';
@@ -319,7 +319,7 @@ export function derive(char: Character, view: DataView): Sheet {
 
   // Lines
   const classLine = a.classes.map((c) => `${c.cls.name} ${c.level}${c.sub ? ` (${c.sub.shortName ?? c.sub.name})` : ''}`).join(' / ');
-  const variantName = sp?._subraceName ?? (sp?._versionOf ? String(sp.name).replace(new RegExp(`^${sp._versionOf}[;,]?\\s*`), '') : '');
+  const variantName = sp?._subraceName ?? (sp?._versionOf ? String(sp.name).replace(new RegExp(`^${escapeRegExp(sp._versionOf)}[;,]?\\s*`), '') : '');
   const speciesLine = sp ? `${a.speciesBase?.name ?? sp.name}${variantName ? ` (${variantName})` : ''}` : '';
   const feats = g.feats.map((f) => view.findFeat(f.ref)).filter(Boolean) as Any[];
 

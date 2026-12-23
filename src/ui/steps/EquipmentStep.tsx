@@ -3,6 +3,7 @@ import { rollDice } from '../../data/util';
 import { COIN_KINDS, startingCoins } from '../../rules/derive';
 import { useApp } from '../context';
 import { ItemPic } from '../ItemPic';
+import { NumberField } from '../NumberField';
 import { StepChoices } from './common';
 import { CustomItems } from './CustomItems';
 import { ItemBrowser, useExtraItems } from './ItemBrowser';
@@ -126,13 +127,7 @@ export function EquipmentStep() {
           {COIN_KINDS.map((k) => (
             <label className="field" key={k}>
               {k.toUpperCase()}
-              <input
-                className="input"
-                type="number"
-                min={0}
-                value={sheet.coins[k]}
-                onChange={(e) => setCoin(k, Math.max(0, Number(e.target.value) || 0))}
-              />
+              <NumberField className="input" value={sheet.coins[k]} emptyValue={0} onChange={(n) => setCoin(k, n ?? 0)} />
             </label>
           ))}
         </div>

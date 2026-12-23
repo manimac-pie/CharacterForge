@@ -274,7 +274,9 @@ export async function embedCharacter(doc: PDFDocument, char: Character, sheet: S
     modificationDate: new Date(),
   });
   try {
-    (doc as any).getInfoDict().set(PDFName.of(INFO_KEY), PDFHexString.fromText(json));
+    // A second copy for readers that drop attachments. Written as hex, uploaded homebrew would add about twice its size, so it's left out here.
+    const lean = char.settings.homebrewFiles ? characterToJson({ ...char, settings: { ...char.settings, homebrewFiles: undefined } }, sheet) : json;
+    (doc as any).getInfoDict().set(PDFName.of(INFO_KEY), PDFHexString.fromText(lean));
   } catch {
     /* ignore */
   }

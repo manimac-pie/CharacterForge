@@ -48,6 +48,11 @@ export interface ChoiceSpec {
   kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item';
 }
 
+/** Picks a choice needs to be complete: its count, or fewer when not enough options can still be picked (the rest are greyed out). */
+export function picksNeeded(spec: ChoiceSpec): number {
+  return Math.min(spec.count, spec.options.filter((o) => !o.disabled).length);
+}
+
 export interface FeatureEntry {
   name: string;
   source: string; // display label: "Fighter 3", "Species", "Feat"

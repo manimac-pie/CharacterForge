@@ -39,6 +39,10 @@ describe.runIf(process.env.INTEGRATION)('proficiencies do not stack', () => {
     const [l1, l6] = specs();
     expect(l1.options.find((o) => o.value === 'arcana')?.detail).toBe('not proficient');
     expect(l1.options.find((o) => o.value === 'stealth')?.disabled).toBeFalsy();
+    // Only proficient skills are listed.
+    const skilled = derive(c, view).analysis.grants.skills;
+    expect(l1.options.filter((o) => !o.hidden && !skilled.has(o.value)).map((o) => o.value).filter((v) => !/tools/i.test(v))).toEqual([]);
+    expect(l1.options.some((o) => o.hidden)).toBe(true);
     c.choices[l1.id] = ['stealth', 'acrobatics'];
     const l6b = specs().find((x) => x.id === l6.id)!;
     expect(l6b.options.find((o) => o.value === 'stealth')?.disabled).toBe(true);

@@ -14,7 +14,7 @@ import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, l
 import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
 import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps } from './spellcasting';
-import { type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
+import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants } from './types';
 import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
 import { equipmentChoices, type StartingGear } from './equipment';
@@ -96,12 +96,29 @@ function addSpec(ctx: Ctx, spec: ChoiceSpec): string[] {
 const abilityOptions = (from: readonly string[] = ABILITIES): Option[] =>
   from.map((a) => ({ value: a, label: ABILITY_NAMES[a as Ability] ?? a }));
 
-function describeAbilitySet(set: Any): string {
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+
+/** What a set's "choose" part asks for: the abilities to pick from and the amount each pick gets. */
+function increaseOf(set: Any, id: string): AbilityIncrease | undefined {
+  const ch = set.choose;
+  if (!ch) return undefined;
+  const from: string[] = ch.weighted?.from ?? ch.from ?? [...ABILITIES];
+  const weights: number[] = ch.weighted?.weights ?? Array(ch.count ?? 1).fill(ch.amount ?? 1);
+  return { id, weights, from, all: weights.length >= from.length && weights.every((w) => w === weights[0]) };
+}
+
+/** "+2 to one ability", "+1 to all three", "+2 and +1". `list`: also name the abilities. */
+function describeAbilitySet(set: Any, list: boolean): string {
   const parts: string[] = [];
   for (const a of ABILITIES) if (typeof set[a] === 'number') parts.push(`${a.toUpperCase()} ${set[a] >= 0 ? '+' : ''}${set[a]}`);
-  const ch = set.choose;
-  if (ch?.weighted) parts.push(ch.weighted.weights.map((w: number) => `+${w}`).join(' / ') + (ch.weighted.from.length < 6 ? ` (${ch.weighted.from.map((x: string) => x.toUpperCase()).join(', ')})` : ''));
-  else if (ch) parts.push(`+${ch.amount ?? 1} to ${ch.count ?? 1} of ${(ch.from ?? ABILITIES).map((x: string) => x.toUpperCase()).join('/')}`);
+  const inc = increaseOf(set, '');
+  if (inc) {
+    const { weights, from, all } = inc;
+    const n = COUNT_WORDS[weights.length] ?? weights.length;
+    const same = weights.every((w) => w === weights[0]);
+    const what = !same ? weights.map((w) => `+${w}`).join(' and ') : all ? `+${weights[0]} to all ${n}` : `+${weights[0]} to ${n} ${weights.length === 1 ? 'ability' : 'abilities'}`;
+    parts.push(what + (list ? ` (${from.map((x) => x.toUpperCase()).join(', ')})` : ''));
+  }
   return parts.join(', ') || 'No increase';
 }
 
@@ -111,14 +128,15 @@ function abilityChoices(ctx: Ctx, id: string, step: StepId, section: string, set
   if (!Array.isArray(sets) || !sets.length) return [];
   let set = sets[0];
   if (sets.length > 1) {
+    const pools = new Set(sets.map((s) => increaseOf(s, '')?.from.join() ?? ''));
     const alt = addSpec(ctx, {
       id: `${id}:alt`,
       step,
       section,
-      label: 'Choose how to increase your ability scores',
+      label: 'Increase your ability scores',
       count: 1,
       kind: 'alt',
-      options: sets.map((s, i) => ({ value: String(i), label: describeAbilitySet(s) })),
+      options: sets.map((s, i) => ({ value: String(i), label: describeAbilitySet(s, pools.size > 1), increase: increaseOf(s, `${id}:pick`) })),
     });
     if (!alt.length) return [];
     set = sets[Number(alt[0])];
@@ -127,11 +145,10 @@ function abilityChoices(ctx: Ctx, id: string, step: StepId, section: string, set
   for (const a of ABILITIES) if (typeof set[a] === 'number') ctx.g.abilityBonus.push({ ability: a, amount: set[a], from, cap });
   const ch = set.choose;
   // Nothing to decide when every listed ability gets the same bonus (2024 backgrounds: +1/+1/+1 to its three abilities).
-  const pool: string[] = ch?.weighted?.from ?? ch?.from ?? ABILITIES;
-  const sameAmounts: number[] | undefined = ch?.weighted ? ch.weighted.weights : ch ? Array(ch.count ?? 1).fill(ch.amount ?? 1) : undefined;
-  if (sameAmounts && sameAmounts.length >= pool.length && sameAmounts.every((w) => w === sameAmounts[0])) {
-    for (const a of pool) {
-      ctx.g.abilityBonus.push({ ability: a as Ability, amount: sameAmounts[0], from, cap });
+  const inc = increaseOf(set, `${id}:pick`);
+  if (inc?.all) {
+    for (const a of inc.from) {
+      ctx.g.abilityBonus.push({ ability: a as Ability, amount: inc.weights[0], from, cap });
       picked.push(a as Ability);
     }
   } else if (ch?.weighted) {
@@ -450,6 +467,7 @@ function finalizeProficiencies(ctx: Ctx) {
       o.detail = unskilled ? 'not proficient' : others.length ? `already has Expertise (${others[0].label})` : undefined;
       if (!mine.has(o.value)) {
         o.disabled = !!o.detail;
+        o.hidden = unskilled;
         continue;
       }
       const first = others.find((r) => earlier(r.owner, spec.id));
@@ -1412,8 +1430,8 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
       vals.forEach((r) => addFeat(ctx, r, specId, 'class', section));
     } else {
       const modeOpts: Option[] = [
-        { value: 'asi2', label: '+2 to one ability score' },
-        { value: 'asi11', label: '+1 to two ability scores' },
+        { value: 'asi2', label: '+2 to one ability', increase: { id: `${base}:abil`, weights: [2], from: [...ABILITIES] } },
+        { value: 'asi11', label: '+1 to two abilities', increase: { id: `${base}:abil`, weights: [1, 1], from: [...ABILITIES] } },
       ];
       if (ctx.char.settings.feats) modeOpts.push({ value: 'feat', label: 'Take a feat instead' });
       const mode = addSpec(ctx, { id: base, step: 'class', section, label: 'Ability Score Improvement', count: 1, kind: 'alt', options: modeOpts })[0];

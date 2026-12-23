@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { type GameData, type SourceInfo, homebrewLabel } from '../data/loader';
-import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, type HpMethod, type Settings, switchEdition } from '../model/settings';
+import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, HP_METHOD_LABELS, type HpMethod, type Settings, switchEdition } from '../model/settings';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
 import { HomebrewPanel } from './HomebrewPanel';
@@ -212,9 +212,11 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
             <label className="opt">
               <b>HP when leveling up</b>
               <select className="input" value={s.hpMethod} onChange={(e) => set('hpMethod', e.target.value as HpMethod)}>
-                <option value="average">Average</option>
-                <option value="roll">Roll</option>
-                <option value="max">Maximum</option>
+                {(Object.keys(HP_METHOD_LABELS) as HpMethod[]).map((m) => (
+                  <option key={m} value={m}>
+                    {HP_METHOD_LABELS[m]}
+                  </option>
+                ))}
               </select>
             </label>
             {s.edition === '2014' && (
@@ -241,7 +243,7 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
 
       <div className="ts-bar">
         <span className="sum">
-          <b>{s.edition} rules</b> · {s.sources.length} book{s.sources.length === 1 ? '' : 's'} · {ABILITY_METHOD_LABELS[s.abilityMethod].split(' (')[0]} · {{ average: 'Average', roll: 'Rolled', max: 'Maximum' }[s.hpMethod]} HP
+          <b>{s.edition} rules</b> · {s.sources.length} book{s.sources.length === 1 ? '' : 's'} · {ABILITY_METHOD_LABELS[s.abilityMethod].split(' (')[0]} · {{ average: 'Average', roll: 'Rolled', max: 'Maximum', manual: 'Manual' }[s.hpMethod]} HP
         </span>
         <span className="spacer" />
         <button className="btn secondary" onClick={() => onCancel(s)}>

@@ -20,7 +20,7 @@ export interface ClassPick {
 /** One entry per character level, in the order the levels were taken. */
 export interface LevelEntry {
   cls: string; // class ref
-  /** HP rolled for this level (ignored for level 1 and when hpMethod isn't "roll"). */
+  /** The hit die result for this level: rolled (not used at level 1) or typed in with the "manual" HP method. */
   hp?: number;
 }
 

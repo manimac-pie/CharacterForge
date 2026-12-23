@@ -4,7 +4,9 @@ export type Edition = '2014' | '2024';
 /** 2014 rules = 5e, 2024 rules = 5.5e. */
 export const EDITION_LABELS: Record<Edition, string> = { '2014': '5e', '2024': '5.5e' };
 export type AbilityMethod = 'pointbuy' | 'standard' | 'roll' | 'manual';
-export type HpMethod = 'average' | 'roll' | 'max';
+export type HpMethod = 'average' | 'roll' | 'max' | 'manual';
+
+export const HP_METHOD_LABELS: Record<HpMethod, string> = { average: 'Average', roll: 'Roll', max: 'Maximum', manual: 'Manual' };
 
 export interface Settings {
   edition: Edition;

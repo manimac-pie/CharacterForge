@@ -34,11 +34,11 @@ export function AppliedList({ items, title = 'Applied automatically' }: { items:
   if (!items.length) return null;
   return (
     <div className="applied">
-      <div className="xs muted">{title}</div>
+      <div className="subq">{title}</div>
       <ul>
         {items.map((a, i) => (
           <li key={i}>
-            ✦ {a.text} <span className="muted xs">· {a.from.replace(/^.*?: /, '')}</span>
+            {a.text} <span className="muted">{a.from.replace(/^.*?: /, '')}</span>
           </li>
         ))}
       </ul>

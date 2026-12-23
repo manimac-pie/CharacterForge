@@ -69,7 +69,10 @@ export function AbilitiesStep() {
               <th style={{ textAlign: 'center' }}>Base</th>
               <th style={{ textAlign: 'center' }}>Bonuses</th>
               <th style={{ textAlign: 'center' }}>Score</th>
-              <th style={{ textAlign: 'center' }}>Modifier</th>
+              <th style={{ textAlign: 'center' }}>
+                <span className="long">Modifier</span>
+                <span className="short">Mod</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -78,7 +81,10 @@ export function AbilitiesStep() {
               return (
                 <tr key={ab}>
                   <td>
-                    <b>{ABILITY_NAMES[ab]}</b>
+                    <b className="long">{ABILITY_NAMES[ab]}</b>
+                    <b className="short" title={ABILITY_NAMES[ab]}>
+                      {ab.toUpperCase()}
+                    </b>
                   </td>
                   <td className="num">
                     {method === 'pointbuy' && (

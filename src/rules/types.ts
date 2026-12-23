@@ -7,10 +7,24 @@ export interface Option {
   label: string;
   detail?: string;
   disabled?: boolean;
+  /** Can't be picked and isn't worth listing (Expertise in a skill you aren't proficient in). */
+  hidden?: boolean;
   /** Set on a pick that breaks a rule (shown at the choice; the choice doesn't count as finished). */
   problem?: string;
   /** 5etools entity, used to show description. */
   entity?: Any;
+  /** A way to increase ability scores (+2 to one / +1 to two): what picking it leads to, so both can be shown as one choice. */
+  increase?: AbilityIncrease;
+}
+
+export interface AbilityIncrease {
+  /** Id of the choice that holds the picked abilities. */
+  id: string;
+  /** Amount granted to the 1st, 2nd, … pick. */
+  weights: number[];
+  from: string[];
+  /** Every listed ability gets the same bonus: nothing left to pick. */
+  all?: boolean;
 }
 
 export interface ChoiceSpec {

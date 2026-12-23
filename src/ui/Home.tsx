@@ -23,7 +23,7 @@ interface Props {
 
 const EDITIONS: Edition[] = ['2024', '2014'];
 const coverId = (ed: Edition) => (ed === '2024' ? 'XPHB' : 'PHB');
-const HP_LABELS = { average: 'Average HP', roll: 'Rolled HP', max: 'Maximum HP' } as const;
+const HP_LABELS = { average: 'Average HP', roll: 'Rolled HP', max: 'Maximum HP', manual: 'Manual HP' } as const;
 
 export function Home({ ui, view, loading, progress, draft, onEdition, hasCharacter, characterName, onStart, onCustomize, onContinue, onFile }: Props) {
   const [tab, setTab] = useState<'new' | 'continue'>(hasCharacter ? 'continue' : 'new');

@@ -176,7 +176,11 @@ export function derive(char: Character, view: DataView): Sheet {
     const faces = cls?.hd?.faces ?? 8;
     let hp: number;
     let method: string = char.settings.hpMethod;
-    if (i === 0) {
+    const typed = char.levels[i].hp;
+    if (char.settings.hpMethod === 'manual') {
+      hp = typed ?? (i === 0 ? faces : Math.floor(faces / 2) + 1);
+      if (!typed) method = i === 0 ? 'max (not entered)' : 'average (not entered)';
+    } else if (i === 0) {
       hp = faces;
       method = 'max';
     } else if (char.settings.hpMethod === 'max') hp = faces;

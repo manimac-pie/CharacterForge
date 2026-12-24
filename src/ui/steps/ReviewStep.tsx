@@ -8,6 +8,9 @@ import { useApp } from '../context';
 import { focusChoice } from '../focus';
 import { PortraitArt } from '../Summary';
 
+/** The pocket booklet download is hidden for now; set to true to bring it back. */
+const SHOW_POCKET: boolean = false;
+
 export function ReviewStep() {
   const { char, sheet, goStep } = useApp();
   const [busy, setBusy] = useState<'sheet' | 'pocket' | null>(null);
@@ -39,7 +42,11 @@ export function ReviewStep() {
       <div className="panel export">
         <div>
           <h2 style={{ fontSize: 21 }}>{s.warnings.length ? 'Almost there' : 'Ready to download'}</h2>
-          <div className="muted small">Get a full-size sheet, or a pocket booklet to print and fold. Both have your full character inside, so you can upload them again.</div>
+          <div className="muted small">
+            {SHOW_POCKET
+              ? 'Get a full-size sheet, or a pocket booklet to print and fold. Both have your full character inside, so you can upload them again.'
+              : 'Your full character is saved inside the PDF and the JSON, so you can upload either one again.'}
+          </div>
         </div>
         <div className="spacer" />
         <div className="export-opts">
@@ -47,9 +54,11 @@ export function ReviewStep() {
             <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
               ⬇ JSON
             </button>
-            <button className="btn secondary" onClick={() => pdf('pocket')} disabled={!!busy}>
-              {busy === 'pocket' ? 'Building PDF…' : '⬇ Pocket booklet'}
-            </button>
+            {SHOW_POCKET && (
+              <button className="btn secondary" onClick={() => pdf('pocket')} disabled={!!busy}>
+                {busy === 'pocket' ? 'Building PDF…' : '⬇ Pocket booklet'}
+              </button>
+            )}
             <button className="btn" onClick={() => pdf('sheet')} disabled={!!busy}>
               {busy === 'sheet' ? 'Building PDF…' : '⬇ PDF character sheet'}
             </button>
@@ -59,30 +68,36 @@ export function ReviewStep() {
               <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
               Include feature &amp; spell details
             </label>
-            <label className="check xs">
-              <input type="checkbox" checked={insert} onChange={(e) => setInsert(e.target.checked)} />
-              Pocket booklet: notes insert
-            </label>
-            <label className="check xs">
-              Pocket style
-              <select value={design} onChange={(e) => setDesign(e.target.value as PocketDesign)}>
-                <option value="classic">Classic</option>
-                <option value="field">Field notes</option>
-              </select>
-            </label>
+            {SHOW_POCKET && (
+              <>
+                <label className="check xs">
+                  <input type="checkbox" checked={insert} onChange={(e) => setInsert(e.target.checked)} />
+                  Pocket booklet: notes insert
+                </label>
+                <label className="check xs">
+                  Pocket style
+                  <select value={design} onChange={(e) => setDesign(e.target.value as PocketDesign)}>
+                    <option value="classic">Classic</option>
+                    <option value="field">Field notes</option>
+                  </select>
+                </label>
+              </>
+            )}
           </div>
         </div>
       </div>
-      <details className="panel fold-help">
-        <summary>How to fold the pocket booklet</summary>
-        <ol>
-          <li>Print on A4 landscape at 100% / Actual size, on one side. The top row is upside down on purpose.</li>
-          <li>Crease every dashed line, then unfold and cut the red line.</li>
-          <li>Fold in half the long way, push the two ends together so the cut opens into a +, and flatten with the cover on the front.</li>
-          <li>Feature and spell details print as extra booklets that fold the same way.</li>
-          <li>Notes insert: cut the red lines for two inserts (one is a spare) and fold one in a zigzag. Tape the bottom of the booklet's back cover shut, then slide the insert in at the top.</li>
-        </ol>
-      </details>
+      {SHOW_POCKET && (
+        <details className="panel fold-help">
+          <summary>How to fold the pocket booklet</summary>
+          <ol>
+            <li>Print on A4 landscape at 100% / Actual size, on one side. The top row is upside down on purpose.</li>
+            <li>Crease every dashed line, then unfold and cut the red line.</li>
+            <li>Fold in half the long way, push the two ends together so the cut opens into a +, and flatten with the cover on the front.</li>
+            <li>Feature and spell details print as extra booklets that fold the same way.</li>
+            <li>Notes insert: cut the red lines for two inserts (one is a spare) and fold one in a zigzag. Tape the bottom of the booklet's back cover shut, then slide the insert in at the top.</li>
+          </ol>
+        </details>
+      )}
       {err && <div className="warnbox">PDF error: {err}</div>}
       {s.warnings.length > 0 && (
         <details className="warnbox" style={{ marginBottom: 16 }}>

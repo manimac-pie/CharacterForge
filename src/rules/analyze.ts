@@ -17,6 +17,7 @@ import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt
 import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants, picksNeeded } from './types';
 import { isWeaponProficient } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
+import { type TextProfs, traitProfs } from './speciesText';
 import { equipmentChoices, type StartingGear } from './equipment';
 import { CLASS_FEATURE_OVERRIDES, FEAT_OVERRIDES, OPTIONAL_FEATURE_OVERRIDES, SUBCLASS_FEATURE_OVERRIDES, classOverrideKey, subclassOverrideKey, withOverride } from './featureEffects';
 import { type FormulaEnv, applyChanges, isPassive, scaleFromClass } from './foundry';
@@ -361,6 +362,49 @@ function saveProfs(ctx: Ctx, id: string, step: StepId, section: string, blocks: 
   ctx.late.push(() => {
     const got = profChoices(ctx, id, step, section, [fixed.every((a) => ctx.g.saves.has(a as Ability)) ? instead : first], 'save');
     if (got.length) ctx.g.applied.push({ from, text: `Saving throws: ${got.map((a) => a.toUpperCase()).join(', ')}` });
+  });
+}
+
+/** One pick across several kinds of proficiency; option values are prefixed "skill:" / "tool:" / "lang:". */
+function mixedProfs(ctx: Ctx, id: string, step: StepId, section: string, label: string, count: number, options: Option[]) {
+  const vals = addSpec(ctx, { id, step, section, label, count, kind: 'generic', options, profCat: 'mixed' });
+  for (const v of vals) {
+    const [t, name] = v.split(':');
+    const cat = t === 'lang' ? 'language' : (t as 'skill' | 'tool');
+    grantSet(ctx.g, cat).add(name);
+    recordProfs(ctx, cat, [name], id, section, step);
+  }
+}
+
+const mixedSkill = (o: Option): Option => ({ ...o, value: `skill:${o.value}`, label: `${o.label} (skill)` });
+const mixedTool = (t: string): Option => ({ value: `tool:${t}`, label: `${titleCase(t)} (tool)` });
+
+/** "Any combination of three skills or tools" (Skilled, Githyanki). */
+function skillToolChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined) {
+  const ch = blocks?.[0]?.choose?.[0];
+  if (!ch) return;
+  const count = ch.count ?? 1;
+  const opts: Option[] = [];
+  if (ch.from?.includes('anySkill')) opts.push(...skillOptions().map(mixedSkill));
+  if (ch.from?.includes('anyTool')) opts.push(...universe(ctx, 'tool', 'anyTool').map(mixedTool));
+  if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: `${l} (language)` })));
+  mixedProfs(ctx, id, step, section, `Choose ${count} ${count === 1 ? 'skill or tool' : 'skills or tools'}`, count, opts);
+}
+
+/** Proficiencies read from a species trait's text (see speciesText.ts). */
+function textProfChoices(ctx: Ctx, id: string, step: StepId, section: string, list: TextProfs[]) {
+  list.forEach(({ mode, parts }, i) => {
+    if (mode === 'or') {
+      const opts = parts.flatMap((p) => {
+        const names = p.choose ? p.choose.from.flatMap((x) => (x.startsWith('any') ? universe(ctx, p.cat, x) : [x])) : p.fixed!;
+        return p.cat === 'skill' ? skillOptions(names).map(mixedSkill) : names.map(mixedTool);
+      });
+      mixedProfs(ctx, `${id}:${i}`, step, section, 'Choose 1 skill or tool', 1, opts);
+    } else
+      parts.forEach((p, j) => {
+        const block = p.choose ? { choose: p.choose } : Object.fromEntries(p.fixed!.map((x) => [x, true]));
+        profChoices(ctx, `${id}:${i}:${j}`, step, section, [block], p.cat);
+      });
   });
 }
 
@@ -710,27 +754,7 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
     recordProfs(ctx, 'save', picked, `${id}:ability:pick`, section, step);
     if (picked.length) ctx.g.applied.push({ from: `${f.name} feat`, text: `Saving throws: ${picked.map((a) => a.toUpperCase()).join(', ')}` });
   } else profChoices(ctx, `${id}:saves`, step, section, f.savingThrowProficiencies, 'save');
-  if (Array.isArray(f.skillToolLanguageProficiencies)) {
-    const ch = f.skillToolLanguageProficiencies[0]?.choose?.[0];
-    if (ch) {
-      const count = ch.count ?? 1;
-      const opts: Option[] = [];
-      if (ch.from?.includes('anySkill')) opts.push(...skillOptions().map((o) => ({ ...o, value: `skill:${o.value}`, label: `${o.label} (skill)` })));
-      if (ch.from?.includes('anyTool')) opts.push(...universe(ctx, 'tool', 'anyTool').map((t) => ({ value: `tool:${t}`, label: `${titleCase(t)} (tool)` })));
-      if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: `${l} (language)` })));
-      const vals = addSpec(ctx, { id: `${id}:stl`, step, section, label: `Choose ${count} skills or tools`, count, kind: 'generic', options: opts, profCat: 'mixed' });
-      for (const v of vals) {
-        const [t, name] = v.split(':');
-        recordProfs(ctx, t === 'lang' ? 'language' : t, [name], `${id}:stl`, section, step);
-      }
-      for (const v of vals) {
-        const [t, name] = v.split(':');
-        if (t === 'skill') ctx.g.skills.add(name);
-        else if (t === 'tool') ctx.g.tools.add(name);
-        else ctx.g.languages.add(name);
-      }
-    }
-  }
+  skillToolChoices(ctx, `${id}:stl`, step, section, f.skillToolLanguageProficiencies);
   if (Array.isArray(f.expertise)) {
     const count = Object.values(f.expertise[0] ?? {}).reduce((s: number, v) => s + (typeof v === 'number' ? v : 1), 0) || 1;
     const vals = addSpec(ctx, { id: `${id}:expertise`, step, section, label: `Choose ${count} skill${count > 1 ? 's' : ''} for Expertise`, count, kind: 'skill', options: skillOptions(), profCat: 'expertise' });
@@ -1013,7 +1037,12 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     if (Array.isArray(species.size) && species.size.length > 1) {
       addSpec(ctx, { id: 'species:size', step: 'species', section: sec, label: 'Choose your size', count: 1, kind: 'generic', options: species.size.map((s: string) => ({ value: s, label: ({ S: 'Small', M: 'Medium', L: 'Large', T: 'Tiny' } as Any)[s] ?? s })) });
     }
-    profChoices(ctx, 'species:skills', 'species', sec, species.skillProficiencies, 'skill');
+    // "Choose 2 of 2" isn't a choice: a slip in the data (2024 Plagueborn: "Deception or Stealth"), so the text decides.
+    const pick = species.skillProficiencies?.length === 1 ? species.skillProficiencies[0].choose : undefined;
+    const slip = pick?.from?.length > 1 && (pick.count ?? 1) >= pick.from.length && (species.entries ?? []).some((e: any) => traitProfs(e).length);
+    const structured = (!!species.skillProficiencies && !slip) || !!species.skillToolLanguageProficiencies;
+    if (!slip) profChoices(ctx, 'species:skills', 'species', sec, species.skillProficiencies, 'skill');
+    skillToolChoices(ctx, 'species:stl', 'species', sec, species.skillToolLanguageProficiencies);
     profChoices(ctx, 'species:langs', 'species', sec, species.languageProficiencies, 'language');
     profChoices(ctx, 'species:tools', 'species', sec, species.toolProficiencies, 'tool');
     profChoices(ctx, 'species:weapons', 'species', sec, species.weaponProficiencies, 'weapon');
@@ -1031,13 +1060,17 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     for (const e of species.entries ?? []) {
       if (!e?.name) continue;
       if (!BORING_TRAITS.has(String(e.name).toLowerCase())) g.features.push({ name: e.name, source: 'Species', entries: e.entries });
+      let inFoundry = false;
       for (const rn of raceNames) {
         const fe = view.data.foundry.raceFeature.get(`${e.name}|${rn}|${base?.source}`.toLowerCase());
         if (fe) {
           applyFoundry(ctx, fe, `species:fd:${e.name}`, 'species', sec, Math.max(1, ctx.totalLevel), e.name);
+          inFoundry = !!(fe.entryData?.skillProficiencies || fe.entryData?.toolProficiencies);
           break;
         }
       }
+      // Skills the data doesn't list, only the book text. Tools it does list aren't granted twice.
+      if (!structured && !inFoundry) textProfChoices(ctx, `species:text:${e.name}`, 'species', sec, traitProfs(e).filter((t) => !species.toolProficiencies || t.parts.every((p) => p.cat === 'skill')));
     }
   }
 

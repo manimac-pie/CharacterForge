@@ -1,6 +1,6 @@
 import type { Ability, Any } from '../data/util';
 
-export type StepId = 'species' | 'class' | 'background' | 'abilities' | 'levels' | 'spells' | 'equipment' | 'details';
+export type StepId = 'species' | 'class' | 'background' | 'abilities' | 'spells' | 'equipment' | 'details';
 
 export interface Option {
   value: string;

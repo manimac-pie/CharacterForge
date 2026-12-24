@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import type { WizardStep } from '../App';
-import { ABILITY_METHOD_LABELS } from '../model/settings';
+import { ABILITY_METHOD_LABELS, type Edition } from '../model/settings';
+import { type WizardStep, stepOrder } from '../model/steps';
 import { useApp } from './context';
 import { StepTodo, StepTodoPhone } from './StepTodo';
 import { Summary } from './Summary';
@@ -13,16 +13,19 @@ import { ReviewStep } from './steps/ReviewStep';
 import { SpeciesStep } from './steps/SpeciesStep';
 import { SpellsStep } from './steps/SpellsStep';
 
-export const STEPS: { id: WizardStep; label: string; icon: string }[] = [
-  { id: 'species', label: 'Species', icon: '✧' },
-  { id: 'class', label: 'Classes & Levels', icon: '⚔' },
-  { id: 'background', label: 'Background', icon: '❖' },
-  { id: 'abilities', label: 'Abilities', icon: '◈' },
-  { id: 'spells', label: 'Spells', icon: '✦' },
-  { id: 'equipment', label: 'Equipment', icon: '⚒' },
-  { id: 'details', label: 'Details', icon: '✎' },
-  { id: 'review', label: 'Review & export', icon: '☰' },
-];
+const STEP_INFO: Record<WizardStep, { label: string; icon: string }> = {
+  species: { label: 'Species', icon: '✧' },
+  class: { label: 'Classes & Levels', icon: '⚔' },
+  background: { label: 'Background', icon: '❖' },
+  abilities: { label: 'Abilities', icon: '◈' },
+  spells: { label: 'Spells', icon: '✦' },
+  equipment: { label: 'Equipment', icon: '⚒' },
+  details: { label: 'Details', icon: '✎' },
+  review: { label: 'Review & export', icon: '☰' },
+};
+
+/** The wizard's pages, in the order of the edition's rulebook. */
+export const stepsFor = (edition: Edition) => stepOrder(edition).map((id) => ({ id, ...STEP_INFO[id] }));
 
 interface Props {
   step: WizardStep;
@@ -36,7 +39,8 @@ interface Props {
 
 export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPinned, openSettings }: Props) {
   const { sheet, char } = useApp();
-  const idx = STEPS.findIndex((s) => s.id === step);
+  const steps = stepsFor(char.settings.edition);
+  const idx = steps.findIndex((s) => s.id === step);
   const warnsFor = (id: WizardStep) => sheet.warnings.filter((w) => w.step === id);
   const isReview = step === 'review';
   const isPinned = pinned && !isReview;
@@ -70,7 +74,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
     <div className={`wiz ${isPinned ? 'pinned' : ''}`}>
       <aside className="rail">
         <nav aria-label="Steps">
-          {STEPS.map((s, i) => {
+          {steps.map((s, i) => {
             const w = warnsFor(s.id).length;
             const cls = s.id === step ? 'cur' : !w && visited(i) ? 'done' : '';
             return (
@@ -99,7 +103,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
 
       <main className="wmain">
         <div className="wm-head">
-          <h1>{STEPS[idx].label}</h1>
+          <h1>{steps[idx].label}</h1>
         </div>
         <div className="step-body">
           {step === 'species' && <SpeciesStep />}
@@ -113,15 +117,15 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         </div>
         <div className="footbar">
           {idx > 0 && (
-            <button className="btn secondary" onClick={() => go(STEPS[idx - 1].id)}>
-              ← {STEPS[idx - 1].label}
+            <button className="btn secondary" onClick={() => go(steps[idx - 1].id)}>
+              ← {steps[idx - 1].label}
             </button>
           )}
           {!isReview && <StepTodo key={step} step={step} />}
           <div className="spacer" />
-          {idx < STEPS.length - 1 && (
-            <button className="btn" onClick={() => go(STEPS[idx + 1].id)}>
-              {STEPS[idx + 1].label} →
+          {idx < steps.length - 1 && (
+            <button className="btn" onClick={() => go(steps[idx + 1].id)}>
+              {steps[idx + 1].label} →
             </button>
           )}
         </div>
@@ -168,16 +172,16 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         {!isReview && <StepTodoPhone key={step} step={step} />}
       </div>
       <nav className="m-nav" aria-label="Step navigation">
-        <button className="btn secondary sm" disabled={idx === 0} onClick={() => go(STEPS[idx - 1].id)} aria-label="Previous step">
+        <button className="btn secondary sm" disabled={idx === 0} onClick={() => go(steps[idx - 1].id)} aria-label="Previous step">
           ←
         </button>
         <div className="dots">
-          {STEPS.map((s) => (
+          {steps.map((s) => (
             <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
           ))}
         </div>
-        {idx < STEPS.length - 1 && (
-          <button className="btn sm" onClick={() => go(STEPS[idx + 1].id)}>
+        {idx < steps.length - 1 && (
+          <button className="btn sm" onClick={() => go(steps[idx + 1].id)}>
             Next →
           </button>
         )}

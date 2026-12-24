@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { WizardStep } from '../App';
+import type { WizardStep } from '../model/steps';
 import { type Todo, useStepTodos } from './todos';
 
 /** The list that pops up above the bar; closes on Escape, an outside click, or after picking an item. */

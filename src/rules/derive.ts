@@ -5,6 +5,7 @@ import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import { ABILITIES, type Ability, type Any, SKILLS, escapeRegExp, mod, parseRef, refOf, signed, titleCase, uniq } from '../data/util';
 import type { Character, InventoryItem } from '../model/character';
+import { byStepOrder } from '../model/steps';
 import { levelIndexInfo } from '../model/levels';
 import { type Analysis, analyze, preparesOwn } from './analyze';
 import { AC_CALCS } from './foundry';
@@ -377,6 +378,6 @@ export function derive(char: Character, view: DataView): Sheet {
     classLine,
     speciesLine,
     backgroundLine: a.background?.name ?? '',
-    warnings: a.warnings,
+    warnings: byStepOrder(a.warnings, char.settings.edition),
   };
 }

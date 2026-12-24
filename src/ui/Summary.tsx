@@ -62,7 +62,7 @@ export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
       <PortraitArt className="portrait" edit />
       <div className="sum-body">
         <div className="sum-name">{char.details.name || 'Unnamed hero'}</div>
-        <div className="muted small">{subtitle || 'Start by choosing a species'}</div>
+        <div className="muted small">{subtitle || `Start by choosing a ${char.settings.edition === '2024' ? 'class' : 'species'}`}</div>
         <div className="abil">
           {ABILITIES.map((a) => (
             <div className="ab" key={a}>

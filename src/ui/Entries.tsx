@@ -4,6 +4,7 @@
  * lists, tables, insets, and inline {@tags}. Linked words (rules, conditions, spells…) open their book text in a popover.
  */
 import { Fragment, type ReactNode, createContext, useContext } from 'react';
+import { refEntity } from '../data/featureRefs';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import type { Any } from '../data/util';
@@ -193,16 +194,17 @@ function Entry({ e, view, depth }: { e: any; view?: DataView; depth: number }): 
       );
     case 'refClassFeature':
     case 'refSubclassFeature':
-    case 'refOptionalfeature': {
-      const r: string = e.classFeature ?? e.subclassFeature ?? e.optionalfeature ?? '';
+    case 'refOptionalfeature':
+    case 'refFeat': {
+      const r: string = e.classFeature ?? e.subclassFeature ?? e.optionalfeature ?? e.feat ?? '';
+      const ent = refEntity(e, view);
       // Options (invocations, maneuvers…) only from the books chosen in Settings.
-      if (e.type === 'refOptionalfeature' && view) {
-        const o = view.findOptionalFeature(r);
-        if (!o || !view.allowed(o)) return null;
-      }
+      if (e.type === 'refOptionalfeature' && view && (!ent || !view.allowed(ent))) return null;
+      const name = r.split('|')[0];
+      if (ent?.entries?.length) return <Entry e={{ type: 'entries', name, entries: ent.entries }} view={view} depth={Math.max(depth, 1)} />;
       return (
         <p>
-          <span className="ename">{r.split('|')[0]}</span>
+          <span className="ename">{name}</span>
         </p>
       );
     }

@@ -449,6 +449,8 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
   const have = prog.reduce((a, p) => a + p.have, 0);
   const need = prog.reduce((a, p) => a + p.need, 0);
   const done = prog.every((p) => p.done);
+  // The folded text describes the options (Primal Order: Magician, Warden): keep it open until one is picked.
+  const describesOptions = all.some((s) => /:opt\d+$/.test(s.id) && isIncomplete(s, char.choices));
   return (
     <div className="feat">
       <div className="fhead">
@@ -467,7 +469,7 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
       )}
       {resource && <FeatureAmount r={resource} />}
       {rest.length > 0 && (
-        <details className="more">
+        <details className="more" open={describesOptions}>
           <summary>More</summary>
           <div className="entries">
             <Entries entries={rest} view={view} optionTables />

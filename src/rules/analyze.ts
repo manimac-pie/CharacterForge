@@ -1059,7 +1059,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   // ---- 2024 origin languages: Common + two standard languages (PHB 2024, "Choose Languages")
   if (is2024) {
     g.languages.add('Common');
-    profChoices(ctx, 'origin:langs', 'background', 'Languages', [{ choose: { from: languageNames(view, 'standard').filter((l) => l !== 'Common'), count: 2 } }], 'language');
+    profChoices(ctx, 'origin:langs', 'species', 'Languages', [{ choose: { from: languageNames(view, 'standard').filter((l) => l !== 'Common'), count: 2 } }], 'language');
   }
 
   // ---- Classes

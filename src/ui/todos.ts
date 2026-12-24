@@ -1,4 +1,4 @@
-import type { WizardStep } from '../App';
+import type { WizardStep } from '../model/steps';
 import { escapeRegExp } from '../data/util';
 import { useApp } from './context';
 import { focusChoice } from './focus';

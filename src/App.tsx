@@ -5,18 +5,17 @@ import { ABILITIES } from './data/util';
 import { ImportError, importJsonText } from './io/json';
 import { type Character, newCharacter, withAbilityMethod } from './model/character';
 import { type Edition, type Settings, defaultSettings, switchEdition } from './model/settings';
+import { type WizardStep, firstStep } from './model/steps';
 import { derive } from './rules/derive';
-import type { StepId } from './rules/types';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
 import { SettingsPage } from './ui/SettingsPage';
 import { TermPopover } from './ui/TermPopover';
-import { STEPS, Wizard } from './ui/Wizard';
+import { Wizard, stepsFor } from './ui/Wizard';
 
 type Screen = 'home' | 'settings' | 'wizard';
 /** The homebrew being edited in Settings. */
 export type BrewDraft = Pick<Settings, 'homebrew' | 'homebrewFiles'>;
-export type WizardStep = StepId | 'review';
 
 export default function App() {
   const [ui, setUi] = useState<UiPrefs>(() => ({
@@ -32,7 +31,7 @@ export default function App() {
   const [char, setCharState] = useState<Character | null>(null);
   const [draftSettings, setDraftSettings] = useState<Settings>(() => defaultSettings('2024'));
   const [screen, setScreen] = useState<Screen>('home');
-  const [step, setStep] = useState<WizardStep>('species');
+  const [step, setStep] = useState<WizardStep>(() => firstStep(draftSettings.edition));
   const [banner, setBanner] = useState<{ kind: 'ok' | 'warn'; text: string; notes?: string[] } | null>(null);
   const [settingsFrom, setSettingsFrom] = useState<'new' | 'edit'>('new');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -99,7 +98,7 @@ export default function App() {
   // Home: Start goes straight into the builder with the home page's settings; Customize opens Settings first.
   const startNew = () => {
     setCharState(newCharacter(draftSettings));
-    setStep('species');
+    setStep(firstStep(draftSettings.edition));
     setScreen('wizard');
     window.scrollTo(0, 0);
   };
@@ -113,7 +112,7 @@ export default function App() {
   const saveSettings = (s: Settings) => {
     if (settingsFrom === 'new' || !char) {
       setCharState(newCharacter(s));
-      setStep('species');
+      setStep(firstStep(s.edition));
       setScreen('wizard');
     } else {
       setCharState({ ...char, settings: s, abilities: withAbilityMethod(char.abilities, s.abilityMethod) });
@@ -159,6 +158,7 @@ export default function App() {
     }
   };
 
+  const steps = stepsFor(settings.edition);
   const mode = ui.dark ? 'dark' : 'light';
   const editionLabel = `${settings.edition} rules · ${settings.sources.length} book${settings.sources.length === 1 ? '' : 's'}`;
 
@@ -174,7 +174,7 @@ export default function App() {
         {(char || screen === 'settings') && <span className="ed">{editionLabel}</span>}
         {screen === 'wizard' && char && (
           <span className="crumb">
-            Step {STEPS.findIndex((x) => x.id === step) + 1} of {STEPS.length} · <b>{STEPS.find((x) => x.id === step)?.label}</b>
+            Step {steps.findIndex((x) => x.id === step) + 1} of {steps.length} · <b>{steps.find((x) => x.id === step)?.label}</b>
           </span>
         )}
         <div className="spacer" />

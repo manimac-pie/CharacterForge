@@ -1,0 +1,92 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * Some species (Relicborn, Dhampir, much homebrew) grant skill or tool proficiencies only in their book text:
+ * "You gain proficiency in the Performance skill or with one kind of Musical Instrument."
+ * This reads those sentences. It's strict on purpose: the whole sentence has to be understood, and anything
+ * temporary, conditional or gained at a later level is left as text.
+ */
+import { stripTags } from '../data/tags';
+import { SKILL_NAMES } from '../data/util';
+
+export interface ProfPart {
+  cat: 'skill' | 'tool';
+  /** Granted outright. */
+  fixed?: string[];
+  /** Picked from a list of names, or 'anySkill' / 'anyTool' / 'anyMusicalInstrument'… */
+  choose?: { from: string[]; count: number };
+}
+
+export interface TextProfs {
+  /** Every part is granted, or (`or`) you pick one thing out of all of them. */
+  mode: 'and' | 'or';
+  parts: ProfPart[];
+}
+
+const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+const NUM = '(?:any )?(a|an|one|two|three|four)';
+const CHOICE = '(?: of your choice)?';
+const GRANT = /^(?:if you don't keep any of those elements or you choose this lineage at character creation, |additionally, |in addition, )?you (?:also )?(?:(?:gain|have) proficiency|are proficient) (?:in|with) (.+)$/;
+const FROM_LIST = new RegExp(`^${NUM} (?:of the following )?skills?${CHOICE}(?:,? (?:chosen )?from(?: among)?(?: the following)?(?: skills)?)?[:,]? (.+)$`);
+const ANY_SKILL = new RegExp(`^${NUM} (?:other |additional )?skills?${CHOICE}$`);
+const ANY_TOOL = new RegExp(`^${NUM} (?:(?:kind|type|set)s? of )?(tool|musical instrument|gaming set|artisan's tool)s?${CHOICE}$`);
+const TOOL_KEYS: Record<string, string> = { tool: 'anyTool', 'musical instrument': 'anyMusicalInstrument', 'gaming set': 'anyGamingSet', "artisan's tool": 'anyArtisansTool' };
+
+/** "the Insight, Perception, or Survival" → the skills and how they're joined; null if any of it isn't a skill. */
+function skillList(text: string): { names: string[]; or: boolean } | null {
+  const names = text
+    .replace(/ skills?$/, '')
+    .split(/,? (?:and|or) |, /)
+    .map((n) => n.replace(/^the /, '').replace(/ skill$/, '').replace(/^\w+ ?\(([\w ]+)\)$/, '$1').trim());
+  const or = / or /.test(text);
+  if (!names.every((n) => SKILL_NAMES.includes(n)) || (or && / and /.test(text))) return null;
+  return { names, or };
+}
+
+function parsePart(text: string): ProfPart | null {
+  let m = ANY_SKILL.exec(text);
+  if (m) return { cat: 'skill', choose: { from: ['anySkill'], count: NUMBERS[m[1]] } };
+  m = ANY_TOOL.exec(text);
+  if (m) return { cat: 'tool', choose: { from: [TOOL_KEYS[m[2]]], count: NUMBERS[m[1]] } };
+  m = FROM_LIST.exec(text);
+  if (m) {
+    const list = skillList(m[2]);
+    return list && list.names.length > NUMBERS[m[1]] ? { cat: 'skill', choose: { from: list.names, count: NUMBERS[m[1]] } } : null;
+  }
+  const list = skillList(text.replace(/^(?:either |your choice of )/, ''));
+  if (!list) return null;
+  return list.or ? { cat: 'skill', choose: { from: list.names, count: 1 } } : { cat: 'skill', fixed: list.names };
+}
+
+/** What one sentence grants, or null when it isn't a plain, permanent skill/tool proficiency. */
+export function parseProfSentence(sentence: string): TextProfs | null {
+  const s = stripTags(sentence).toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+  if (/\buntil\b/.test(s)) return null;
+  const m = GRANT.exec(s);
+  if (!m) return null;
+  const what = m[1].replace(/,? and (?:(?:while )?you|can|have|advantage|do not) .*$/, '');
+  const whole = parsePart(what);
+  if (whole) return { mode: 'and', parts: [whole] };
+  // "the Performance skill or with one kind of musical instrument": two parts, each understood on its own.
+  for (const j of what.matchAll(/,? (and|or) (?:(?:in|with) )?/g)) {
+    const parts = [parsePart(what.slice(0, j.index)), parsePart(what.slice(j.index + j[0].length))];
+    if (!parts[0] || !parts[1]) continue;
+    const mode = j[1] as 'and' | 'or';
+    // "One skill or two tools" isn't a single pick.
+    if (mode === 'or' && parts.some((p) => (p!.choose?.count ?? p!.fixed!.length) !== 1)) return null;
+    return { mode, parts: parts as ProfPart[] };
+  }
+  return null;
+}
+
+/** The proficiencies a species trait's text grants from level 1. */
+export function traitProfs(trait: any): TextProfs[] {
+  const text = (trait?.entries ?? []).filter((e: unknown) => typeof e === 'string').join(' ');
+  const out: TextProfs[] = [];
+  for (const sentence of stripTags(text).split(/(?<=[.!?])\s+/)) {
+    // From here on the trait is about a later level or a temporary effect.
+    if (/\b(?:levels?|until|minutes?|hours?|rounds?)\b/i.test(sentence)) break;
+    const p = parseProfSentence(sentence);
+    if (p) out.push(p);
+  }
+  return out;
+}

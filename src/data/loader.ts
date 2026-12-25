@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { correctBackground, correctFeat, correctRace, correctSubclass, correctSubrace } from './corrections';
 import { expandItemStatblocks } from './itemText';
 import { isMundane, withItemText } from './magicItems';
 import { expandVersions, resolveCopies } from './resolve';
@@ -372,11 +373,11 @@ export function processRaw(raw: Record<string, any>): GameData {
   ];
 
   // Races
-  const races = resolveCopies(get('races.json', 'race'), byNameSource).map((r) => ({ ...r }));
+  const races = resolveCopies(get('races.json', 'race'), byNameSource).map((r) => ({ ...correctRace(r) }));
   const subraces = resolveCopies(
     get('races.json', 'subrace'),
     (t, c) => t.name === c.name && t.source === c.source && t.raceName === c.raceName && t.raceSource === c.raceSource,
-  );
+  ).map(correctSubrace);
   for (const r of races) {
     r.subraces = subraces.filter((s) => s.raceName === r.name && s.raceSource === r.source);
     r.versions = expandVersions(r);
@@ -400,7 +401,7 @@ export function processRaw(raw: Record<string, any>): GameData {
   const resolvedSubclasses = resolveCopies(
     subclasses,
     (t, c) => t.name === c.name && t.source === c.source && t.className === c.className && (t.classSource || 'PHB') === (c.classSource || 'PHB'),
-  );
+  ).map(correctSubclass);
   for (const cf of resolveCopies(cfList, (t, c) => byNameSource(t, c) && t.className === c.className && t.level === c.level)) {
     classFeatures.set(classFeatureKey(cf.name, cf.className, cf.classSource, cf.level, cf.source), cf);
   }
@@ -432,7 +433,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     for (const [k, f] of m) if (JSON.stringify(f.entries ?? []).includes('"statblock"')) m.set(k, { ...f, entries: expandItemStatblocks(f.entries, (n, s) => itemIdx.get(lcKey(n, s)), masteries) });
 
   // Feats: expand _versions (e.g. "Magic Initiate; Cleric") so background refs resolve.
-  const baseFeats = resolveCopies(get('feats.json', 'feat'), byNameSource);
+  const baseFeats = resolveCopies(get('feats.json', 'feat'), byNameSource).map(correctFeat);
   const feats = [...baseFeats];
   for (const f of baseFeats) for (const v of expandVersions(f)) feats.push({ ...v, _isVersion: true });
 
@@ -483,7 +484,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     foundry,
     glossary,
     races,
-    backgrounds: resolveCopies(get('backgrounds.json', 'background'), byNameSource),
+    backgrounds: resolveCopies(get('backgrounds.json', 'background'), byNameSource).map(correctBackground),
     feats,
     optionalFeatures: resolveCopies(get('optionalfeatures.json', 'optionalfeature'), byNameSource),
     classes: resolvedClasses.filter((c) => c.classFeatures),

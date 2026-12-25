@@ -4,7 +4,7 @@ import type { Character } from '../../model/character';
 import type { Sheet } from '../../rules/derive';
 import type { Fonts } from '../pdfReference';
 import type { Run } from '../reference';
-import { type SpellLine, featureBlocks, labelRun, spellLines } from './content';
+import { type SpellLine, attackRows, featureBlocks, labelRun, spellLines } from './content';
 import type { DetailStyle } from './details';
 import { type Draw, G, type Img, K, LEAD, MUTE, type Pen, fitText, para, splitLines } from './pen';
 
@@ -158,13 +158,14 @@ function combatPage(sheet: Sheet): Draw {
     }
     bx(pen, 5, 65, 64.2, 34.6, 'ATTACKS & SPELLCASTING');
     for (const [x, l] of [[7, 'NAME'], [34, 'ATK BONUS'], [47, 'DAMAGE/TYPE']] as const) pen.left(x, 68.2, l, 1.8, { c: MUTE });
-    const rows = Math.max(5, Math.min(9, sheet.attacks.length));
+    const attacks = attackRows(sheet, 7);
+    const rows = Math.max(5, Math.min(9, attacks.length));
     const pitch = 27 / rows;
     const h = pitch - (rows > 6 ? 0.5 : 0.8);
     for (let i = 0; i < rows; i++) {
       const y = 69 + i * pitch;
       for (const [x, w] of [[7, 25.6], [34, 11.6], [47, 20.2]]) pen.p(soft(x, y, w, h, 0.7), 0, '#e6e6e6');
-      const a = sheet.attacks[i];
+      const a = attacks[i];
       if (!a) continue;
       const z = Math.min(2.5, h * 0.8);
       const base = y + h / 2 + z * 0.34;

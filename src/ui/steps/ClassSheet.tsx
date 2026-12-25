@@ -15,15 +15,16 @@ import { Entries, InlineText } from '../Entries';
 
 type View = ReturnType<typeof useApp>['view'];
 
-export function useIsPhone(): boolean {
-  const q = '(max-width: 900px)';
+export const useIsPhone = () => useMedia('(max-width: 900px)');
+
+export function useMedia(q: string): boolean {
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
   useEffect(() => {
     const m = window.matchMedia(q);
     const on = () => setPhone(m.matches);
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
-  }, []);
+  }, [q]);
   return phone;
 }
 
@@ -50,11 +51,12 @@ export function firstPara(entries: any): string | undefined {
 /* ------------------------------------------------------------------ sheet */
 
 /**
- * Slide-up sheet (phones). Art header with ‹ › ✕ (swipe the picture to flip), scrolling body, fixed footer.
- * With `popup` it's a centred popup instead (laptops/PCs), with the ‹ › arrows beside it.
+ * Slide-up sheet (phones): the picture (swipe it to flip), scrolling text, and a fixed footer with ‹ ›.
+ * With `popup` it's a centred popup instead (laptops/PCs), with ‹ › in its footer.
  */
 export function Sheet({
   popup,
+  kind,
   art,
   dim,
   eyebrow,
@@ -63,10 +65,14 @@ export function Sheet({
   pos,
   onPrev,
   onNext,
+  prev,
+  next,
   onClose,
   footer,
   children,
 }: {
+  /** What's shown: how its picture is placed and painted depends on it. */
+  kind: 'class' | 'species' | 'background';
   art?: ArtRef;
   dim?: boolean;
   eyebrow: ReactNode;
@@ -75,6 +81,9 @@ export function Sheet({
   pos?: { i: number; n: number };
   onPrev?: () => void;
   onNext?: () => void;
+  /** The names behind the ‹ › buttons. */
+  prev?: string;
+  next?: string;
   onClose: () => void;
   footer: ReactNode;
   children: ReactNode;
@@ -102,7 +111,7 @@ export function Sheet({
   }, [title]);
   return createPortal(
     <div className={`sheet-back ${popup ? 'popup' : ''}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet ${popup ? 'popup' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`sheet of-${kind} ${popup ? 'popup' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-body" ref={body}>
           <div
             className={`sh-hero ${dim ? 'dim' : ''}`}
@@ -120,16 +129,6 @@ export function Sheet({
             <button className="ibtn x" onClick={onClose} aria-label="Close">
               ✕
             </button>
-            {!popup && (
-              <>
-                <button className="ibtn prev" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
-                  ‹
-                </button>
-                <button className="ibtn next" onClick={onNext} disabled={!onNext} aria-label="Next">
-                  ›
-                </button>
-              </>
-            )}
             <div className="sh-title">
               <div className="eyebrow">
                 {eyebrow}
@@ -147,18 +146,16 @@ export function Sheet({
           </div>
           <div className="sh-content">{children}</div>
         </div>
-        <div className="sheet-foot">{footer}</div>
+        <div className="sheet-foot">
+          <button className="flip prev" onClick={onPrev} disabled={!onPrev} aria-label={`Previous${prev ? `: ${prev}` : ''}`}>
+            <i>‹</i> <span>{prev}</span>
+          </button>
+          <div className="mid">{footer}</div>
+          <button className="flip next" onClick={onNext} disabled={!onNext} aria-label={`Next${next ? `: ${next}` : ''}`}>
+            <span>{next}</span> <i>›</i>
+          </button>
+        </div>
       </div>
-      {popup && (
-        <>
-          <button className="flip prev" onClick={onPrev} disabled={!onPrev} aria-label="Previous">
-            ‹
-          </button>
-          <button className="flip next" onClick={onNext} disabled={!onNext} aria-label="Next">
-            ›
-          </button>
-        </>
-      )}
     </div>,
     // inside .app so the light/dark theme variables apply
     document.querySelector('.app') ?? document.body,

@@ -15,7 +15,7 @@ const PROPERTY_CODES: Record<string, string> = {
 };
 
 /** The property codes on a weapon ("F|XPHB" → "F"). */
-const weaponProps = (w: Any): string[] => (w.property ?? []).map((p: Any) => String(typeof p === 'string' ? p : p?.uid ?? '').split('|')[0].toUpperCase());
+export const weaponProps = (w: Any): string[] => (w.property ?? []).map((p: Any) => String(typeof p === 'string' ? p : p?.uid ?? '').split('|')[0].toUpperCase());
 
 /**
  * "martial weapons that have the finesse or light property" (2024 Rogue, Bard…)

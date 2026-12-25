@@ -30,6 +30,12 @@ export function spellLines(sheet: Sheet): Map<number, SpellLine[]> {
   return out;
 }
 
+/** The attacks to print. A plain punch, which everyone has, gives way when there are more than fit at full size. */
+export function attackRows(sheet: Sheet, room: number): Sheet['attacks'] {
+  if (sheet.attacks.length <= room) return sheet.attacks;
+  return sheet.attacks.filter((a) => !(a.unarmed && a.name === 'Unarmed Strike' && !/\dd\d/.test(a.damage)));
+}
+
 export const labelRun = (label: string, text: string): Run[] => [{ t: `${label}: `, b: true }, { t: text }];
 
 export function featureBlocks(sheet: Sheet): { main: Run[][]; more: Run[][] } {

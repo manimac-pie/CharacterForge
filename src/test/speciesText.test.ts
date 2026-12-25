@@ -3,7 +3,7 @@ import { makeView } from '../data/view';
 import { newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
 import { derive } from '../rules/derive';
-import { parseProfSentence, traitProfs } from '../rules/speciesText';
+import { parseProfSentence, traitArmor, traitProfs } from '../rules/speciesText';
 import { realData } from './realData';
 
 const CM = 'collection/Avantris; Crooked Moon.json';
@@ -29,6 +29,68 @@ describe('proficiencies in species text', () => {
     ])
       expect(parseProfSentence(s)).toBeNull();
     expect(traitProfs({ entries: ['At 5th level your eyes sharpen. You gain proficiency in the Perception skill.'] })).toEqual([]);
+  });
+});
+
+describe('natural armor in species text', () => {
+  const of = (...entries: string[]) => traitArmor({ entries });
+
+  it('reads the ways the books put it', () => {
+    expect(of("When you aren't wearing armor, your base AC is 13 + Dexterity modifier. A shield's benefits apply as normal while you use your natural armor.")).toEqual({ base: 13, abilities: ['dex'], noArmor: false });
+    expect(of('In addition, when you are wearing no armor, your AC is equal to 11 + your Dexterity modifier.')).toEqual({ base: 11, abilities: ['dex'], noArmor: false });
+    expect(of("When you aren't wearing armor, your AC is 12 + your Constitution modifier.")).toEqual({ base: 12, abilities: ['con'], noArmor: false });
+    expect(of("While you aren't wearing armor, your carapace gives you a base Armor Class of 13 + your Dexterity modifier.", 'As an action, you can change the color of your carapace.')).toEqual({ base: 13, abilities: ['dex'], noArmor: false });
+    expect(of("Your shell provides you a base AC of 17 (your Dexterity modifier doesn't affect this number). You can't wear light, medium, or heavy armor.")).toEqual({ base: 17, abilities: [], noArmor: true });
+  });
+
+  it('leaves bonuses, temporary effects and choices alone', () => {
+    for (const s of [
+      'Your scales function as natural armor, granting you a +3 bonus to Armor Class.',
+      'As an action you harden your skin. Until you move, your base AC is 18.',
+      "For 1 minute, while you aren't wearing armor, your AC is 15 + your Dexterity modifier.",
+      "While you aren't wearing armor, your AC is 13 + your Dexterity or Constitution modifier.",
+      'You can build a clockwork device (AC 5, 1 hp).',
+    ])
+      expect(of(s)).toBeNull();
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('natural armor on a character', () => {
+  const ac = async (species: string, gear: string[] = [], cls = 'Fighter|PHB') => {
+    const base = defaultSettings('2014');
+    const settings = { ...base, sources: [...base.sources, species.split('|')[1]] };
+    const c = newCharacter(settings);
+    c.species = species;
+    c.classes = [{ ref: cls }];
+    c.levels = [{ cls }];
+    c.abilities.base = { str: 10, dex: 14, con: 16, int: 10, wis: 18, cha: 10 };
+    c.equipment.extra = gear.map((name) => ({ name, ref: `${name}|PHB`, qty: 1 }));
+    const s = derive(c, makeView(await realData(), settings));
+    return [s.ac, s.acNote];
+  };
+
+  it('counts for every official species that has it', async () => {
+    const got = await Promise.all(['Tortle|MPMM', 'Tortle|TTP', 'Lizardfolk|MPMM', 'Lizardfolk|VGM', 'Locathah|LR', 'Loxodon|GGR', 'Thri-kreen|AAG', 'Autognome|AAG', 'Goblin|PSZ'].map((x) => ac(x)));
+    expect(got).toEqual([
+      [17, 'Natural Armor'],
+      [17, 'Natural Armor'],
+      [15, 'Natural Armor'],
+      [15, 'Natural Armor'],
+      [14, 'Natural Armor'],
+      [16, 'Natural Armor'], // 12 + Constitution, which Loxodons raise to 18
+      [15, 'Chameleon Carapace'],
+      [15, 'Armored Casing'],
+      [13, 'Grit'],
+    ]);
+  });
+
+  it('works with shields and armor as the book says', async () => {
+    expect(await ac('Tortle|MPMM', ['Shield'])).toEqual([19, 'Natural Armor + Shield']);
+    expect(await ac('Tortle|MPMM', ['Plate Armor'])).toEqual([17, 'Natural Armor']); // can't wear it
+    expect(await ac('Lizardfolk|MPMM', ['Leather Armor'])).toEqual([15, 'Natural Armor']); // its own is better than 13
+    expect(await ac('Lizardfolk|MPMM', ['Plate Armor'])).toEqual([18, 'Plate Armor']);
+    expect(await ac('Lizardfolk|DMG')).toEqual([15, 'Unarmored + Natural Armor']); // a bonus, not a formula
+    expect(await ac('Lizardfolk|MPMM', [], 'Monk|PHB')).toEqual([16, 'Unarmored Defense']); // the better one, never both
   });
 });
 

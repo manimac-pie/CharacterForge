@@ -7,26 +7,64 @@
  *   - entryData: proficiencies / expertise / resist / immune / conditionImmune / senses
  *       (plus expertiseInPickedSkills: [true] = Expertise in the skills this feature gave you;
  *       abilityToPickedSkills: 'int' = also add that modifier to them, minimum +1;
- *       insteadFrom: { skill, tool } = what you may take instead of a fixed proficiency you already have)
+ *       insteadFrom: { skill, tool, language } = what you may take instead of a fixed proficiency you already have;
+ *       weaponKinds = kinds of weapons to pick and be proficient with, see WeaponPick)
  *   - changes:   active-effect changes (see rules/foundry.ts), plus a few custom keys:
  *       custom.ac.bonus.armored        +N AC while wearing any armor (Defense)
  *       custom.ac.bonus.heavy          +N AC while wearing heavy armor (Soul of the Forge)
+ *       custom.ac.bonus.notHeavy       +N AC while not wearing heavy armor (Carapace)
+ *       custom.ac.natural              { base, abilities }: natural armor (AC of base + those modifiers)
  *       custom.ac.mediumDexMax         Max DEX bonus in medium armor (Medium Armor Master)
  *       custom.saves.all               Proficiency in all saving throws
  *       custom.senses.darkvision.extend  { base, extra }: Darkvision `base` ft, or +`extra` ft if you already have it
- *     Ability changes accept an optional `cap` (e.g. Primal Champion's maximum of 24/25).
+ *       custom.saves.bonus             { ability, saves?, min? }: saving throws also add that modifier (all of them, or `saves`)
+ *       custom.skills.bonus            { skills, ability, min? }: these skills also add that modifier
+ *       custom.checks.athlete          Half the proficiency bonus, rounded up, on STR, DEX and CON checks without it
+ *       custom.init.proficient         Initiative adds the proficiency bonus
+ *       custom.passive.perception      +N to passive Perception alone
+ *       custom.cantrips.bonus          { ability, types?, schools?, min?, anySpell?, fromLevel? }: added to a cantrip's damage
+ *                                      (the class's own cantrips, or any with `anySpell`; from that class level on)
+ *       custom.strike                  { name, dice, types }: a natural weapon
+ *     Ability changes accept an optional `cap` (e.g. Primal Champion's maximum of 24/25), speed changes an optional
+ *     `unless` ('any' | 'medium' | 'heavy'): what you must not be wearing.
  * By default an override is added on top of the Foundry data; `replace: true` ignores the Foundry entry.
  *
  * Keys ignore the class source so subclasses reprinted for 2024 classes still match.
  */
 import type { Any } from '../data/util';
 
+export interface Pick {
+  label: string;
+  options: Record<string, Override>;
+  /** Asked from this level on (the class's, or the character's for a species). */
+  level?: number;
+}
+
 export interface Override {
   replace?: boolean;
   entryData?: Any;
   changes?: Any[];
-  /** The feature asks you to pick one of several named options, each with its own effect. */
-  choose?: { label: string; options: Record<string, Override> };
+  /** The feature asks you to pick one of several named options, each with its own effect. A later pick can't repeat an earlier one. */
+  choose?: Pick | Pick[];
+  /** What the feature gives again at a later level. */
+  later?: { level: number; entryData: Any }[];
+  /** Follows what's picked for the subclass's spells (the Genie's kind, the Circle of the Land's land), by its name. */
+  bySpellOption?: Record<string, Override>;
+}
+
+/** Kinds of weapons to pick, and be proficient with from then on. */
+export interface WeaponPick {
+  label: string;
+  count: number;
+  /** Asked at this class level, beside that level's features. */
+  level?: number;
+  kind?: 'melee' | 'ranged';
+  /** Property codes it can't have ("H" heavy, "2H" two-handed). */
+  without?: string[];
+  /** Allowed even so, lower case. */
+  also?: string[];
+  /** They count as monk weapons. */
+  monk?: boolean;
 }
 
 const pick = (count: number, ...from: string[]) => [{ choose: { from, count } }];
@@ -39,7 +77,46 @@ const ELEMENTAL_ADEPT: Override = { choose: { label: 'Choose a damage type', opt
 
 const ac = (calc: string) => [{ key: 'system.attributes.ac.calc', mode: 'OVERRIDE', value: calc }];
 const extendDarkvision = (base: number, extra: number) => [{ key: 'custom.senses.darkvision.extend', value: { base, extra } }];
-const walkPlus = (n: number) => ({ key: 'system.attributes.movement.walk', mode: 'ADD', value: n });
+const walkPlus = (n: number, unless?: 'any' | 'medium' | 'heavy') => ({ key: 'system.attributes.movement.walk', mode: 'ADD', value: n, unless });
+/** "+your Wisdom modifier to the damage of any cleric cantrip" */
+const cantripPlus = (ability: string, more: Any = {}) => ({ key: 'custom.cantrips.bonus', value: { ability, ...more } });
+const skillsPlus = (ability: string, min: number, ...skills: string[]) => ({ key: 'custom.skills.bonus', value: { ability, min, skills } });
+const savesPlus = (ability: string, min: number, saves?: string[]) => ({ key: 'custom.saves.bonus', value: { ability, min, saves } });
+const initPlus = (ability: string) => ({ key: 'system.attributes.init.bonus', mode: 'ADD', value: `max(0, @abilities.${ability}.mod)` });
+const strike = (name: string, dice: string, ...types: string[]) => ({ key: 'custom.strike', value: { name, dice, types } });
+const INIT_PROFICIENT = { key: 'custom.init.proficient' };
+const resist = (...types: string[]): Override => ({ entryData: { resist: types } });
+const NONMAGICAL_BPS: Override = resist('nonmagical bludgeoning', 'nonmagical piercing', 'nonmagical slashing');
+const AURA_OF_PROTECTION: Override = { changes: [savesPlus('cha', 1)] };
+const FRIGHTENED: Override = { entryData: { conditionImmune: ['frightened'] } };
+const CHARMED: Override = { entryData: { conditionImmune: ['charmed'] } };
+const POTENT_SPELLCASTING: Override = { changes: [cantripPlus('wis')] };
+const FAST_MOVEMENT: Override = { replace: true, changes: [walkPlus(10, 'heavy')] };
+const UNARMORED_MOVEMENT: Override = { replace: true, changes: [{ key: 'system.attributes.movement.walk', mode: 'ADD', value: '@scale.monk.unarmored-movement', unless: 'any' }] };
+/** "Whenever you make a Charisma check, you gain a bonus to the check equal to your Wisdom modifier (minimum of +1)." */
+const FEY_GLAMOUR: Override = { changes: [skillsPlus('wis', 1, 'deception', 'intimidation', 'performance', 'persuasion')] };
+const ALCHEMY = (...types: string[]): Override => ({ changes: [cantripPlus('int', { types, min: 1 })] });
+const RADIANT_SOUL: Override = { changes: [cantripPlus('cha', { types: ['radiant', 'fire'], anySpell: true })] };
+
+/** The dragons a 2014 Draconic Bloodline sorcerer can descend from. Elemental Affinity (6th level) follows the damage type. */
+const DRAGONS: Record<string, string> = { Black: 'acid', Blue: 'lightning', Brass: 'fire', Bronze: 'lightning', Copper: 'acid', Gold: 'fire', Green: 'poison', Red: 'fire', Silver: 'cold', White: 'cold' };
+const capital = (x: string) => x[0].toUpperCase() + x.slice(1);
+const DRAGON_ANCESTOR: Override = {
+  choose: {
+    label: 'Choose your dragon ancestor',
+    options: Object.fromEntries(Object.entries(DRAGONS).map(([d, type]) => [`${d} (${capital(type)})`, { changes: [cantripPlus('cha', { types: [type], anySpell: true, fromLevel: 6 })] }])),
+  },
+};
+const ELEMENTAL_AFFINITY: Override = {
+  choose: {
+    label: 'Choose a damage type',
+    options: Object.fromEntries(['acid', 'cold', 'fire', 'lightning', 'poison'].map((type) => [capital(type), { entryData: { resist: [type] }, changes: [cantripPlus('cha', { types: [type], anySpell: true })] }])),
+  },
+};
+/** "(a) … Resistance to one type of damage and the ability to cast a cantrip" */
+const DEAD_THREE = (type: string, cantrip: string): Override => ({ entryData: { resist: [type], additionalSpells: [{ ability: 'int', known: { _: [`${cantrip}|xphb#c`] } }] } });
+const NO_HEAVY_OR_SPECIAL = ['H', 'S'];
+const naturalArmor = (base: number, ...abilities: string[]) => ({ key: 'custom.ac.natural', value: { base, abilities } });
 const speedEqualsWalk = (mode: string) => ({ key: `system.attributes.movement.${mode}`, mode: 'UPGRADE', value: '@attributes.movement.walk' });
 const abilityUp = (ab: string, n: number, cap: number) => ({ key: `system.abilities.${ab}.value`, mode: 'ADD', value: n, cap });
 
@@ -49,6 +126,8 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'unarmored defense|barbarian|1|xphb': { changes: ac('unarmoredBarb') },
   'unarmored defense|monk|1|phb': { changes: ac('unarmoredMonk') },
   'unarmored defense|monk|1|xphb': { changes: ac('unarmoredMonk') },
+  // "When you reach 3rd level and again at 10th level, you gain proficiency in one skill"
+  'primal knowledge|barbarian|3|tce': { later: [{ level: 10, entryData: { skillProficiencies: [{ choose: { from: ['animal handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] } }] } }] },
   'primal champion|barbarian|20|phb': { replace: true, changes: [abilityUp('str', 4, 24), abilityUp('con', 4, 24)] },
   'primal champion|barbarian|20|xphb': { replace: true, changes: [abilityUp('str', 4, 25), abilityUp('con', 4, 25)] },
   'purity of body|monk|10|phb': { entryData: { immune: ['poison'], conditionImmune: ['poisoned', 'disease'] } },
@@ -56,8 +135,42 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'disciplined survivor|monk|14|xphb': { changes: [{ key: 'custom.saves.all' }] },
   // Tasha's Deft Explorer improvement at 6th level: Roving
   'deft explorer improvement|ranger|6|tce': { changes: [walkPlus(5), speedEqualsWalk('climb'), speedEqualsWalk('swim')] },
-  // Foundry already adds the +10 speed; add the climb & swim speeds.
-  'roving|ranger|6|xphb': { changes: [speedEqualsWalk('climb'), speedEqualsWalk('swim')] },
+  'roving|ranger|6|xphb': { replace: true, changes: [walkPlus(10, 'heavy'), speedEqualsWalk('climb'), speedEqualsWalk('swim')] },
+  'fast movement|barbarian|5|phb': FAST_MOVEMENT,
+  'fast movement|barbarian|5|xphb': FAST_MOVEMENT,
+  'unarmored movement|monk|2|phb': UNARMORED_MOVEMENT,
+  'unarmored movement|monk|2|xphb': UNARMORED_MOVEMENT,
+  'aura of protection|paladin|6|phb': AURA_OF_PROTECTION,
+  'aura of protection|paladin|6|xphb': AURA_OF_PROTECTION,
+  'aura of courage|paladin|10|phb': FRIGHTENED,
+  'aura of courage|paladin|10|xphb': FRIGHTENED,
+  // Options of Divine Order, Primal Order, Blessed Strikes and Elemental Fury
+  'thaumaturge|cleric|1|xphb': { changes: [skillsPlus('wis', 1, 'arcana', 'religion')] },
+  'magician|druid|1|xphb': { changes: [skillsPlus('wis', 1, 'arcana', 'nature')] },
+  'potent spellcasting|cleric|7|xphb': POTENT_SPELLCASTING,
+  'potent spellcasting|druid|7|xphb': POTENT_SPELLCASTING,
+  // Taking Primal Awareness is the choice (instead of Primeval Awareness); what's left are its spells.
+  'primal awareness|ranger|3|tce': {
+    replace: true,
+    entryData: {
+      additionalSpells: [
+        {
+          prepared: {
+            3: { daily: { 1: ['speak with animals'] } },
+            5: { daily: { 1: ['beast sense'] } },
+            9: { daily: { 1: ['speak with plants'] } },
+            13: { daily: { 1: ['locate creature'] } },
+            17: { daily: { 1: ['commune with nature'] } },
+          },
+        },
+      ],
+    },
+  },
+  // "…if it is a humanoid", which a character is
+  'bonus proficiencies|warrior sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true, martial: true }], armorProficiencies: [{ light: true, medium: true, heavy: true, shield: true }] } },
+  'bonus proficiencies|expert sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true }], toolProficiencies: [{ any: 2 }] } },
+  'bonus proficiencies|spellcaster sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true }] } },
+  'improved spectral sight|demon hunter|18|wow': { entryData: { senses: [{ truesight: 30 }] } },
   'improved defense|warrior sidekick|10|tce': { changes: [{ key: 'system.attributes.ac.bonus', mode: 'ADD', value: 1 }] },
 };
 
@@ -81,11 +194,8 @@ export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   },
   'channeler|bard|spirits|rhw|3|rhw': { entryData: { toolProficiencies: [{ 'playing cards': true }], additionalSpells: [{ known: { 3: ['guidance|xphb#c'] } }] } },
   'bonus proficiency|cleric|solidarity (psa)|psa|1|psa': HEAVY_ARMOR,
-  'bonus proficiency|cleric|solidarity (psa)|psa|3|psa': HEAVY_ARMOR,
   'bonus proficiency|cleric|strength (psa)|psa|1|psa': HEAVY_ARMOR,
-  'bonus proficiency|cleric|strength (psa)|psa|3|psa': HEAVY_ARMOR,
   'bonus proficiencies|cleric|zeal (psa)|psa|1|psa': HEAVY_AND_MARTIAL,
-  'bonus proficiencies|cleric|zeal (psa)|psa|3|psa': HEAVY_AND_MARTIAL,
   'student of arcana|cleric|arcana|au|3|au': { entryData: { skillProficiencies: pick(1, 'arcana', 'history', 'insight', 'medicine', 'persuasion', 'religion') } },
   'arcane archer lore|fighter|arcane archer|au|3|au': {
     entryData: {
@@ -114,8 +224,69 @@ export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
       skillProficiencies: pick(1, 'acrobatics', 'athletics', 'performance', 'persuasion'),
     },
   },
-  'avatar of battle|cleric|war|phb|17|phb': { entryData: { resist: ['nonmagical bludgeoning', 'nonmagical piercing', 'nonmagical slashing'] } },
-  'avatar of battle|cleric|war|xphb|17|xphb': { entryData: { resist: ['bludgeoning', 'piercing', 'slashing'] } },
+  'avatar of battle|cleric|war|phb|17|phb': NONMAGICAL_BPS,
+  'avatar of battle|cleric|strength (psa)|psa|17|psa': NONMAGICAL_BPS,
+  'supernatural resistance|paladin|oathbreaker|dmg|15|dmg': NONMAGICAL_BPS,
+  'avatar of battle|cleric|war|xphb|17|xphb': resist('bludgeoning', 'piercing', 'slashing'),
+  ...Object.fromEntries(['knowledge|phb', 'light|phb', 'ambition (psa)|psa', 'arcana|scag', 'peace|tce', 'grave|xge'].map((x) => [`potent spellcasting|cleric|${x}|8|${x.split('|')[1]}`, POTENT_SPELLCASTING])),
+  'bonus proficiency|cleric|death|dmg|1|dmg': { entryData: { weaponProficiencies: [{ martial: true }] } },
+  'aura of devotion|paladin|devotion|phb|7|phb': CHARMED,
+  'aura of devotion|paladin|devotion|xphb|7|xphb': CHARMED,
+  'aura of the sentinel|paladin|watchers|tce|7|tce': { changes: [INIT_PROFICIENT] },
+  // "At the start of each of your turns, you can change the damage type"; the sheet shows your current choice.
+  'aura of elemental shielding|paladin|noble genies|frhof|7|frhof': { entryData: { resist: [{ choose: { from: ['acid', 'cold', 'fire', 'lightning', 'thunder'] } }] } },
+  'rakish audacity|rogue|swashbuckler|xge|3|xge': { changes: [initPlus('cha')] },
+  'spectral sight|demon hunter|demon hunter|wow|3|wow': { entryData: { senses: [{ blindsight: 10 }] } },
+  'rakish audacity|rogue|swashbuckler|wow|3|wow': { changes: [initPlus('cha')] },
+  'tactical wit|wizard|war|xge|2|xge': { changes: [initPlus('int')] },
+  'temporal awareness|wizard|chronurgy|egw|2|egw': { changes: [initPlus('int')] },
+  // Foundry's advantage on initiative belongs to the 2024 feature of the same name.
+  'remarkable athlete|fighter|champion|phb|7|phb': { replace: true, changes: [{ key: 'custom.checks.athlete' }] },
+  'survivalist|rogue|scout|xge|3|xge': { entryData: { skillProficiencies: [{ nature: true, survival: true }], insteadFrom: { skill: [] } } },
+  'second-story work|rogue|thief|xphb|3|xphb': { changes: [speedEqualsWalk('climb')] },
+  'dread allegiance|rogue|scion of the three|frhof|3|frhof': {
+    choose: { label: 'Choose one of the Dead Three', options: { Bane: DEAD_THREE('psychic', 'minor illusion'), Bhaal: DEAD_THREE('poison', 'blade ward'), Myrkul: DEAD_THREE('necrotic', 'chill touch') } },
+  },
+  'elegant courtier|fighter|samurai|xge|7|xge': { changes: [skillsPlus('wis', 0, 'persuasion')] },
+  'inspiring commander|fighter|banneret|frhof|18|frhof': { entryData: { conditionImmune: ['charmed', 'frightened'] } },
+  'otherworldly glamour|ranger|fey wanderer|tce|3|tce': FEY_GLAMOUR,
+  'otherworldly glamour|ranger|fey wanderer|xphb|3|xphb': FEY_GLAMOUR,
+  'frigid explorer|ranger|winter walker|frhof|3|frhof': resist('cold'),
+  'hungering might|ranger|hollow warden|rhw|7|rhw': { changes: [savesPlus('wis', 1, ['con'])] },
+  'aquatic affinity|druid|sea|xphb|6|xphb': { changes: [speedEqualsWalk('swim')] },
+  "nature's ward|druid|land|xphb|10|xphb": {
+    replace: true,
+    entryData: { conditionImmune: ['poisoned'] },
+    bySpellOption: { 'Arid Land': resist('fire'), 'Polar Land': resist('cold'), 'Temperate Land': resist('lightning'), 'Tropical Land': resist('poison') },
+  },
+  'giant power|barbarian|giant|bgg|3|bgg': { entryData: { languageProficiencies: [{ giant: true }], insteadFrom: { language: ['any'] } } },
+  'path of the kensei|monk|kensei|xge|3|xge': {
+    entryData: {
+      weaponKinds: [
+        { label: 'Choose a melee weapon as a kensei weapon', count: 1, kind: 'melee', without: NO_HEAVY_OR_SPECIAL, monk: true },
+        { label: 'Choose a ranged weapon as a kensei weapon', count: 1, kind: 'ranged', without: NO_HEAVY_OR_SPECIAL, also: ['longbow'], monk: true },
+        ...[6, 11, 17].map((level) => ({ label: 'Choose another kensei weapon', count: 1, level, without: NO_HEAVY_OR_SPECIAL, also: ['longbow'], monk: true })),
+      ],
+    },
+  },
+  'training in war and song (bladesinging)|wizard|bladesinging|tce|2|tce': { entryData: { weaponKinds: [{ label: 'Choose a one-handed melee weapon', count: 1, kind: 'melee', without: ['2H'] }] } },
+  'spell resistance|wizard|abjuration|phb|14|phb': resist('damage from spells'),
+  'spell resistance|wizard|abjurer|xphb|14|xphb': resist('damage from spells'),
+  'necromancy spellbook|wizard|necromancer|au|3|au': resist('necrotic'),
+  'empowered evocation|wizard|evocation|phb|10|phb': { changes: [cantripPlus('int', { schools: ['V'] })] },
+  'empowered evocation|wizard|evoker|xphb|10|xphb': { changes: [cantripPlus('int', { schools: ['V'] })] },
+  'dragon ancestor|sorcerer|draconic|phb|1|phb': DRAGON_ANCESTOR,
+  'elemental affinity|sorcerer|draconic|xphb|6|xphb': ELEMENTAL_AFFINITY,
+  'fire in the veins|sorcerer|pyromancer (psk)|psk|6|psk': resist('fire'),
+  'fiery soul|sorcerer|pyromancer (psk)|psk|18|psk': { entryData: { immune: ['fire'] } },
+  'power of shadow|sorcerer|shadow|rhw|3|rhw': { entryData: { senses: [{ darkvision: 120, blindsight: 10 }] } },
+  'elemental gift|warlock|genie|tce|6|tce': { bySpellOption: { Dao: resist('bludgeoning'), Djinni: resist('thunder'), Efreeti: resist('fire'), Marid: resist('cold') } },
+  'radiant soul|warlock|celestial|xge|6|xge': RADIANT_SOUL,
+  'radiant soul|warlock|celestial|xphb|6|xphb': RADIANT_SOUL,
+  'necrotic husk|warlock|undead|vrgr|10|vrgr': resist('necrotic'),
+  'necrotic husk|warlock|undead|rhw|10|rhw': resist('necrotic'),
+  'alchemical savant|artificer|alchemist|tce|5|tce': ALCHEMY('acid', 'fire', 'necrotic', 'poison'),
+  'alchemical savant|artificer|alchemist|efa|5|efa': ALCHEMY('acid', 'fire', 'poison'),
   'eyes of night|cleric|twilight|tce|1|tce': { entryData: { senses: [{ darkvision: 300 }] } },
   'soul of the forge|cleric|forge|xge|6|xge': { entryData: { resist: ['fire'] }, changes: [{ key: 'custom.ac.bonus.heavy', value: 1 }] },
   'implements of mercy|monk|mercy|xphb|3|xphb': { entryData: { skillProficiencies: [{ insight: true, medicine: true }], toolProficiencies: [{ 'herbalism kit': true }] } },
@@ -154,7 +325,27 @@ export const FEAT_OVERRIDES: Record<string, Override> = {
   'defense|xphb': { replace: true, changes: [{ key: 'custom.ac.bonus.armored', value: 1 }] },
   'medium armor master|phb': { replace: true, changes: [{ key: 'custom.ac.mediumDexMax', value: 3 }] },
   'medium armor master|xphb': { replace: true, changes: [{ key: 'custom.ac.mediumDexMax', value: 3 }] },
-  'dragon hide|xge': { changes: ac('draconic') },
+  'dragon hide|xge': { changes: [...ac('draconic'), strike('Claws', '1d4', 'slashing')] },
+  'observant|phb': { changes: [{ key: 'custom.passive.perception', value: 5 }] },
+  'athlete|xphb': { changes: [speedEqualsWalk('climb')] },
+  'child of the sea|wow': { changes: [speedEqualsWalk('swim')] },
+  'mark of passage|efa': { changes: [walkPlus(5)] },
+  'transmuted anatomy|au': { changes: [walkPlus(5)] },
+  'aberrant anatomy|rhw': { entryData: { senses: [{ blindsight: 15 }] } },
+  'strike of the giants|bgg': {
+    choose: { label: 'Choose a strike', options: { 'Cloud Strike': {}, 'Fire Strike': {}, 'Frost Strike': {}, 'Hill Strike': {}, 'Stone Strike': {}, 'Storm Strike': {} } },
+  },
+  'altered|crookedmoon24': {
+    choose: {
+      label: 'Choose a physical augmentation',
+      options: {
+        'Aquatic Adaptation': { changes: [speedEqualsWalk('swim')] },
+        'Natural Armor': { choose: { label: 'Choose the ability for Natural Armor', options: { Dexterity: { changes: [naturalArmor(13, 'dex')] }, Constitution: { changes: [naturalArmor(13, 'con')] } } } },
+        'Natural Weapons': { changes: [strike('Natural Weapons', '1d8', 'bludgeoning', 'piercing', 'slashing')] },
+        'Night Vision': { changes: extendDarkvision(60, 30) },
+      },
+    },
+  },
   'elemental adept|phb': ELEMENTAL_ADEPT,
   'elemental adept|xphb': ELEMENTAL_ADEPT,
 };
@@ -162,6 +353,54 @@ export const FEAT_OVERRIDES: Record<string, Override> = {
 /** "name|source" */
 export const OPTIONAL_FEATURE_OVERRIDES: Record<string, Override> = {
   'defense|phb': { replace: true, changes: [{ key: 'custom.ac.bonus.armored', value: 1 }] },
+  'gift of the depths|xge': { changes: [speedEqualsWalk('swim')] },
+  'gift of the depths|xphb': { changes: [speedEqualsWalk('swim')] },
+};
+
+const ENHANCEMENTS: Record<string, Override> = {
+  'Manta Glide': {},
+  'Nimble Climber': { changes: [speedEqualsWalk('climb')] },
+  'Underwater Adaptation': { changes: [speedEqualsWalk('swim')] },
+};
+
+/** "trait|species|source": the species' own source, also for its subraces' traits. */
+export const SPECIES_TRAIT_OVERRIDES: Record<string, Override> = {
+  'hare-trigger|harengon|wbtw': { changes: [INIT_PROFICIENT] },
+  'hare-trigger|harengon|mpmm': { changes: [INIT_PROFICIENT] },
+  'integrated protection|warforged|efa': { replace: true, changes: [{ key: 'system.attributes.ac.bonus', mode: 'ADD', value: 1 }] },
+  'tauren lineage (taunka)|tauren|wow': { changes: [{ key: 'system.attributes.ac.bonus', mode: 'ADD', value: 1 }] },
+  // Stensia: "Your hit point maximum increases by 2, and it increases by 2 every time you gain a level."
+  'tough|human (innistrad)|psi': { changes: [{ key: 'system.attributes.hp.bonuses.level', mode: 'ADD', value: 2 }] },
+  // Ixalan goblins: "You can't use your climbing speed while you wear medium or heavy armor."
+  'agile climber|goblin|psz': { changes: [{ key: 'system.attributes.movement.climb', mode: 'UPGRADE', value: 25, unless: 'medium' }] },
+  'animal enhancement|simic hybrid|ggr': {
+    replace: true,
+    choose: [
+      { label: 'Choose an animal enhancement', options: ENHANCEMENTS },
+      {
+        label: 'Choose a second animal enhancement',
+        level: 5,
+        options: { ...ENHANCEMENTS, 'Grappling Appendage': { changes: [strike('Grappling Appendage', '1d6', 'bludgeoning')] }, Carapace: { changes: [{ key: 'custom.ac.bonus.notHeavy', value: 1 }] }, 'Acid Spit': {} },
+      },
+    ],
+  },
+  // Half-elf descents; each has some of these.
+  'variant feature (choose 1)|half-elf|phb': {
+    choose: {
+      label: 'Choose a variant feature',
+      options: {
+        'Skill Versatility': { entryData: { skillProficiencies: [{ any: 2 }] } },
+        'Elf Weapon Training': { entryData: { weaponProficiencies: [{ longsword: true, shortsword: true, shortbow: true, longbow: true }] } },
+        Cantrip: { entryData: { additionalSpells: [{ ability: 'int', known: { _: [{ choose: 'level=0|class=Wizard' }] } }] } },
+        'Drow Magic': {
+          entryData: { additionalSpells: [{ ability: 'cha', known: { 1: ['dancing lights#c'] }, innate: { 3: { daily: { 1: ['faerie fire'] } }, 5: { daily: { 1: ['darkness'] } } } }] },
+        },
+        'Fleet of Foot': { changes: [walkPlus(5)] },
+        'Mask of the Wild': {},
+        Swim: { changes: [{ key: 'system.attributes.movement.swim', mode: 'UPGRADE', value: 30 }] },
+      },
+    },
+  },
 };
 
 export function classOverrideKey(name: string, className: string, level: number, source: string): string {
@@ -176,8 +415,17 @@ export function subclassOverrideKey(name: string, className: string, scShort: st
 export function withOverride(foundry: Any | undefined, ov: Override | undefined, name: string): Any | undefined {
   if (!ov) return foundry;
   const own = { transfer: true, changes: ov.changes ?? [] };
-  if (ov.replace || !foundry) return { name: foundry?.name ?? name, entryData: ov.entryData, effects: [own], _choose: ov.choose };
+  const more = { _choose: ov.choose, _bySpellOption: ov.bySpellOption, _later: ov.later };
+  if (ov.replace || !foundry) return { name: foundry?.name ?? name, entryData: ov.entryData, effects: [own], ...more };
   const entryData: Any = { ...(foundry.entryData ?? {}) };
-  for (const [k, v] of Object.entries(ov.entryData ?? {})) entryData[k] = [...(entryData[k] ?? []), ...(v as any[])];
-  return { ...foundry, isIgnored: false, entryData, effects: [...(foundry.effects ?? []), own], _choose: ov.choose };
+  for (const [k, v] of Object.entries(ov.entryData ?? {})) entryData[k] = Array.isArray(v) ? mergeBlocks(entryData[k], v) : v;
+  return { ...foundry, isIgnored: false, entryData, effects: [...(foundry.effects ?? []), own], ...more };
+}
+
+/** Proficiency blocks are alternatives to choose from, so what an override adds goes into the one block; plain lists get longer. */
+function mergeBlocks(have: any[] | undefined, add: any[]): any[] {
+  if (!have?.length) return add;
+  const block = (x: any) => typeof x === 'object' && !x.choose;
+  if (have.length === 1 && add.length === 1 && block(have[0]) && block(add[0])) return [{ ...have[0], ...add[0] }];
+  return [...have, ...add];
 }

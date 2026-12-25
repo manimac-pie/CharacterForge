@@ -75,7 +75,7 @@ export function StepTodoPhone({ step }: { step: WizardStep }) {
   return (
     <>
       <button className="m-todo" data-todo-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        ⚠ <b>{todos.length}</b> to do <span className="caret">▴</span>
+        <b>{todos.length}</b> to do <span className="caret">▴</span>
       </button>
       {open && <TodoPop todos={todos} onClose={() => setOpen(false)} />}
     </>

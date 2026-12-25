@@ -6,6 +6,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom';
 import type { Any } from '../../data/util';
 import { classLevel } from '../../model/levels';
+import { paintedPart, paintedPartOf, readable } from '../Art';
 import { useApp } from '../context';
 import { type SubclassPic, subclassPic } from '../subclassArt';
 import { SubclassBody, subclassParts } from './ClassSheet';
@@ -19,11 +20,26 @@ function morph(update: () => void) {
   document.startViewTransition(() => flushSync(update));
 }
 
-function Pic({ pic }: { pic: SubclassPic }) {
-  const style = { '--pic': `url("${pic.art.url}")`, '--pos': pic.pos } as CSSProperties;
+export function Pic({ pic }: { pic: SubclassPic }) {
+  const { url } = pic.art;
+  const [seen, setSeen] = useState<{ url: string; ratio: number }>();
+  const [l, t, r, b] = paintedPartOf(url) ?? [0, 0, 1, 1];
+  const [x, y] = pic.pos.split(' ').map((v) => parseFloat(v) / 100);
+  const style = { '--l': l, '--t': t, '--w': r - l, '--h': b - t, '--x': x, '--y': y, '--ratio': seen?.url === url ? seen.ratio : 0.75 } as CSSProperties;
   return (
     <span className={`scp-pic ${pic.generic ? 'generic' : ''}`} style={style} aria-hidden>
-      <img src={pic.art.url} alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+      <img
+        key={url}
+        src={url}
+        alt=""
+        crossOrigin={readable(url) ? 'anonymous' : undefined}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (readable(url) && !paintedPartOf(url)) paintedPart(img, url);
+          setSeen({ url, ratio: img.naturalWidth / img.naturalHeight });
+        }}
+        onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+      />
     </span>
   );
 }

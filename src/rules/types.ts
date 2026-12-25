@@ -1,4 +1,5 @@
 import type { Ability, Any } from '../data/util';
+import type { NaturalArmor, Strike } from './speciesText';
 
 export type StepId = 'species' | 'class' | 'background' | 'abilities' | 'spells' | 'equipment' | 'details';
 
@@ -71,14 +72,38 @@ export interface AlwaysSpell {
   ref: string;
   from: string;
   note?: string;
+  /** What it's cast with; more than one when the player picks (Intelligence, Wisdom or Charisma). */
+  abilities?: Ability[];
+  /** The class it counts as a spell of. */
+  cls?: string;
+}
+
+/** What you must not be wearing for a benefit to apply: anything (armor or a shield), medium or heavy armor, heavy armor. */
+export type Unless = 'any' | 'medium' | 'heavy';
+
+/** When an armor class bonus counts. */
+export type AcWhile = 'always' | 'armored' | 'heavy' | 'notHeavy' | 'unarmored' | 'noShield';
+
+/** Damage added to cantrips (Potent Spellcasting, Elemental Affinity). */
+export interface CantripBonus {
+  ability: Ability;
+  /** Only that class's cantrips. */
+  cls?: string;
+  /** Only this kind of damage. */
+  types?: string[];
+  schools?: string[];
+  /** The least it adds. */
+  min?: number;
 }
 
 export interface Grants {
   abilityBonus: AbilityBonus[];
   skills: Set<string>;
   expertise: Set<string>;
-  /** Skills that also add another ability's modifier, minimum +1 (Enchanting Conversationalist). */
-  skillBonus: { skill: string; ability: Ability }[];
+  /** Skills that also add another ability's modifier, at least +1 unless `min` says otherwise (Enchanting Conversationalist). */
+  skillBonus: { skill: string; ability: Ability; min?: number }[];
+  /** Saving throws that also add an ability's modifier (Aura of Protection: all of them). */
+  saveBonus: { saves: Ability[]; ability: Ability; min?: number }[];
   tools: Set<string>;
   languages: Set<string>;
   weapons: Set<string>;
@@ -99,16 +124,31 @@ export interface Grants {
   speedBonus: number;
   /** Extra movement modes: number of feet, or 'walk' (equal to walking speed). */
   speeds: Record<string, number | 'walk'>;
+  /** Speed that depends on what you wear (Unarmored Movement, Fast Movement); 'walk' adds to it, the rest are other modes. */
+  speedUnless: { mode: string; amount: number | 'walk'; unless: Unless }[];
+  /** Heavy armor never slows you (2014 dwarves). */
+  heavyArmorOk: boolean;
   acCalcs: Set<string>;
-  acBonus: number;
+  /** Natural armor, by the trait that gives it. */
+  naturalArmor: (NaturalArmor & { from: string })[];
+  /** Claws, horns, a bite. */
+  strikes: Strike[];
+  /** Additions to armor class, and what gives them, to say what it's made of. */
+  acBonuses: { from: string; amount: number; while: AcWhile }[];
+  /** The size a species has at this level when it grows (Verdan): its code. */
+  size?: string;
   hpFlat: number;
   hpPerLevel: number;
   initBonus: number;
-  /** +AC while wearing any armor / heavy armor (Defense, Soul of the Forge). */
-  acBonusArmored: number;
-  acBonusHeavy: number;
-  /** What gives those bonuses, to say what the armor class is made of. */
-  acBonusFrom: { from: string; while: 'always' | 'armored' | 'heavy' }[];
+  /** Your proficiency bonus counts for initiative (Harengon). */
+  initProf: boolean;
+  /** Half your proficiency bonus, rounded up, on Strength, Dexterity and Constitution checks without it (2014 Champion). */
+  halfProfAthlete: boolean;
+  /** Added to passive Perception alone (2014 Observant). */
+  passivePerception: number;
+  cantripBonus: CantripBonus[];
+  /** Kinds of weapons that count as monk weapons (Kensei), lower case. */
+  monkWeapons: Set<string>;
   /** Max DEX bonus to AC in medium armor (Medium Armor Master: 3). */
   mediumDexMax: number;
   /** "Darkvision X ft, or +Y ft if you already have it." */
@@ -125,6 +165,7 @@ export function emptyGrants(): Grants {
     skills: new Set(),
     expertise: new Set(),
     skillBonus: [],
+    saveBonus: [],
     tools: new Set(),
     languages: new Set(),
     weapons: new Set(),
@@ -142,14 +183,20 @@ export function emptyGrants(): Grants {
     senses: {},
     speedBonus: 0,
     speeds: {},
+    speedUnless: [],
+    heavyArmorOk: false,
     acCalcs: new Set(),
-    acBonus: 0,
+    naturalArmor: [],
+    strikes: [],
+    acBonuses: [],
     hpFlat: 0,
     hpPerLevel: 0,
     initBonus: 0,
-    acBonusArmored: 0,
-    acBonusHeavy: 0,
-    acBonusFrom: [],
+    initProf: false,
+    halfProfAthlete: false,
+    passivePerception: 0,
+    cantripBonus: [],
+    monkWeapons: new Set(),
     mediumDexMax: 2,
     darkvisionExtend: [],
     weaponMasteries: [],

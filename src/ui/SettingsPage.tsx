@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameData, SourceInfo } from '../data/loader';
 import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, HP_METHOD_LABELS, type HpMethod, type Settings, switchEdition } from '../model/settings';
 import { Art } from './Art';
+import { Icon } from './Icon';
 import type { BrewDraft } from '../App';
 import type { UiPrefs } from './context';
 import { HomebrewPopup, brewBook, useBrewContents, useBrewIndex } from './HomebrewPanel';
@@ -143,7 +144,6 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
         {(['2014', '2024'] as Edition[]).map((ed) => (
           <button key={ed} className={`ts-ed ${s.edition === ed ? 'on' : ''}`} role="radio" aria-checked={s.edition === ed} onClick={() => setEdition(ed)}>
             <Art art={img(ed === '2024' ? 'XPHB' : 'PHB')} show={ui.showArt} mono={EDITION_LABELS[ed]} />
-            <span className="ck">✓</span>
             <span className="tx">
               <b>{EDITION_LABELS[ed]}</b>
               <small>Player's Handbook ({ed})</small>
@@ -154,9 +154,9 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
       )}
 
       <div className="ts-cards">
-        <div className="panel ts-card">
+        <div className="ts-card">
           <div className="hd">
-            <span className="ic">📚</span>
+            <Icon name="spell-book" />
             <h2>Books</h2>
             <span className="n">{official.length} on</span>
           </div>
@@ -177,9 +177,9 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           </div>
         </div>
 
-        <div className="panel ts-card">
+        <div className="ts-card">
           <div className="hd">
-            <span className="ic">🌙</span>
+            <Icon name="quill-ink" />
             <h2>Homebrew</h2>
             <span className="n">{s.homebrew.length ? `${s.homebrew.length} added` : 'none'}</span>
           </div>
@@ -211,9 +211,9 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           )}
         </div>
 
-        <div className="panel ts-card wide">
+        <div className="ts-card wide">
           <div className="hd">
-            <span className="ic">🎲</span>
+            <Icon name="dice-twenty-faces-twenty" />
             <h2>Character creation</h2>
           </div>
           <div className="ts-opts">
@@ -258,6 +258,12 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           </div>
         </div>
       </div>
+
+      <p className="credits">
+        Lettering: the <a href="https://github.com/jonathonf/solbera-dnd-fonts">Solbera fonts</a> (
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>). Symbols: <a href="https://game-icons.net">game-icons.net</a> by Lorc, Delapouite and Skoll (
+        <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).
+      </p>
 
       <div className="ts-bar">
         <span className="sum">

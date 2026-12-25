@@ -3,6 +3,7 @@ import { DEFAULT_IMAGE_URL } from '../data/loader';
 import type { DataView } from '../data/view';
 import { Art } from './Art';
 import type { UiPrefs } from './context';
+import { Icon } from './Icon';
 import { ABILITY_METHOD_LABELS, EDITION_LABELS, type Edition, type Settings } from '../model/settings';
 
 interface Props {
@@ -45,7 +46,7 @@ export function Home({ ui, view, loading, progress, draft, onEdition, hasCharact
         <h1>Forge Your Hero</h1>
         <p className="lede">Build a D&amp;D 5e character step by step. Nothing is saved online: download your character as a PDF or JSON file, and upload it again any time to edit or level up.</p>
 
-        <div className="panel tcard">
+        <div className="tcard">
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'new'} className={tab === 'new' ? 'on' : ''} onClick={() => setTab('new')}>
               New character
@@ -113,7 +114,7 @@ export function Home({ ui, view, loading, progress, draft, onEdition, hasCharact
                 }}
               >
                 <div>
-                  <span className="big">⇪</span>
+                  <Icon name="scroll-unfurled" />
                   Drop a <b>.pdf</b> or <b>.json</b> here
                   <br />
                   <span className="small">or click to browse</span>

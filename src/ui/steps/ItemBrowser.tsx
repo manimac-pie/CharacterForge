@@ -348,8 +348,11 @@ export function ItemBrowser({ start, onClose, onCustom }: { start?: string; onCl
             )}
           </div>
           {!phone && (
-            <div className="ib-reader" ref={reader}>
-              {card}
+            <div className={`ib-reader ${card ? 'paper' : ''}`}>
+              <i className="base" />
+              <div className="ib-scroll" ref={reader}>
+                {card}
+              </div>
             </div>
           )}
         </div>

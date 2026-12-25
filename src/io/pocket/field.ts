@@ -4,7 +4,7 @@ import type { Character } from '../../model/character';
 import type { Sheet } from '../../rules/derive';
 import type { Fonts } from '../pdfReference';
 import type { Run } from '../reference';
-import { type SpellLine, featureBlocks, labelRun, limitedUses, spellLines, turnLists } from './content';
+import { type SpellLine, attackRows, featureBlocks, labelRun, limitedUses, spellLines, turnLists } from './content';
 import type { DetailStyle } from './details';
 import { type Draw, type Img, K, type Pen, fitText, linesHeight, para, splitLines } from './pen';
 
@@ -225,9 +225,10 @@ function fightPage(sheet: Sheet): Draw {
     ital(pen, X + W - 17, y + 3.1, 'exhaustion', { a: 'end' });
     sec(pen, 8, I.swords, 'Attacks', 'to hit · damage');
     // One row each, or half rows when there are many.
-    const k = sheet.attacks.length > 6 ? 2 : 1;
+    const attacks = attackRows(sheet, 6);
+    const k = attacks.length > 6 ? 2 : 1;
     const size = k === 1 ? 3 : 2;
-    sheet.attacks.slice(0, 6 * k).forEach((a, i) => {
+    attacks.slice(0, 6 * k).forEach((a, i) => {
       const ay = gy(9) + (i + 1) * (U / k) - (k === 1 ? 1.2 : 0.55);
       pen.fit(X, ay, 27, a.name, size);
       pen.fit(X + 34, ay, 11, a.bonus, size, { a: 'middle' });

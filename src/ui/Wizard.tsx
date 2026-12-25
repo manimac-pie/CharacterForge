@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ABILITY_METHOD_LABELS, type Edition } from '../model/settings';
 import { type WizardStep, stepOrder } from '../model/steps';
 import { useApp } from './context';
+import { Icon } from './Icon';
 import { StepTodo, StepTodoPhone } from './StepTodo';
 import { Summary } from './Summary';
 import { AbilitiesStep } from './steps/AbilitiesStep';
@@ -14,14 +15,14 @@ import { SpeciesStep } from './steps/SpeciesStep';
 import { SpellsStep } from './steps/SpellsStep';
 
 const STEP_INFO: Record<WizardStep, { label: string; icon: string }> = {
-  species: { label: 'Species', icon: '✧' },
-  class: { label: 'Classes & Levels', icon: '⚔' },
-  background: { label: 'Background', icon: '❖' },
-  abilities: { label: 'Abilities', icon: '◈' },
-  spells: { label: 'Spells', icon: '✦' },
-  equipment: { label: 'Equipment', icon: '⚒' },
-  details: { label: 'Details', icon: '✎' },
-  review: { label: 'Review & export', icon: '☰' },
+  species: { label: 'Species', icon: 'dragon-head' },
+  class: { label: 'Classes & Levels', icon: 'crossed-swords' },
+  background: { label: 'Background', icon: 'castle' },
+  abilities: { label: 'Abilities', icon: 'dice-twenty-faces-twenty' },
+  spells: { label: 'Spells', icon: 'spell-book' },
+  equipment: { label: 'Equipment', icon: 'knapsack' },
+  details: { label: 'Details', icon: 'quill-ink' },
+  review: { label: 'Review & export', icon: 'scroll-unfurled' },
 };
 
 /** The wizard's pages, in the order of the edition's rulebook. */
@@ -81,8 +82,10 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
             const cls = s.id === step ? 'cur' : !w && visited(i) ? 'done' : '';
             return (
               <button key={s.id} className={cls} onClick={() => go(s.id)} aria-current={s.id === step ? 'step' : undefined} title={s.label}>
-                <span className="ic">{cls === 'done' ? '✓' : s.icon}</span>
-                {w > 0 && <span className="badge">{w}</span>}
+                <span className="ic">
+                  <Icon name={s.icon} />
+                </span>
+                {w > 0 ? <span className="badge">{w}</span> : cls === 'done' && <span className="badge ok">✓</span>}
                 <span className="lbl">
                   {s.label}
                   <small>{sub[s.id]}</small>
@@ -92,7 +95,9 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
           })}
           <div className="sep" />
           <button onClick={openSettings} title="Settings">
-            <span className="ic">⚙</span>
+            <span className="ic">
+              <Icon name="cog" />
+            </span>
             <span className="lbl">
               Settings
               <small>
@@ -104,7 +109,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
       </aside>
 
       <main className="wmain">
-        <div className="wm-head">
+        <div className={`wm-head on-${step}`}>
           <h1>{steps[idx].label}</h1>
         </div>
         <div className="step-body">
@@ -125,6 +130,9 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
           )}
           {!isReview && <StepTodo key={step} step={step} />}
           <div className="spacer" />
+          <span className="folio" aria-hidden="true">
+            Chapter {idx + 1} <b>{steps[idx].label}</b> <i>{idx + 1}</i>
+          </span>
           {idx < steps.length - 1 && (
             <button className="btn" onClick={() => go(steps[idx + 1].id)}>
               {steps[idx + 1].label} →
@@ -140,12 +148,12 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
             <h3>Character</h3>
             <div className="spacer" />
             {!isReview && (
-              <button className="btn xs secondary pin" onClick={() => setPinned(!pinned)} title="Keep the summary open beside the page on wide screens">
-                📌 {pinned ? 'Unpin' : 'Pin'}
+              <button className="link pin" onClick={() => setPinned(!pinned)} title="Keep the summary open beside the page on wide screens">
+                {pinned ? 'Unpin' : 'Pin'}
               </button>
             )}
             <button
-              className="btn xs secondary"
+              className="ts-x"
               onClick={() => {
                 setDrawerOpen(false);
                 setPinned(false);
@@ -184,8 +192,8 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
           ))}
         </div>
         {step === 'equipment' && (
-          <button className="btn secondary sm grow" onClick={() => setItemMenu(true)}>
-            + Add items
+          <button className="btn sm grow" onClick={() => setItemMenu(true)}>
+            <i aria-hidden="true">+</i> Add items
           </button>
         )}
         {idx < steps.length - 1 && (

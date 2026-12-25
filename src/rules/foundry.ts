@@ -6,8 +6,8 @@
  * senses, resistances, ability scores, initiative). Roll modes, advantage and
  * attack/damage riders stay as book text.
  */
-import { ABILITIES, type Ability, type Any } from '../data/util';
-import type { Grants } from './types';
+import { ABILITIES, type Ability, type Any, titleCase } from '../data/util';
+import type { AcWhile, CantripBonus, Grants, Unless } from './types';
 
 export interface FormulaEnv {
   totalLevel: number;
@@ -86,6 +86,15 @@ export function scaleFromClass(cls: Any | undefined, id: string, level: number):
 
 const ABILITY_SET = new Set<string>(ABILITIES);
 const MOVE_MODES = ['fly', 'swim', 'climb', 'burrow'];
+const UNLESS_TEXT: Record<Unless, string> = { any: 'without armor or a shield', medium: 'without medium or heavy armor', heavy: 'without heavy armor' };
+const AC_WHILE_TEXT: Record<AcWhile, string> = {
+  always: '',
+  armored: ' while wearing armor',
+  heavy: ' while wearing heavy armor',
+  notHeavy: ' without heavy armor',
+  unarmored: ' without armor or a shield',
+  noShield: ' without a shield',
+};
 const SENSES = ['darkvision', 'blindsight', 'tremorsense', 'truesight'];
 
 /** AC formulas Foundry uses in `system.attributes.ac.calc`. */
@@ -99,7 +108,7 @@ export const AC_CALCS: Record<string, { label: string; base: number; abilities: 
 };
 
 /** Applies the sheet-relevant changes of one passive effect. Returns descriptions of what was applied. */
-export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: string, opts: { skipAcBonus?: boolean } = {}): string[] {
+export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: string, opts: { skipAcBonus?: boolean; cls?: string } = {}): string[] {
   const done: string[] = [];
   const add = (text: string) => {
     done.push(text);
@@ -112,12 +121,56 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
     let m: RegExpExecArray | null;
 
     // Custom keys used by the hand-written override table (rules/featureEffects.ts)
-    if (key === 'custom.ac.bonus.armored' || key === 'custom.ac.bonus.heavy') {
+    if ((m = /^custom\.ac\.bonus\.(armored|heavy|notHeavy)$/.exec(key))) {
       const n = evalFormula(raw, env) ?? 0;
-      if (key.endsWith('armored')) g.acBonusArmored += n;
-      else g.acBonusHeavy += n;
-      if (n) g.acBonusFrom.push({ from, while: key.endsWith('armored') ? 'armored' : 'heavy' });
-      add(`AC +${n} while wearing ${key.endsWith('armored') ? 'armor' : 'heavy armor'}`);
+      if (n) g.acBonuses.push({ from, amount: n, while: m[1] as AcWhile });
+      add(`AC +${n}${AC_WHILE_TEXT[m[1] as AcWhile]}`);
+      continue;
+    }
+    if (key === 'custom.saves.bonus') {
+      const saves = (raw.saves ?? ABILITIES) as Ability[];
+      g.saveBonus.push({ saves, ability: raw.ability, min: raw.min });
+      add(`${saves.length === ABILITIES.length ? 'All' : saves.map((a) => a.toUpperCase()).join(', ')} saving throws: add your ${raw.ability.toUpperCase()} modifier${raw.min ? ` (minimum +${raw.min})` : ''}`);
+      continue;
+    }
+    if (key === 'custom.skills.bonus') {
+      for (const skill of raw.skills as string[]) g.skillBonus.push({ skill, ability: raw.ability, min: raw.min });
+      add(`${(raw.skills as string[]).map(titleCase).join(', ')}: add your ${raw.ability.toUpperCase()} modifier${raw.min ? ` (minimum +${raw.min})` : ''}`);
+      continue;
+    }
+    if (key === 'custom.checks.athlete') {
+      g.halfProfAthlete = true;
+      add('Half your proficiency bonus on STR, DEX and CON checks without it');
+      continue;
+    }
+    if (key === 'custom.init.proficient') {
+      g.initProf = true;
+      add('Initiative: add your proficiency bonus');
+      continue;
+    }
+    if (key === 'custom.passive.perception') {
+      g.passivePerception += Number(raw) || 0;
+      add(`Passive Perception +${raw}`);
+      continue;
+    }
+    if (key === 'custom.cantrips.bonus') {
+      const { anySpell, fromLevel, ...bonus } = raw as CantripBonus & { anySpell?: boolean; fromLevel?: number };
+      const cls = opts.cls?.split('|')[0].toLowerCase() ?? '';
+      if (fromLevel && (env.classLevels[cls] ?? 0) < fromLevel) continue;
+      g.cantripBonus.push({ ...bonus, cls: anySpell ? undefined : opts.cls });
+      add(`${bonus.types ? `${bonus.types.map(titleCase).join(', ')} cantrips` : 'Cantrips'}: add your ${bonus.ability.toUpperCase()} modifier to the damage`);
+      continue;
+    }
+    if (key === 'custom.strike') {
+      const { name, dice, types } = raw as { name: string; dice: string; types: string[] };
+      g.strikes.push({ name, dice, types });
+      add(`${name}: ${dice} ${types.join(', ')} damage with unarmed strikes`);
+      continue;
+    }
+    if (key === 'custom.ac.natural' && raw && typeof raw === 'object') {
+      const abilities = (raw.abilities ?? []) as Ability[];
+      g.naturalArmor.push({ base: Number(raw.base) || 10, abilities, noArmor: false, from: 'Natural Armor' });
+      add(`AC can be ${[raw.base, ...abilities.map((a) => a.toUpperCase())].join(' + ')}`);
       continue;
     }
     if (key === 'custom.ac.mediumDexMax') {
@@ -142,8 +195,10 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       const n = evalFormula(raw, env);
       if (!n) continue;
       const signed = mode === 'SUBTRACT' ? -n : n;
-      g.speedBonus += signed;
-      add(`Speed ${signed > 0 ? '+' : ''}${signed} ft.`);
+      const unless = ch.unless as Unless | undefined;
+      if (unless) g.speedUnless.push({ mode: 'walk', amount: signed, unless });
+      else g.speedBonus += signed;
+      add(`Speed ${signed > 0 ? '+' : ''}${signed} ft.${unless ? ` ${UNLESS_TEXT[unless]}` : ''}`);
     } else if ((m = /^system\.attributes\.movement\.(?:speeds\.)?(\w+)$/.exec(key)) && MOVE_MODES.includes(m[1])) {
       const mv = m[1];
       if (typeof raw === 'string' && raw.includes('@attributes.movement.walk') && !/[+\-*/]/.test(raw.replace('@attributes.movement.walk', ''))) {
@@ -152,9 +207,15 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       } else {
         const n = evalFormula(raw, env);
         if (!n) continue;
+        const name = `${mv[0].toUpperCase()}${mv.slice(1)} speed ${n} ft.`;
+        if (ch.unless) {
+          g.speedUnless.push({ mode: mv, amount: n, unless: ch.unless });
+          add(`${name} ${UNLESS_TEXT[ch.unless as Unless]}`);
+          continue;
+        }
         const prev = g.speeds[mv];
         g.speeds[mv] = typeof prev === 'number' ? Math.max(prev, n) : prev === 'walk' ? 'walk' : n;
-        add(`${mv[0].toUpperCase()}${mv.slice(1)} speed ${n} ft.`);
+        add(name);
       }
     } else if (key === 'system.attributes.ac.calc') {
       if (typeof raw === 'string' && AC_CALCS[raw]) {
@@ -166,8 +227,7 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       if (opts.skipAcBonus || mode !== 'ADD') continue;
       const n = evalFormula(raw, env);
       if (!n) continue;
-      g.acBonus += n;
-      g.acBonusFrom.push({ from, while: 'always' });
+      g.acBonuses.push({ from, amount: n, while: 'always' });
       add(`AC +${n}`);
     } else if (key === 'system.attributes.hp.bonuses.overall') {
       const n = evalFormula(raw, env);

@@ -112,7 +112,8 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   text(COMBAT.profBonus, signed(sheet.profBonus));
   text(COMBAT.ac, sheet.ac);
   text(COMBAT.initiative, signed(sheet.initiative));
-  text(COMBAT.speed, sheet.speed.replace(/ ft/g, ''));
+  // The box is small: other speeds (climb, swim…) are written under Features & Traits.
+  text(COMBAT.speed, sheet.speed.split(',')[0].replace(' ft', ''));
   text(COMBAT.hpMax, sheet.hpMax);
   // Current HP is left blank for players to track themselves.
   text(COMBAT.hdTotal, sheet.hitDice);

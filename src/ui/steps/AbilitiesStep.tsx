@@ -3,6 +3,7 @@ import { ABILITY_METHOD_LABELS } from '../../model/settings';
 import { POINT_BUY_COST, STANDARD_ARRAY, pointBuySpent } from '../../rules/derive';
 import { ChoiceList } from '../Choice';
 import { useApp } from '../context';
+import { ABILITY_ICONS, Icon } from '../Icon';
 import { NumberField } from '../NumberField';
 
 function roll4d6(): number {
@@ -32,17 +33,16 @@ export function AbilitiesStep() {
   const bonusSpecs = sheet.analysis.specs.filter((s) => s.kind === 'ability' || (s.kind === 'alt' && /ability/.test(s.id)));
 
   return (
-    <>
-      <div className="panel pad">
-        <div className="row wrap" style={{ gap: 8 }}>
-          <b>{ABILITY_METHOD_LABELS[method].split(' (')[0]}</b>
-          <span className="muted small">· set in Settings</span>
-        </div>
-        <p className="small muted" style={{ margin: '10px 0 14px' }}>
+    <div className={`ab-page ${bonusSpecs.length ? 'two' : ''}`}>
+      <section>
+        <h3>
+          {ABILITY_METHOD_LABELS[method].split(' (')[0]} <small>set in Settings</small>
+        </h3>
+        <p className="points">
           {method === 'pointbuy' && (
             <>
               Spend 27 points; scores range from 8 to 15.{' '}
-              <b style={{ color: spent > 27 ? 'var(--warn)' : 'var(--ink)' }}>{27 - spent} points left.</b>
+              <b className={spent > 27 ? 'over' : ''}>{27 - spent} points left.</b>
             </>
           )}
           {method === 'standard' && 'Assign 15, 14, 13, 12, 10 and 8 to your abilities.'}
@@ -56,21 +56,21 @@ export function AbilitiesStep() {
                   setChar((c) => ({ ...c, abilities: { ...c.abilities, rolls: r, base: Object.fromEntries(ABILITIES.map((a, i) => [a, r[i]])) as Record<Ability, number> } }));
                 }}
               >
-                🎲 {rolls?.length ? 'Roll again' : 'Roll'}
+                {rolls?.length ? 'Roll again' : 'Roll'}
               </button>{' '}
               {rolls?.length ? <span>Rolled: {rolls.join(', ')}</span> : null}
             </>
           )}
           {method === 'manual' && 'Type in any scores your table agreed on.'}
         </p>
-        <table className="abil-table">
+        <table className="etable abil-table">
           <thead>
             <tr>
               <th>Ability</th>
-              <th style={{ textAlign: 'center' }}>Base</th>
-              <th style={{ textAlign: 'center' }}>Bonuses</th>
-              <th style={{ textAlign: 'center' }}>Score</th>
-              <th style={{ textAlign: 'center' }}>
+              <th className="num">Base</th>
+              <th className="num">Bonuses</th>
+              <th className="num">Score</th>
+              <th className="num">
                 <span className="long">Modifier</span>
                 <span className="short">Mod</span>
               </th>
@@ -82,6 +82,7 @@ export function AbilitiesStep() {
               return (
                 <tr key={ab}>
                   <td>
+                    <Icon name={ABILITY_ICONS[ab]} />
                     <b className="long">{ABILITY_NAMES[ab]}</b>
                     <b className="short" title={ABILITY_NAMES[ab]}>
                       {ab.toUpperCase()}
@@ -122,7 +123,7 @@ export function AbilitiesStep() {
                     {line.sources.length > 0 && <div className="xs muted">{line.sources.map((s) => s.from).join(', ')}</div>}
                   </td>
                   <td className="total">{line.score}</td>
-                  <td className="num">
+                  <td className="num mod">
                     <b>{signed(line.mod)}</b>
                   </td>
                 </tr>
@@ -130,14 +131,14 @@ export function AbilitiesStep() {
             })}
           </tbody>
         </table>
-      </div>
+      </section>
       {bonusSpecs.length > 0 && (
-        <div className="panel pad" style={{ marginTop: 16 }}>
+        <section>
           <h3>Ability score increases</h3>
           <p className="small muted">These come from your {char.settings.edition === '2024' ? 'background' : 'species'}, feats and class levels. You can also set them on those steps.</p>
           <ChoiceList specs={bonusSpecs} />
-        </div>
+        </section>
       )}
-    </>
+    </div>
   );
 }

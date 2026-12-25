@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { parseClassFeatureRef } from '../../data/loader';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, signed } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
@@ -17,7 +17,7 @@ import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
 import { NumberField } from '../NumberField';
 import { ClassInfoBody, ClassTraining, Sheet, classFacts, useIsPhone } from './ClassSheet';
-import { SubclassPicker, SubclassSide } from './SubclassPicker';
+import { Pic, SubclassPicker, SubclassSide } from './SubclassPicker';
 import { subclassPic } from '../subclassArt';
 
 function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
@@ -62,11 +62,11 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
             <Art art={fluffArt(view, 'class', c)} show={ui.showArt} mono={initials(c.name)} />
             <div className="b">
               <b>{c.name}</b>
-              <div className="xs muted">
+              <small>
                 {sourceAbbr(view, c.source)} · d{c.hd?.faces ?? '?'}
-              </div>
+              </small>
               {have ? (
-                <div className="req ok">{ref === replace ? '● current class' : `✓ already taken (${classLevel(char, ref)})`}</div>
+                <div className="req ok">{ref === replace ? 'current class' : `✓ already taken (${classLevel(char, ref)})`}</div>
               ) : isMulti ? (
                 problem ? (
                   <div className="req no">✗ needs {problem}</div>
@@ -100,12 +100,15 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   const classSheet = sheetOpen && cls && (
     <Sheet
       popup={!phone}
+      kind="class"
       art={fluffArt(view, 'class', cls)}
       eyebrow={sourceName(view, cls.source)}
       title={cls.name}
       pos={at >= 0 ? { i: at, n: list.length } : undefined}
       onPrev={at > 0 ? () => setFocus(list[at - 1]) : undefined}
       onNext={at >= 0 && at < list.length - 1 ? () => setFocus(list[at + 1]) : undefined}
+      prev={view.findClass(list[at - 1])?.name}
+      next={view.findClass(list[at + 1])?.name}
       onClose={() => setSheetOpen(false)}
       footer={
         phone ? (
@@ -128,11 +131,10 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
 
   if (inline)
     return (
-      <div className="panel cp wide">
-        <div className="pad" style={{ paddingBottom: 0 }}>
-          <div className="row wrap" style={{ gap: 10 }}>
-            <h3>{replacing && char.classes.length > 1 ? `Choose a class instead of ${replacing.name}` : replacing ? 'Choose your class' : 'Choose your starting class'}</h3>
-            <div className="spacer" />
+      <div className="cp wide of-class">
+        <div className="sp-head">
+          <div className="cp-top">
+            <h1>{replacing && char.classes.length > 1 ? `Choose a class instead of ${replacing.name}` : replacing ? 'Choose your class' : 'Choose your starting class'}</h1>
             {replacing && (
               <button className="btn secondary sm" onClick={onClose}>
                 Keep {replacing.name}
@@ -151,7 +153,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
 
   return (
     <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="panel modal cp wide cp-modal" role="dialog" aria-label={replacing ? `Change ${replacing.name}` : 'Add a class'}>
+      <div className="panel modal cp wide cp-modal of-class" role="dialog" aria-label={replacing ? `Change ${replacing.name}` : 'Add a class'}>
         <div className="modal-head">
           <h2>{replacing ? `Change ${replacing.name}` : 'Add a class'}</h2>
           <span className="muted small">
@@ -164,9 +166,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
             Close
           </button>
         </div>
-        <div className="pad sp-head" style={{ paddingTop: 0, paddingBottom: 0 }}>
-          {search}
-        </div>
+        <div className="sp-head">{search}</div>
         {grid}
         {classSheet}
       </div>
@@ -317,9 +317,9 @@ export function ClassesStep() {
       <button className="backlink" onClick={() => active && setReplacing(active)}>
         ‹ Back to choose class{order.length > 1 ? ` (${view.findClass(active)?.name ?? ''})` : ''}
       </button>
-      <div className="panel lv-order">
+      <div className="lv-order">
         <div className="lo-head">
-          <b>Level order</b>
+          <h4>Level order</h4>
           <span className="muted small">
             Character level {char.levels.length} · Proficiency +{sheet.profBonus} · HP {sheet.hpMax} ({sheet.hitDice})
           </span>
@@ -335,7 +335,7 @@ export function ClassesStep() {
             </>
           )}
         </div>
-        {order.length > 1 && reorder && <p className="xs muted" style={{ margin: '0 0 6px' }}>Use ‹ › (or drag) to change the order you took your levels in. Your 1st level sets saving throws and starting proficiencies.</p>}
+        {order.length > 1 && reorder && <p className="small muted">Use ‹ › (or drag) to change the order you took your levels in. Your 1st level sets saving throws and starting proficiencies.</p>}
         <div className="lo-chips">
           {info.map((li, i) => {
             const cls = view.findClass(li.cls);
@@ -405,7 +405,7 @@ export function ClassesStep() {
       {multiBlock && whyOpen && <MultiBlockWhy id="multi-why" lines={multiBlock.lines} scores={multiBlock.scores} onClose={() => setWhyOpen(false)} />}
 
       {looseSpecs.length > 0 && (
-        <div className="panel pad" style={{ margin: '14px 0' }}>
+        <div className="cls-options">
           <h3>Class options</h3>
           <ChoiceList specs={looseSpecs} />
         </div>
@@ -531,9 +531,7 @@ function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr:
       {showPics && (
         <div className="sub-art" aria-hidden>
           {pics.map((x, i) => (
-            <span key={i} style={{ '--pos': x!.pos } as CSSProperties}>
-              <Art art={x!.art} show />
-            </span>
+            <Pic key={i} pic={x!} />
           ))}
         </div>
       )}
@@ -598,7 +596,7 @@ function ClassPane({
 
   return (
     <div className="cpane">
-      <div className="panel chead">
+      <div className="chead">
         <div className="ch-col">
           {ui.showArt && <Art className="ch-art" art={fluffArt(view, 'class', cls)} show mono={initials(cls.name)} />}
           <div className="ch-lvl">
@@ -655,8 +653,11 @@ function ClassPane({
         const isMcRow = idx > 0 && k === 1;
         const fromSpecies = unlocks.filter((u) => u.level === li.charLevel);
         return (
-          <section key={k} id={`lv-${refStr}-${k}`} className={`panel clv ${p ? 'need' : ''}`}>
+          <section key={k} id={`lv-${refStr}-${k}`} className={`clv ${p ? 'need' : ''}`}>
             <div className="clv-head">
+              <i className="d20" aria-hidden="true">
+                {k}
+              </i>
               <h3>
                 {cls.name} {k}
               </h3>
@@ -664,7 +665,7 @@ function ClassPane({
                 character level {li.charLevel} · HP {idx === 0 ? hp?.hp : `+${hp?.hp ?? 0}`} {hp?.method.startsWith('max') ? 'max' : hp?.method === 'roll' ? 'rolled' : hp?.method === 'manual' ? '' : 'avg'}
               </span>
               <div className="spacer" />
-              {p ? <span className="tag warn">{p} to choose</span> : <span className="tag ok">✓</span>}
+              {p ? <span className="tag warn">{p} to choose</span> : <span className="tag ok" title="Nothing left to choose">✓</span>}
             </div>
             {char.settings.hpMethod === 'manual' && (
               <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
@@ -693,7 +694,7 @@ function ClassPane({
                   onChange={(v) => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }))}
                 />
                 <button className="btn xs" onClick={() => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: rollDice(1, cls.hd?.faces ?? 8)[0] } : l)) }))}>
-                  🎲 Roll
+                  Roll
                 </button>
               </label>
             )}
@@ -722,7 +723,8 @@ function ClassPane({
               const named = new Set(feats.map((f) => f.name));
               const byName = (sp: ChoiceSpec) => {
                 const n = choiceFeature(sp.id);
-                return n && named.has(n) ? n : undefined;
+                // "Natural Explorer or Deft Explorer" goes with the one you have.
+                return n && [n, ...n.split(' or ')].find((x) => named.has(x));
               };
               // A picked option's own entry ("Divine Order: Protector") shows inside its choice instead.
               const own = feats.filter((f) => ![...named].some((n) => f.name.startsWith(`${n}: `)));
@@ -745,22 +747,27 @@ function ClassPane({
               const body = (
                 <>
                   {subHere && !subHost && !beside && picker}
-                  {shownSpecs(loose).map((sp) => (
-                    <Choice key={sp.id} spec={sp} />
-                  ))}
-                  {blocks.map((f, j) => (
-                    <FeatureBlock
-                      key={j}
-                      full={beside}
-                      name={f.name}
-                      entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries}
-                      specs={rs.filter((sp) => owner(sp) === f.name)}
-                      resource={blocks.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
-                    >
-                      {f === subHost && picker}
-                    </FeatureBlock>
-                  ))}
-                  {!shown.length && !rs.length && !fromSpecies.length && <p className="xs muted" style={{ margin: '6px 0 0' }}>No new features at this level.</p>}
+                  <div className="cols">
+                    {shownSpecs(loose).map((sp) => (
+                      <Choice key={sp.id} spec={sp} />
+                    ))}
+                    {blocks.map((f, j) => (
+                      <FeatureBlock
+                        key={j}
+                        full={beside}
+                        name={f.name}
+                        entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries}
+                        specs={rs.filter((sp) => owner(sp) === f.name)}
+                        resource={blocks.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
+                      >
+                        {f === subHost && picker}
+                      </FeatureBlock>
+                    ))}
+                    {fromSpecies.map((u) => (
+                      <SpeciesUnlockBlock key={u.trait} unlock={u} />
+                    ))}
+                  </div>
+                  {!shown.length && !rs.length && !fromSpecies.length && <p className="small muted">No new features at this level.</p>}
                 </>
               );
               return beside ? (
@@ -772,9 +779,6 @@ function ClassPane({
                 body
               );
             })()}
-            {fromSpecies.map((u) => (
-              <SpeciesUnlockBlock key={u.trait} unlock={u} />
-            ))}
             <AppliedList items={sheet.applied.filter((x) => x.from.startsWith(`${cls.name} ${k}:`) || (!!subName && x.from.startsWith(`${subName} ${k}:`)))} />
           </section>
         );

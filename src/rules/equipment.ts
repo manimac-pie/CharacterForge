@@ -6,10 +6,15 @@ import type { Character, InventoryItem } from '../model/character';
 import type { ChoiceSpec, Option } from './types';
 import { EQUIPMENT_TYPE_LABELS, itemOption, itemsForEquipmentType } from './universe';
 
+/** `from`: the class or background that gives it. */
+export type StartingItem = InventoryItem & { from: string };
+
 export interface StartingGear {
-  items: InventoryItem[];
+  items: StartingItem[];
   /** Copper pieces from starting equipment. */
   cp: number;
+  /** The same coins, by the class or background that gives them. */
+  cpFrom: { from: string; cp: number }[];
   /** Text descriptions (e.g. 2014 "goldAlternative") */
   notes: string[];
   /** 2014 starting-wealth dice when taking gold instead of equipment, e.g. { count: 4, faces: 4, mult: 10 }. */
@@ -44,8 +49,10 @@ function describeEntry(view: DataView, e: any): string {
   return '?';
 }
 
-function processGroups(view: DataView, groups: any[] | undefined, idBase: string, section: string, addSpec: AddSpec, out: StartingGear, preferGold = false) {
+function processGroups(view: DataView, groups: any[] | undefined, idBase: string, from: string, addSpec: AddSpec, out: StartingGear, preferGold = false) {
   if (!Array.isArray(groups)) return;
+  const section = `${from} starting equipment`;
+  const cpBefore = out.cp;
   groups.forEach((group: Any, gi: number) => {
     const keys = Object.keys(group).filter((k) => k !== '_');
     const take: { key: string; entries: any[] }[] = [];
@@ -64,10 +71,10 @@ function processGroups(view: DataView, groups: any[] | undefined, idBase: string
     for (const { key, entries } of take) {
       entries.forEach((e: any, ei: number) => {
         if (typeof e === 'string') {
-          out.items.push({ ...itemName(view, e), qty: 1 });
+          out.items.push({ ...itemName(view, e), qty: 1, from });
         } else if (e.item) {
           const n = itemName(view, e.item);
-          out.items.push({ name: e.displayName ?? n.name, ref: n.ref, qty: e.quantity ?? 1 });
+          out.items.push({ name: e.displayName ?? n.name, ref: n.ref, qty: e.quantity ?? 1, from });
           if (e.containsValue) out.cp += e.containsValue;
         } else if (e.equipmentType) {
           const opts = itemsForEquipmentType(view, e.equipmentType).map(itemOption);
@@ -81,10 +88,10 @@ function processGroups(view: DataView, groups: any[] | undefined, idBase: string
             kind: 'item',
             options: opts,
           })[0];
-          if (picked) out.items.push({ ...itemName(view, picked), qty });
-          else out.items.push({ name: EQUIPMENT_TYPE_LABELS[e.equipmentType] ?? e.equipmentType, qty });
+          if (picked) out.items.push({ ...itemName(view, picked), qty, from });
+          else out.items.push({ name: EQUIPMENT_TYPE_LABELS[e.equipmentType] ?? e.equipmentType, qty, from });
         } else if (e.special) {
-          out.items.push({ name: e.special, qty: e.quantity ?? 1 });
+          out.items.push({ name: e.special, qty: e.quantity ?? 1, from });
           if (e.containsValue) out.cp += e.containsValue;
         } else if (e.value !== undefined) {
           out.cp += e.value;
@@ -92,10 +99,11 @@ function processGroups(view: DataView, groups: any[] | undefined, idBase: string
       });
     }
   });
+  if (out.cp > cpBefore) out.cpFrom.push({ from, cp: out.cp - cpBefore });
 }
 
 export function equipmentChoices(view: DataView, char: Character, firstCls: Any | undefined, bg: Any | undefined, addSpec: AddSpec): StartingGear {
-  const out: StartingGear = { items: [], cp: 0, notes: [], goldAvailable: false };
+  const out: StartingGear = { items: [], cp: 0, cpFrom: [], notes: [], goldAvailable: false };
   const se = firstCls?.startingEquipment;
   const wantsGold = char.settings.startingGear === 'gold';
   const hasGoldOption = (groups: any[] | undefined) => (groups ?? []).some((g: Any) => Object.keys(g).some((k) => k !== '_' && isGoldOnly(g[k])));
@@ -104,11 +112,11 @@ export function equipmentChoices(view: DataView, char: Character, firstCls: Any 
   // 2014 rules: starting wealth by class replaces both class and background equipment.
   if (wantsGold && se?.goldAlternative) {
     out.goldDice = parseGoldDice(se.goldAlternative);
-    out.notes.push(`Instead of equipment you start with ${stripTags(se.goldAlternative)} GP (${firstCls!.name}). Roll it below or enter your amount under Coins.`);
+    out.notes.push(`Instead of equipment you start with ${stripTags(se.goldAlternative)} GP (${firstCls!.name}). Roll it here, or open your coins below and type the amount.`);
     return out;
   }
   // 2024 rules: each package has a gold-only option; take it automatically.
-  if (se) processGroups(view, se.defaultData, 'equip:class', `${firstCls!.name} starting equipment`, addSpec, out, wantsGold);
-  if (bg?.startingEquipment) processGroups(view, bg.startingEquipment, 'equip:bg', `${bg.name} starting equipment`, addSpec, out, wantsGold);
+  if (se) processGroups(view, se.defaultData, 'equip:class', firstCls!.name, addSpec, out, wantsGold);
+  if (bg?.startingEquipment) processGroups(view, bg.startingEquipment, 'equip:bg', bg.name, addSpec, out, wantsGold);
   return out;
 }

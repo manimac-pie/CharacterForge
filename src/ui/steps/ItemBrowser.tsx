@@ -1,8 +1,8 @@
 /**
  * The item menu: categories and filters, the list, and the item you're reading, side by side.
- * On phones it fills the screen, with the filters and the item you're reading as sheets from the bottom.
+ * On phones it fills the screen: an item opens right under its row, and the filters come up as a sheet.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   type CatalogItem,
@@ -10,30 +10,21 @@ import {
   type ItemCategory,
   type ItemFilter,
   filterItems,
-  itemAc,
   itemCatalog,
   itemCost,
-  itemDamage,
   itemFacets,
   itemLine,
-  itemMastery,
-  itemPropsLong,
-  itemRarity,
-  itemRules,
   itemType,
-  itemWeight,
-  kindName,
 } from '../../data/itemCatalog';
-import { isMundane } from '../../data/magicItems';
-import { masteryEntries } from '../../data/itemText';
 import { type Any, refOf } from '../../data/util';
 import type { InventoryItem } from '../../model/character';
 import { isWeaponProficient } from '../../rules/weapons';
 import { useApp } from '../context';
-import { Entries, InlineText } from '../Entries';
 import { ItemPic } from '../ItemPic';
+import { useSteady } from '../useSteady';
 import { useIsPhone } from './ClassSheet';
 import { sourceName } from './common';
+import { ItemFacts, ItemKind, ItemText } from './ItemDetails';
 
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
@@ -81,13 +72,15 @@ const Count = memo(function Count({ n, name, itemRef, onAdd, onRemove }: { n: nu
   );
 });
 
-const Row = memo(function Row({ c, on, n, onRead, onAdd, onRemove }: { c: CatalogItem; on: boolean; n: number; onRead: (ref: string) => void; onAdd: (ref: string, name: string) => void; onRemove: (ref: string) => void }) {
+const Row = memo(function Row({ c, on, open, n, onRead, onAdd, onRemove, children }: { c: CatalogItem; on: boolean; /** Phones: whether it's unfolded. */ open?: boolean; children?: ReactNode; n: number; onRead: (ref: string, at?: HTMLElement) => void; onAdd: (ref: string, name: string) => void; onRemove: (ref: string) => void }) {
   const line = itemLine(c);
-  return (
-    <li className={`ib-row ${on ? 'cur' : ''}`} onClick={() => onRead(c.ref)}>
+  const name = useRef<HTMLButtonElement>(null);
+  const read = () => onRead(c.ref, name.current ?? undefined);
+  const row = (
+    <>
       <ItemPic item={c.item} tilt />
       <span className="tx">
-        <button className="nm" aria-pressed={on} onClick={(e) => (e.stopPropagation(), onRead(c.ref))}>
+        <button ref={name} className="nm" aria-pressed={open === undefined ? on : undefined} aria-expanded={open} onClick={(e) => (e.stopPropagation(), read())}>
           {c.name}
         </button>
         {line && <small>{line}</small>}
@@ -95,37 +88,49 @@ const Row = memo(function Row({ c, on, n, onRead, onAdd, onRemove }: { c: Catalo
       <span className="c">{itemCost(c.item)}</span>
       {c.bases ? (
         <span className="ib-q">
-          <button className="ib-pick" onClick={(e) => (e.stopPropagation(), onRead(c.ref))} aria-label={`Choose which ${c.name}`}>
+          <button className="ib-pick" onClick={(e) => (e.stopPropagation(), read())} aria-label={`Choose which ${c.name}`}>
             {n > 0 ? <b>{n}</b> : 'Choose'}
           </button>
         </span>
       ) : (
         <Count n={n} name={c.name} itemRef={c.ref} onAdd={onAdd} onRemove={onRemove} />
       )}
+    </>
+  );
+  if (open === undefined)
+    return (
+      <li className={`ib-row ${on ? 'cur' : ''}`} onClick={read}>
+        {row}
+      </li>
+    );
+  return (
+    <li className={open ? 'ib-open' : undefined}>
+      <div className="ib-row" onClick={read}>
+        {row}
+      </div>
+      {open && (
+        <div className="ib-in" data-opened>
+          {children}
+        </div>
+      )}
     </li>
   );
 });
 
-export function ItemBrowser({ start, onClose }: { start?: string; onClose: () => void }) {
+export function ItemBrowser({ onClose, onCustom }: { onClose: () => void; /** Closes the menu to make an item of your own. */ onCustom: () => void }) {
   const { view, sheet } = useApp();
   const phone = useIsPhone();
   const { extra, add, remove } = useExtraItems();
   const g = sheet.analysis.grants;
   const all = useMemo(() => itemCatalog(view), [view]);
 
-  // Opened from an item you have: start there.
-  const [first] = useState(() => {
-    const own = view.findItem(start);
-    const c = own && all.find((x) => same(x.ref, own._variant ?? refOf(own)));
-    return { c, base: own?._base as string | undefined };
-  });
-  const [cat, setCat] = useState<ItemCategory>(first.c?.cat ?? 'Weapons');
+  const [cat, setCat] = useState<ItemCategory>('Weapons');
   const [q, setQ] = useState('');
   const [picks, setPicks] = useState<ItemFilter['picks']>({});
   const [proficient, setProficient] = useState(false);
-  const [cur, setCur] = useState<string | undefined>(first.c?.ref);
+  const [cur, setCur] = useState<string>();
   const [filtering, setFiltering] = useState(false);
-  const [baseOf, setBaseOf] = useState<Record<string, string>>(first.c?.bases && first.base ? { [first.c.ref]: first.base } : {});
+  const [baseOf, setBaseOf] = useState<Record<string, string>>({});
 
   const isProficient = useCallback(
     (i: Any) => (i.weaponCategory ? isWeaponProficient(g.weapons, i) : g.armor.has({ LA: 'light', MA: 'medium', HA: 'heavy', S: 'shield' }[itemType(i)] ?? '')),
@@ -162,18 +167,26 @@ export function ItemBrowser({ start, onClose }: { start?: string; onClose: () =>
     setPicks({});
     setProficient(false);
   };
-  const read = useCallback((ref: string) => setCur(ref), []);
+  const steady = useSteady();
+  const read = useCallback(
+    (ref: string, at?: HTMLElement) => {
+      if (phone && at) steady(at);
+      setCur((was) => (phone && was === ref ? undefined : ref));
+    },
+    // `steady` only writes to a ref, so the first one will do; the rows rely on this not changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [phone],
+  );
 
   // Every list starts at its top; a new item starts at the top of its text.
   const list = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
   const reader = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const listKey = JSON.stringify([cat, q, picks, proficient]);
-  const opened = useRef(false);
   useEffect(() => {
-    if (opened.current) list.current?.scrollTo({ top: 0 });
-    else list.current?.querySelector('.ib-row.cur')?.scrollIntoView({ block: 'center' });
-    opened.current = true;
+    (phone ? grid : list).current?.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listKey]);
   useEffect(() => {
     reader.current?.scrollTo({ top: 0 });
@@ -243,6 +256,7 @@ export function ItemBrowser({ start, onClose }: { start?: string; onClose: () =>
       have={have}
       onAdd={add}
       onRemove={remove}
+      inline={phone}
     />
   );
 
@@ -282,7 +296,7 @@ export function ItemBrowser({ start, onClose }: { start?: string; onClose: () =>
             </div>
           </div>
         )}
-        <div className="ib-grid">
+        <div className="ib-grid" ref={grid}>
           {!phone && (
             <div className="ib-side">
               <div className="ib-cats">
@@ -304,7 +318,9 @@ export function ItemBrowser({ start, onClose }: { start?: string; onClose: () =>
                   {shown
                     .filter((c) => c.kind === k)
                     .map((c) => (
-                      <Row key={c.ref} c={c} on={!phone && c === reading} n={have(c.ref)} onRead={read} onAdd={add} onRemove={remove} />
+                      <Row key={c.ref} c={c} on={!phone && c === reading} open={phone ? c === reading : undefined} n={have(c.ref)} onRead={read} onAdd={add} onRemove={remove}>
+                        {phone && c === reading && card}
+                      </Row>
                     ))}
                 </ul>
               </section>
@@ -327,36 +343,36 @@ export function ItemBrowser({ start, onClose }: { start?: string; onClose: () =>
           )}
         </div>
         <div className="ib-foot">
-          <span>
-            {total > 0 ? (
-              <>
-                <b>{total} added</b> · {extra.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join(', ')}
-              </>
-            ) : (
-              'Nothing added yet'
-            )}
-          </span>
+          {phone ? (
+            <button className="btn secondary" onClick={onCustom}>
+              Add custom item
+            </button>
+          ) : (
+            <span>
+              {total > 0 ? (
+                <>
+                  <b>{total} added</b> · {extra.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join(', ')}
+                </>
+              ) : (
+                'Nothing added yet'
+              )}
+            </span>
+          )}
           <button className="btn" onClick={onClose}>
             Done
           </button>
         </div>
-        {phone && (filtering || reading) && (
+        {phone && filtering && (
           <>
-            <div className="ib-dim" onClick={() => (filtering ? setFiltering(false) : setCur(undefined))} />
-            <div className="ib-sheet" ref={reader} role="dialog" aria-label={filtering ? 'Filters' : reading!.name}>
-              <button className="ib-x" onClick={() => (filtering ? setFiltering(false) : setCur(undefined))} aria-label="Close">
+            <div className="ib-dim" onClick={() => setFiltering(false)} />
+            <div className="ib-sheet" role="dialog" aria-label="Filters">
+              <button className="ib-x" onClick={() => setFiltering(false)} aria-label="Close">
                 ✕
               </button>
-              {filtering ? (
-                <>
-                  {checks}
-                  <button className="btn" onClick={() => setFiltering(false)}>
-                    Show {shown.length} item{shown.length === 1 ? '' : 's'}
-                  </button>
-                </>
-              ) : (
-                card
-              )}
+              {checks}
+              <button className="btn" onClick={() => setFiltering(false)}>
+                Show {shown.length} item{shown.length === 1 ? '' : 's'}
+              </button>
             </div>
           </>
         )}
@@ -375,6 +391,7 @@ function Reader({
   have,
   onAdd,
   onRemove,
+  inline,
 }: {
   c: CatalogItem;
   base?: string;
@@ -383,6 +400,8 @@ function Reader({
   have: (ref: string) => number;
   onAdd: (ref: string, name: string) => void;
   onRemove: (ref: string) => void;
+  /** Under its own row, which already has the name and the + button. */
+  inline?: boolean;
 }) {
   const { view } = useApp();
   const variant = c.bases && view.data.magicVariants.find((v) => refOf(v) === c.ref);
@@ -390,49 +409,15 @@ function Reader({
   const i: Any = variant && from ? view.variantItem(variant, from) : c.item;
   const ref = refOf(i);
   const n = have(ref);
-  const facts: [string, string][] = [
-    ['Damage', itemDamage(i)],
-    ['Armor Class', itemAc(i)],
-    ['Strength', i.strength ? `Str ${i.strength}` : ''],
-    ['Stealth', i.stealth ? 'Disadvantage' : ''],
-    ['Properties', itemPropsLong(i)],
-    ['Mastery', itemMastery(i).join(', ')],
-    ['Weight', itemWeight(i)],
-    ['Cost', isMundane(i) ? itemCost(i) : ''],
-  ];
-  const real = facts.filter(([, v]) => v);
-  const src = view.settings.edition === '2024' ? 'XPHB' : 'PHB';
   return (
     <div className="ib-card">
-      <ItemPic item={i} />
+      <ItemPic item={i} tilt={inline} />
       <div className="eyebrow">
         {sourceName(view, i.source)}
         {i.page ? ` p. ${i.page}` : ''}
       </div>
-      <h2>{variant ? i.name : c.name}</h2>
-      <div className="type">
-        {kindName(c.kind)}
-        {!isMundane(i) && `, ${itemRarity(i)}`}
-        {i.reqAttune && (
-          <>
-            {' '}
-            {i.reqAttune === 'optional' ? (
-              '(Attunement Optional)'
-            ) : (
-              <>
-                (Requires Attunement
-                {typeof i.reqAttune === 'string' && (
-                  <>
-                    {' '}
-                    <InlineText text={i.reqAttune} view={view} />
-                  </>
-                )}
-                )
-              </>
-            )}
-          </>
-        )}
-      </div>
+      {(!inline || variant) && <h2>{variant ? i.name : c.name}</h2>}
+      <ItemKind item={i} kind={c.kind} />
       {c.bases && c.bases.length > 1 && (
         <label className="ib-base">
           Made from
@@ -445,28 +430,19 @@ function Reader({
           </select>
         </label>
       )}
-      <div className="ib-act">
-        {n > 0 ? (
-          <Count n={n} name={i.name} itemRef={ref} onAdd={onAdd} onRemove={onRemove} />
-        ) : (
-          <button className="btn" onClick={() => onAdd(ref, i.name)}>
-            Add to equipment
-          </button>
-        )}
-      </div>
-      {real.length > 0 && (
-        <div className="sps-facts">
-          {real.map(([k, v]) => (
-            <div key={k}>
-              <b>{k}:</b> {v}
-            </div>
-          ))}
+      {(!inline || c.bases) && (
+        <div className="ib-act">
+          {n > 0 ? (
+            <Count n={n} name={i.name} itemRef={ref} onAdd={onAdd} onRemove={onRemove} />
+          ) : (
+            <button className="btn" onClick={() => onAdd(ref, i.name)}>
+              Add to equipment
+            </button>
+          )}
         </div>
       )}
-      <div className="entries">
-        {i.entries && <Entries entries={i.entries} view={view} />}
-        <Entries entries={[...masteryEntries(i, view.data.itemMasteries, src), ...itemRules(view, i)]} view={view} />
-      </div>
+      <ItemFacts item={i} />
+      <ItemText item={i} />
     </div>
   );
 }

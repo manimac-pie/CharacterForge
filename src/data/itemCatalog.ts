@@ -27,6 +27,8 @@ const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artif
 
 const code = (t: any) => String((typeof t === 'string' ? t : t?.uid) ?? '').split('|')[0];
 export const itemType = (i: Any): string => code(i.type);
+export const isArmor = (i?: Any): boolean => !!i && /^[LMH]A$/.test(itemType(i));
+export const isShield = (i?: Any): boolean => !!i && itemType(i) === 'S';
 
 export interface CatalogItem {
   ref: string;
@@ -38,7 +40,7 @@ export interface CatalogItem {
   bases?: Any[];
 }
 
-function classify(i: Any): { cat: CatalogItem['cat']; kind: string } {
+export function classify(i: Any): { cat: CatalogItem['cat']; kind: string } {
   const t = itemType(i);
   if (!isMundane(i)) return { cat: 'Magic items', kind: i.staff ? 'Staffs' : i.weaponCategory || i.weapon ? 'Magic Weapons' : (MAGIC[t] ?? 'Wondrous Items') };
   if (t === 'SCF') return { cat: 'Gear', kind: GEAR.SCF };

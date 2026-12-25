@@ -34,6 +34,8 @@ export interface Attack {
   bonus: string;
   damage: string;
   notes?: string;
+  /** A cantrip, not a weapon. */
+  cantrip?: boolean;
 }
 
 export interface SpellClassSheet {
@@ -325,6 +327,7 @@ export function derive(char: Character, view: DataView): Sheet {
         bonus: c.spellAttack ? signed(sc.attack) : `DC ${sc.dc}`,
         damage: `${die} ${(c.damageInflict ?? []).join('/')}`.trim(),
         notes: c.savingThrow ? `${titleCase(c.savingThrow[0])} save` : undefined,
+        cantrip: true,
       });
     }
   }

@@ -117,20 +117,26 @@ const Row = memo(function Row({ c, on, open, n, onRead, onAdd, onRemove, childre
   );
 });
 
-export function ItemBrowser({ onClose, onCustom }: { onClose: () => void; /** Closes the menu to make an item of your own. */ onCustom: () => void }) {
+export function ItemBrowser({ start, onClose, onCustom }: { start?: string; onClose: () => void; /** Closes the menu to make an item of your own. */ onCustom: () => void }) {
   const { view, sheet } = useApp();
   const phone = useIsPhone();
   const { extra, add, remove } = useExtraItems();
   const g = sheet.analysis.grants;
   const all = useMemo(() => itemCatalog(view), [view]);
 
-  const [cat, setCat] = useState<ItemCategory>('Weapons');
+  // Opened from an item you have: start there.
+  const [first] = useState(() => {
+    const own = view.findItem(start);
+    const c = own && all.find((x) => same(x.ref, own._variant ?? refOf(own)));
+    return { c, base: own?._base as string | undefined };
+  });
+  const [cat, setCat] = useState<ItemCategory>(first.c?.cat ?? 'Weapons');
   const [q, setQ] = useState('');
   const [picks, setPicks] = useState<ItemFilter['picks']>({});
   const [proficient, setProficient] = useState(false);
-  const [cur, setCur] = useState<string>();
+  const [cur, setCur] = useState<string | undefined>(first.c?.ref);
   const [filtering, setFiltering] = useState(false);
-  const [baseOf, setBaseOf] = useState<Record<string, string>>({});
+  const [baseOf, setBaseOf] = useState<Record<string, string>>(first.c?.bases && first.base ? { [first.c.ref]: first.base } : {});
 
   const isProficient = useCallback(
     (i: Any) => (i.weaponCategory ? isWeaponProficient(g.weapons, i) : g.armor.has({ LA: 'light', MA: 'medium', HA: 'heavy', S: 'shield' }[itemType(i)] ?? '')),
@@ -184,8 +190,13 @@ export function ItemBrowser({ onClose, onCustom }: { onClose: () => void; /** Cl
   const reader = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const listKey = JSON.stringify([cat, q, picks, proficient]);
+  const listed = useRef(listKey);
   useEffect(() => {
-    (phone ? grid : list).current?.scrollTo({ top: 0 });
+    // Still the list it opened with: go to the item it was opened from.
+    if (listed.current !== listKey) (phone ? grid : list).current?.scrollTo({ top: 0 });
+    else if (phone) grid.current?.querySelector('.ib-open')?.scrollIntoView({ block: 'start' });
+    else list.current?.querySelector('.ib-row.cur')?.scrollIntoView({ block: 'center' });
+    listed.current = listKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listKey]);
   useEffect(() => {
@@ -343,20 +354,19 @@ export function ItemBrowser({ onClose, onCustom }: { onClose: () => void; /** Cl
           )}
         </div>
         <div className="ib-foot">
-          {phone ? (
+          <span>
+            {total > 0 ? (
+              <>
+                <b>{total} added</b> · {extra.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join(', ')}
+              </>
+            ) : (
+              'Nothing added yet'
+            )}
+          </span>
+          {phone && (
             <button className="btn secondary" onClick={onCustom}>
               Add custom item
             </button>
-          ) : (
-            <span>
-              {total > 0 ? (
-                <>
-                  <b>{total} added</b> · {extra.map((x) => (x.qty > 1 ? `${x.name} ×${x.qty}` : x.name)).join(', ')}
-                </>
-              ) : (
-                'Nothing added yet'
-              )}
-            </span>
           )}
           <button className="btn" onClick={onClose}>
             Done

@@ -1,14 +1,16 @@
 /**
- * The subclass choice: a row of tall pictures. Clicking one opens its book text underneath, clicking it again closes it.
- * Once chosen, the picture stands under the subclass's name (SubclassSide) with the level's features beside it.
+ * The subclass choice: a row of paintings side by side. Clicking one makes it wider and opens its book text underneath,
+ * clicking it again closes it.
+ * Once chosen, it's laid out like every other chosen thing (SubclassSide), with the level's features as its text.
  */
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Any } from '../../data/util';
 import { classLevel } from '../../model/levels';
-import { paintedPart, paintedPartOf, readable } from '../Art';
+import { Chosen } from '../Chosen';
 import { useApp } from '../context';
-import { type SubclassPic, subclassPic } from '../subclassArt';
+import { Pic } from '../Pic';
+import { subclassPic } from '../subclassArt';
 import { SubclassBody, subclassParts } from './ClassSheet';
 import { sourceName } from './common';
 
@@ -18,30 +20,6 @@ const keyOf = (x: Any) => `${x.name}|${x.source}`;
 function morph(update: () => void) {
   if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
   document.startViewTransition(() => flushSync(update));
-}
-
-export function Pic({ pic }: { pic: SubclassPic }) {
-  const { url } = pic.art;
-  const [seen, setSeen] = useState<{ url: string; ratio: number }>();
-  const [l, t, r, b] = paintedPartOf(url) ?? [0, 0, 1, 1];
-  const [x, y] = pic.pos.split(' ').map((v) => parseFloat(v) / 100);
-  const style = { '--l': l, '--t': t, '--w': r - l, '--h': b - t, '--x': x, '--y': y, '--ratio': seen?.url === url ? seen.ratio : 0.75 } as CSSProperties;
-  return (
-    <span className={`scp-pic ${pic.generic ? 'generic' : ''}`} style={style} aria-hidden>
-      <img
-        key={url}
-        src={url}
-        alt=""
-        crossOrigin={readable(url) ? 'anonymous' : undefined}
-        onLoad={(e) => {
-          const img = e.currentTarget;
-          if (readable(url) && !paintedPartOf(url)) paintedPart(img, url);
-          setSeen({ url, ratio: img.naturalWidth / img.naturalHeight });
-        }}
-        onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-      />
-    </span>
-  );
 }
 
 export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone: () => void }) {
@@ -57,11 +35,21 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
     const kept = current && !subs.some((x) => keyOf(x) === current) ? (cls.subclasses ?? []).filter((x: Any) => keyOf(x) === current) : [];
     return [...kept, ...subs].map((sub: Any) => ({ key: keyOf(sub), sub, short: sub.shortName ?? sub.name, tagline: subclassParts(view, sub).tagline, pic: subclassPic(view, cls, sub) }));
   }, [view, cls, current]);
-  // On phones the row scrolls sideways: start with the current choice in sight.
+  // Where the row is too long for the screen it scrolls sideways: keep the open painting in sight, once it has its full width.
+  const shown = useRef(false);
   useEffect(() => {
-    const el = row.current?.querySelector<HTMLElement>('.cur');
-    if (el && row.current) row.current.scrollLeft = el.offsetLeft - (row.current.clientWidth - el.offsetWidth) / 2;
-  }, []);
+    const show = (behavior: ScrollBehavior) => {
+      const el = row.current?.querySelector<HTMLElement>('.cur');
+      if (el && row.current) row.current.scrollTo({ left: el.offsetLeft - (row.current.clientWidth - el.offsetWidth) / 2, behavior });
+    };
+    if (!shown.current) {
+      shown.current = true;
+      return show('instant');
+    }
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = setTimeout(() => show(calm ? 'instant' : 'smooth'), calm ? 0 : 350);
+    return () => clearTimeout(t);
+  }, [open]);
   if (!cls) return null;
 
   const title = cls.subclassTitle ?? 'Subclass';
@@ -127,28 +115,18 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
   );
 }
 
-/** The chosen subclass: its name with the picture beneath, beside the level's features. */
-export function SubclassSide({ classRef, sub, onChange }: { classRef: string; sub: Any; onChange: () => void }) {
+/** The chosen subclass, laid out like every other chosen thing, with the level's features as its text. */
+export function SubclassSide({ classRef, sub, onChange, children }: { classRef: string; sub: Any; onChange: () => void; children: ReactNode }) {
   const { view, ui } = useApp();
   const cls = view.findClass(classRef);
   if (!cls) return null;
   const pic = ui.showArt ? subclassPic(view, cls, sub) : undefined;
   const { tagline } = subclassParts(view, sub);
   return (
-    <div className={`scp-side chosen ${pic ? '' : 'noart'}`} data-choice={`subclass:${classRef}`}>
-      <div>
-        <div className="eyebrow">{cls.subclassTitle ?? 'Subclass'}</div>
-        <h2>{sub.name}</h2>
-        {tagline && <div className="tl">{tagline}</div>}
-        <button className="link" onClick={() => morph(onChange)}>
-          Change
-        </button>
-      </div>
-      {pic && (
-        <div className="scp-slab" style={{ viewTransitionName: 'subclass-pic' }}>
-          <Pic pic={pic} />
-        </div>
-      )}
+    <div data-choice={`subclass:${classRef}`}>
+      <Chosen part pic={pic} eyebrow={[sourceName(view, sub.source), cls.subclassTitle ?? 'Subclass'].join(' · ')} name={sub.name} tagline={tagline} onChange={() => morph(onChange)}>
+        {children}
+      </Chosen>
     </div>
   );
 }

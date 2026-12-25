@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
 import type { PocketDesign } from '../../io/pocket';
+import { leftToChoose } from '../choiceProgress';
 import { useApp } from '../context';
 import { focusChoice } from '../focus';
 import { PortraitArt } from '../Portrait';
@@ -102,7 +103,7 @@ export function ReviewStep() {
       {s.warnings.length > 0 && (
         <details className="warnbox" style={{ marginBottom: 16 }}>
           <summary>
-            <b>{s.warnings.length} choices left</b>: you can still download now; unfinished choices are saved and you can finish them later. Show them
+            <b>{leftToChoose(s, char)} to choose</b>: you can still download now; unfinished choices are saved and you can finish them later. Show them
           </summary>
           <div style={{ marginTop: 6 }}>
             {s.warnings.map((w, i) => (

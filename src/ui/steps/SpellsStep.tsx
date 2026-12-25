@@ -474,7 +474,7 @@ function YourSpells({ list, picks, spells, reading, onRead, onRemove }: { list: 
           );
         })}
       </div>
-      {left > 0 && <p className="left">{left} more to choose</p>}
+      {left > 0 && <p className="left">{left} to choose</p>}
     </div>
   );
 }

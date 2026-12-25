@@ -1,5 +1,6 @@
 import type { WizardStep } from '../model/steps';
 import { escapeRegExp } from '../data/util';
+import { onStep } from './choiceProgress';
 import { useApp } from './context';
 import { focusChoice } from './focus';
 
@@ -39,7 +40,7 @@ export function useStepTodos(step: WizardStep): Todo[] {
   const { sheet } = useApp();
   const classNames = [...new Set(sheet.analysis.classes.map((c) => String(c.cls.name)))];
   return sheet.warnings
-    .filter((w) => w.step === step)
+    .filter((w) => onStep(w, step, sheet))
     .map((w) => ({
       text: w.text,
       short: shortTodo(w.text, classNames),

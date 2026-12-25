@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { SpeciesInfoBody, SpeciesStatline, speciesFacts } from './ClassSheet';
-import { EntityPicker } from './EntityPicker';
 import type { Any } from '../../data/util';
-import { variantOptions } from '../../rules/analyze';
-import { Art, fluffArt } from '../Art';
+import { LINEAGE, variantOptions } from '../../rules/analyze';
+import { fluffArt } from '../Art';
+import { ChoiceCount, ClosedChoice } from '../Choice';
+import { Chosen } from '../Chosen';
 import { useApp } from '../context';
 import { Entries, Lore } from '../Entries';
+import { useOpen } from '../useOpen';
+import { useSteady } from '../useSteady';
+import { SpeciesInfoBody, speciesFacts } from './ClassSheet';
+import { EntityPicker } from './EntityPicker';
 import { AppliedList, StepChoices, sourceAbbr, sourceName } from './common';
 
 /** What picking this lineage settles, shown on its button (e.g. the resistance it grants). */
@@ -18,7 +22,6 @@ function lineageGives(v: { resist?: unknown[] }, base: { resist?: unknown[] }): 
 
 export function SpeciesStep() {
   const { view, char, setChar, sheet, ui } = useApp();
-  const [tab, setTab] = useState<'traits' | 'lore'>('traits');
   const base = sheet.analysis.speciesBase;
   const sp = sheet.analysis.species;
   const variants = base ? variantOptions(base) : [];
@@ -32,60 +35,60 @@ export function SpeciesStep() {
 
   if (!base || !sp || changing) return <SpeciesPicker current={base ? char.species : undefined} onPick={pick} onCancel={base && sp ? () => setChanging(false) : undefined} />;
 
+  const f = speciesFacts(sp);
   return (
-    <div className="ent of-species">
-      <button className="backlink" onClick={() => setChanging(true)}>
-        ‹ Back to choose species
-      </button>
-      {base && sp ? (
-        <>
-          {ui.showArt && art && <Art className="ent-art" credit art={art} show />}
-          <div className="ent-tx">
-            <div className="ent-hd">
-              <h2>{base.name}</h2>
-              <button className="link" onClick={() => setChanging(true)}>
-                change
-              </button>
-            </div>
-            <p className="eyebrow">{[sourceName(view, base.source), ...(sp.creatureTypes ?? [])].join(' · ')}</p>
-            <SpeciesStatline race={sp} />
-            <div className="tabs-inline" role="tablist">
-              <button className={tab === 'traits' ? 'on' : ''} onClick={() => setTab('traits')} role="tab" aria-selected={tab === 'traits'}>
-                Traits
-              </button>
-              {fluff && (
-                <button className={tab === 'lore' ? 'on' : ''} onClick={() => setTab('lore')} role="tab" aria-selected={tab === 'lore'}>
-                  Lore
-                </button>
-              )}
-            </div>
-            <div className="entries">{tab === 'traits' || !fluff ? <Entries entries={sp.entries} view={view} optionTables /> : <Lore fluff={fluff} view={view} max={99} />}</div>
-            {variants.length > 0 && (
-              <div className={`choice ${char.speciesVariant ? '' : 'need'}`}>
-                <div className="q">
-                  {base.edition === 'one' ? 'Lineage / variant' : 'Subrace / variant'}
-                  <span className={`cnt ${char.speciesVariant ? 'done' : ''}`}>{char.speciesVariant ? '✓ 1 / 1' : '0 / 1'}</span>
-                </div>
-                <div className="chips">
-                  {variants.map((v) => (
-                    <button
-                      key={v.value}
-                      className={`chip ${char.speciesVariant === v.value ? 'on' : ''}`}
-                      onClick={() => setChar((c) => ({ ...c, speciesVariant: c.speciesVariant === v.value ? undefined : v.value }))}
-                    >
-                      {v.label}
-                      {lineageGives(v.entity, base) && <small>{lineageGives(v.entity, base)}</small>}
-                      {v.entity.source !== base.source && <small>{sourceAbbr(view, v.entity.source)}</small>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <StepChoices step="species" />
-            <AppliedList items={sheet.applied.filter((x) => (sp.entries ?? []).some((e: { name?: string }) => e?.name === x.from))} />
-          </div>
-        </>
-      ) : null}
+    <Chosen
+      pic={ui.showArt && art ? { art, pos: '50% 30%' } : undefined}
+      eyebrow={[sourceName(view, base.source), ...(sp.creatureTypes ?? [])].join(' · ')}
+      name={base.name}
+      onChange={() => setChanging(true)}
+      facts={[{ value: f.size, label: 'size' }, { value: f.speed, label: 'speed' }, ...(f.darkvision ? [{ value: `${f.darkvision} ft`, label: 'darkvision' }] : [])]}
+    >
+      <Lore fluff={fluff} view={view} max={1} />
+      <h3>Traits</h3>
+      <div className="entries">
+        <Entries entries={sp.entries} view={view} optionTables />
+      </div>
+      {variants.length > 0 && <LineageChoice base={base} />}
+      <StepChoices step="species" />
+      <AppliedList items={sheet.applied.filter((x) => (sp.entries ?? []).some((e: { name?: string }) => e?.name === x.from))} />
+    </Chosen>
+  );
+}
+
+/** The lineage or subrace, chosen like everything else on the page. */
+function LineageChoice({ base }: { base: Any }) {
+  const { view, char, setChar } = useApp();
+  const variants = variantOptions(base);
+  const chosen = variants.find((v) => v.value === char.speciesVariant);
+  const [open, setOpen] = useOpen(!!chosen, [LINEAGE]);
+  // A subrace adds its traits to the text above, which would push the options away from under your finger.
+  const steady = useSteady();
+  const label = base.edition === 'one' ? 'Lineage / variant' : 'Subrace / variant';
+  if (!open) return <ClosedChoice spec={{ id: LINEAGE, label }} text={chosen?.label ?? ''} onChange={() => setOpen(true)} />;
+  return (
+    <div className={`choice ${chosen ? '' : 'need'}`} data-choice={LINEAGE}>
+      <div className="q">
+        {label}
+        <ChoiceCount done={!!chosen} left={1} onClose={() => setOpen(false)} />
+      </div>
+      <div className="chips one">
+        {variants.map((v) => (
+          <button
+            key={v.value}
+            className={`chip ${chosen === v ? 'on' : ''}`}
+            aria-pressed={chosen === v}
+            onClick={(e) => {
+              steady(e.currentTarget);
+              setChar((c) => ({ ...c, speciesVariant: c.speciesVariant === v.value ? undefined : v.value }));
+            }}
+          >
+            {v.label}
+            {lineageGives(v.entity, base) && <small>{lineageGives(v.entity, base)}</small>}
+            {v.entity.source !== base.source && <small>{sourceAbbr(view, v.entity.source)}</small>}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

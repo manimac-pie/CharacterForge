@@ -1,6 +1,7 @@
 import { ABILITIES, signed, titleCase } from '../data/util';
 import { useApp } from './context';
 import type { StepId } from '../rules/types';
+import { leftToChoose } from './choiceProgress';
 import { focusChoice } from './focus';
 import { PortraitArt, PortraitButton } from './Portrait';
 
@@ -78,7 +79,7 @@ export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
         )}
         {s.warnings.length > 0 && (
           <div className="sum-sec">
-            <h4>To do ({s.warnings.length})</h4>
+            <h4>{leftToChoose(s, char)} to choose</h4>
             <div className="warnbox" style={{ marginTop: 4 }}>
               {s.warnings.slice(0, 8).map((w, i) => (
                 <button key={i} onClick={() => jump(w.step, w.spec)}>

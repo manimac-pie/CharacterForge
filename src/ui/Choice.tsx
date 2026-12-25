@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { masteryEntries, weaponLine } from '../data/itemText';
+import { stripTags } from '../data/tags';
 import { ABILITY_NAMES, type Ability, type Any, titleCase } from '../data/util';
 import { type ChoiceSpec, type Option, picksNeeded } from '../rules/types';
 import { assignAbility, increaseState, isIncrease, shownSpecs } from './choiceProgress';
@@ -216,7 +217,7 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
     }
     if (cat === 'language' || cat === 'mixed') {
       const l = byName(view.languages);
-      if (l) return { name: l.name, meta: [l.type && `${titleCase(l.type)} language`, l.typicalSpeakers?.length && `Typical speakers: ${l.typicalSpeakers.join(', ')}`, l.script && `Script: ${l.script}`].filter(Boolean).join(' · '), entries: l.entries };
+      if (l) return { name: l.name, meta: [l.type && `${titleCase(l.type)} language`, l.typicalSpeakers?.length && `Typical speakers: ${stripTags(l.typicalSpeakers.join(', '))}`, l.script && `Script: ${l.script}`].filter(Boolean).join(' · '), entries: l.entries };
     }
     if (cat === 'tool' || cat === 'mixed') {
       const t = byName(view.data.items ?? []);
@@ -261,7 +262,7 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
   if (!listed.length) return <p className="small muted" style={{ margin: 0 }}>You have no skill proficiencies yet. Choose those first.</p>;
   return (
     <>
-      <div className="chips">
+      <div className={`chips ${spec.count === 1 ? 'one' : ''}`}>
         {listed.map((o) => {
           const on = value.includes(o.value);
           const off = !on && (o.disabled || (spec.count > 1 && full));
@@ -278,7 +279,6 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
               }}
               title={o.detail}
             >
-              {skills && on && <span aria-hidden>✓</span>}
               {o.label}
               {skills && abilityOf(o) ? <span className="ab">{abilityOf(o)}</span> : o.detail && <small>{o.detail}</small>}
               {skills && spec.upgrade && o.detail && <small>{o.detail}</small>}

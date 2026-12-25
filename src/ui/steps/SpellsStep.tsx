@@ -2,14 +2,16 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 import { isConcentration, isRitual, spellCastingTime, spellComponentsText, spellDurationText, spellRangeText, spellShortLine, spellTypeLine } from '../../data/spellText';
 import { ABILITY_NAMES, type Ability, type Any, refOf, signed } from '../../data/util';
 import { preparesOwn } from '../../rules/analyze';
+import { spellLook } from '../../data/spellArt';
 import { type SpellGroup, type SpellList, castingFeature, nextSpellLevel, slotRule, spellGroups, togglePick } from '../../rules/spellGroups';
 import { maxSpellLevel, onClassList } from '../../rules/spellcasting';
 import { picksNeeded } from '../../rules/types';
-import { Art, fluffArt, initials } from '../Art';
+import { Art, fluffArt, initials, pathArt } from '../Art';
 import { ChoiceList, ChoiceProblems } from '../Choice';
 import { choiceProgress } from '../choiceProgress';
 import { useApp } from '../context';
 import { Entries, InlineText } from '../Entries';
+import { Icon } from '../Icon';
 import { sourceName } from './common';
 
 type Tab = number | 'locked';
@@ -42,7 +44,7 @@ export function SpellsStep() {
 
   if (!group)
     return (
-      <div className="panel pad">
+      <div>
         <p className="muted">
           {char.levels.length ? 'Your character has no spells to choose right now.' : 'Choose a class first.'} Spellcasting classes, some species and feats like Magic Initiate add choices here.
         </p>
@@ -202,6 +204,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
 
   const card = (s: Any) => (
     <>
+      <i className="base" />
       <SpellCard spell={s} />
       <div className="sps-foot">
         {whyNot(list, s) ? (
@@ -234,7 +237,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
 
   const artCls = st?.cls ?? sheet.analysis.classes[0]?.cls;
   const art = ui.showArt ? fluffArt(view, 'class', artCls)?.url : undefined;
-  const artStyle = art ? ({ backgroundImage: `url("${art}")`, '--face': FACE[refOf(artCls)] ?? 0.25 } as CSSProperties) : undefined;
+  const artStyle = art ? ({ '--pic': `url("${art}")`, '--face': FACE[refOf(artCls)] ?? 0.25 } as CSSProperties) : undefined;
 
   const count = (l: SpellList) => (
     <span className="c">
@@ -304,7 +307,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
                   })}
                   {next && (
                     <button role="tab" aria-selected={tab === 'locked'} className={`locked ${tab === 'locked' ? 'on' : ''}`} onClick={() => (setTabOf({ ...tabOf, [list.id]: 'locked' }), setFocus(undefined))}>
-                      🔒 Level {next.spellLevel}
+                      <Icon name="padlock" /> Level {next.spellLevel}
                     </button>
                   )}
                 </div>
@@ -358,7 +361,11 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
             </div>
           </div>
         )}
-        {layout === 'three' && <div className="sps-reader">{reading && tab !== 'locked' && card(reading)}</div>}
+        {layout === 'three' && (
+          <div className={`sps-reader ${reading && tab !== 'locked' ? 'paper' : ''}`} key={reading && refOf(reading)}>
+            {reading && tab !== 'locked' && card(reading)}
+          </div>
+        )}
       </div>
       {dialog === 'rule' && feature && (
         <Dialog title={feature.name} eyebrow={`${st!.cls.name} · ${sourceName(view, (feature.source.startsWith(`${st!.cls.name} `) ? st!.cls : st!.sub)?.source)}`} onClose={() => setDialog(undefined)}>
@@ -422,38 +429,51 @@ function CasterStats({ group }: { group: SpellGroup }) {
 
 /** What you've chosen for a list, by level, with the spells you're given. */
 function YourSpells({ list, picks, spells, reading, onRead, onRemove }: { list: SpellList; picks: string[]; spells: Any[]; reading?: string; onRead: (s: Any) => void; onRemove: (ref: string) => void }) {
+  const { view, ui } = useApp();
   const given = new Map(list.given.map((g) => [refOf(g.spell), g]));
   const mine = spells.filter((s) => picks.includes(refOf(s)) || given.has(refOf(s)));
   const left = list.spec ? picksNeeded(list.spec) - picks.length : 0;
+  const levels = [...new Set(mine.map((s) => s.level as number))];
   return (
     <div className="sps-yours">
       <h3>
         {list.title} {list.spec && <small>{`${picks.length} / ${list.spec.count}`}</small>}
       </h3>
-      {[...new Set(mine.map((s) => s.level as number))].map((l) => (
-        <div key={l}>
-          {(l > 0 || list.role !== 'cantrips') && <div className="lv">{levelName(l)}</div>}
-          <ul>
-            {[...mine.filter((s) => s.level === l && !given.has(refOf(s))), ...mine.filter((s) => s.level === l && given.has(refOf(s)))].map((s) => {
-              const g = given.get(refOf(s));
-              return (
-                <li key={refOf(s)} className={`${g ? 'given' : ''} ${reading === refOf(s) ? 'cur' : ''}`}>
-                  <button className="n" onClick={() => onRead(s)}>
-                    {s.name}
-                  </button>
-                  {g ? (
-                    <span className="from">{g.how === 'Always prepared' ? g.from : `${g.from} · ${g.how.toLowerCase()}`}</span>
-                  ) : (
-                    <button className="x" onClick={() => onRemove(refOf(s))} aria-label={`Remove ${s.name}`} title="Remove">
-                      ✕
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      <div className={`piles ${levels.length > 1 ? 'two' : ''}`}>
+        {levels.map((l) => {
+          const pile = [...mine.filter((s) => s.level === l && !given.has(refOf(s))), ...mine.filter((s) => s.level === l && given.has(refOf(s)))];
+          return (
+            <div key={l}>
+              {(l > 0 || list.role !== 'cantrips') && <div className="lv">{levelName(l)}</div>}
+              <ul className="pile">
+                {pile.map((s, i) => {
+                  const g = given.get(refOf(s));
+                  const look = spellLook(s);
+                  return (
+                    <li key={refOf(s)} className={`${g ? 'given' : ''} ${reading === refOf(s) ? 'cur' : ''}`} style={{ '--sc': look.school.color } as CSSProperties}>
+                      <button className="n" onClick={() => onRead(s)}>
+                        <span>
+                          {s.name.replace('/', '/\u200b')}
+                          {g && <small className="from">{g.how === 'Always prepared' ? g.from : `${g.from} · ${g.how.toLowerCase()}`}</small>}
+                        </span>
+                      </button>
+                      <i className="gem" title={look.school.name}>
+                        <Icon name={look.school.icon} />
+                      </i>
+                      {!g && (
+                        <button className="x" onClick={() => onRemove(refOf(s))} aria-label={`Remove ${s.name}`} title="Remove">
+                          ✕
+                        </button>
+                      )}
+                      {i === pile.length - 1 && <Art className="pt" art={pathArt(view, look.path)} show={ui.showArt} style={{ '--y': `${look.y}%` } as CSSProperties} />}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
       {left > 0 && <p className="left">{left} more to choose</p>}
     </div>
   );
@@ -471,22 +491,27 @@ function SpellRow({ spell, on, given, why, open, body, onRead, onToggle }: { spe
         </button>
         {why ? <span className="why">{why}</span> : <span className="ln">{spellShortLine(spell)}</span>}
       </li>
-      {body && <li className="sps-open">{body}</li>}
+      {body && <li className="sps-open paper">{body}</li>}
     </>
   );
 }
 
 function SpellCard({ spell: s }: { spell: Any }) {
-  const { view } = useApp();
+  const { view, ui } = useApp();
+  const { school, path, y } = spellLook(s);
   const classes = view.classes.filter((c) => c.edition === 'one' && c.casterProgression && !/sidekick/i.test(c.name) && onClassList(view, s, c)).map((c) => String(c.name));
   return (
-    <div className="sps-card">
-      <div className="eyebrow">
-        {sourceName(view, s.source)}
-        {s.page ? ` p. ${s.page}` : ''}
-      </div>
-      <h3>{s.name}</h3>
-      <div className="type">{spellTypeLine(s, [...new Set(classes)])}</div>
+    <article className="sps-card" style={{ '--sc': school.color, '--y': `${y}%` } as CSSProperties}>
+      <header>
+        <div>
+          <h3>{s.name}</h3>
+          <div className="type">{spellTypeLine(s, [...new Set(classes)])}</div>
+        </div>
+        <i className="gem" title={school.name}>
+          <Icon name={school.icon} />
+        </i>
+      </header>
+      {ui.showArt && <Art className="pt" art={pathArt(view, path)} show />}
       <div className="sps-facts">
         <div>
           <b>Casting Time:</b> <InlineText text={spellCastingTime(s)} view={view} />
@@ -505,7 +530,11 @@ function SpellCard({ spell: s }: { spell: Any }) {
         <Entries entries={s.entries} view={view} />
         {s.entriesHigherLevel && <Entries entries={s.entriesHigherLevel} view={view} />}
       </div>
-    </div>
+      <p className="eyebrow">
+        {sourceName(view, s.source)}
+        {s.page ? ` · p. ${s.page}` : ''}
+      </p>
+    </article>
   );
 }
 

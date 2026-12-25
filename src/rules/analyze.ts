@@ -8,6 +8,7 @@
  * It is pure and fast enough to run on every render.
  */
 import { classFeatureKey, parseClassFeatureRef, parseSubclassFeatureRef, subclassFeatureKey } from '../data/loader';
+import { fillItemText } from '../data/magicItems';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, escapeRegExp, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
@@ -15,11 +16,23 @@ import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
 import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps } from './spellcasting';
 import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants, picksNeeded } from './types';
-import { isWeaponProficient } from './weapons';
+import { isWeaponProficient, weaponProps } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
-import { type TextProfs, traitProfs } from './speciesText';
+import { type TextProfs, traitArmor, traitProfs, traitStrikes } from './speciesText';
 import { equipmentChoices, type StartingGear } from './equipment';
-import { CLASS_FEATURE_OVERRIDES, FEAT_OVERRIDES, OPTIONAL_FEATURE_OVERRIDES, SUBCLASS_FEATURE_OVERRIDES, classOverrideKey, subclassOverrideKey, withOverride } from './featureEffects';
+import {
+  CLASS_FEATURE_OVERRIDES,
+  FEAT_OVERRIDES,
+  OPTIONAL_FEATURE_OVERRIDES,
+  type Override,
+  type Pick,
+  SPECIES_TRAIT_OVERRIDES,
+  SUBCLASS_FEATURE_OVERRIDES,
+  type WeaponPick,
+  classOverrideKey,
+  subclassOverrideKey,
+  withOverride,
+} from './featureEffects';
 import { type FormulaEnv, applyChanges, isPassive, scaleFromClass } from './foundry';
 
 export interface ClassState {
@@ -54,7 +67,11 @@ interface Ctx {
   scores?: Record<Ability, number>;
   totalLevel: number;
   depth: number;
+  /** Has the Spellcasting or Pact Magic feature. */
   hasCasting: boolean;
+  /** Has the Fighting Style feature. */
+  hasStyle: boolean;
+  species?: Any;
   env: FormulaEnv;
   /** Spells that species, backgrounds and feats add to every class's spell list. */
   listSpells: Set<string>;
@@ -392,7 +409,8 @@ function skillToolChoices(ctx: Ctx, id: string, step: StepId, section: string, b
   if (ch.from?.includes('anySkill')) opts.push(...skillOptions().map(mixedSkill));
   if (ch.from?.includes('anyTool')) opts.push(...universe(ctx, 'tool', 'anyTool').map(mixedTool));
   if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: `${l} (language)` })));
-  mixedProfs(ctx, id, step, section, `Choose ${count} ${count === 1 ? 'skill or tool' : 'skills or tools'}`, count, opts);
+  const kinds = [ch.from?.includes('anySkill') && 'skill', ch.from?.includes('anyTool') && 'tool', ch.from?.includes('anyLanguage') && 'language'].filter(Boolean) as string[];
+  mixedProfs(ctx, id, step, section, `Choose ${count} ${kinds.map((k) => (count === 1 ? k : `${k}s`)).join(' or ')}`, count, opts);
 }
 
 /** Proficiencies read from a species trait's text (see speciesText.ts). */
@@ -476,8 +494,9 @@ function finalizeProficiencies(ctx: Ctx) {
       }
     }
   }
-  // Two fixed grants of the same skill/tool: optionally pick a different one instead.
-  const fixed = ctx.profSrc.filter((r) => r.owner.startsWith('fixed:') && (r.cat === 'skill' || r.cat === 'tool'));
+  // Two fixed grants of the same skill/tool: optionally pick a different one instead. Languages only when the feature says so.
+  const fixed = ctx.profSrc.filter((r) => r.owner.startsWith('fixed:') && (r.cat === 'skill' || r.cat === 'tool' || (r.cat === 'language' && ctx.insteadFrom.has(r.owner))));
+  if (fixed.some((r) => r.cat === 'language')) fixed.unshift(...ctx.profSrc.filter((r) => r.cat === 'language' && r.owner.startsWith('fixed:') && !ctx.insteadFrom.has(r.owner)));
   const seen = new Map<string, (typeof fixed)[number]>();
   for (const r of fixed) {
     const key = `${r.cat}:${r.value}`;
@@ -487,8 +506,8 @@ function finalizeProficiencies(ctx: Ctx) {
       continue;
     }
     if (first.owner === r.owner) continue;
-    const cat = r.cat as 'skill' | 'tool';
-    const have = cat === 'skill' ? ctx.g.skills : ctx.g.tools;
+    const cat = r.cat as 'skill' | 'tool' | 'language';
+    const have = grantSet(ctx.g, cat);
     const universeList = ctx.insteadFrom.get(r.owner) ?? ctx.insteadFrom.get(first.owner) ?? (cat === 'skill' ? SKILL_NAMES : universe(ctx, 'tool', 'anyTool'));
     const specId = `dup:${key}`;
     const picked = ctx.char.choices[specId] ?? [];
@@ -568,8 +587,9 @@ function damageList(ctx: Ctx, id: string, step: StepId, section: string, list: a
  * Applies the structured data 5etools keeps for its Foundry VTT export: entryData (proficiencies,
  * expertise, resistances, senses, spells) and passive active effects (speed, AC, HP, senses…).
  */
-function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, section: string, gateLevel: number, from: string) {
+function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, section: string, gateLevel: number, from: string, entries?: any, inherit?: Ability[]) {
   if (!fe || fe.isIgnored) return;
+  const cls = classOf(id);
   const ed: Any | undefined = fe.entryData;
   if (ed) {
     const g = ctx.g;
@@ -599,6 +619,7 @@ function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, s
     };
     const skills = profChoices(ctx, `${id}:fd:skills`, step, section, ed.skillProficiencies, 'skill');
     if (ed.insteadFrom?.skill) ctx.insteadFrom.set(`fixed:${id}:fd:skills`, ed.insteadFrom.skill);
+    if (ed.insteadFrom?.language) ctx.insteadFrom.set(`fixed:${id}:fd:langs`, ed.insteadFrom.language.flatMap((l: string) => universe(ctx, 'language', l)));
     if (ed.insteadFrom?.tool) ctx.insteadFrom.set(`fixed:${id}:fd:tools`, ed.insteadFrom.tool.flatMap((t: string) => (t.startsWith('any') ? universe(ctx, 'tool', t) : [t])));
     if (ed.abilityToPickedSkills) {
       const ab = ed.abilityToPickedSkills as Ability;
@@ -621,7 +642,13 @@ function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, s
     damageList(ctx, `${id}:fd:immune`, step, section, ed.immune, ctx.g.immune, 'damage immunity');
     damageList(ctx, `${id}:fd:ci`, step, section, ed.conditionImmune, ctx.g.conditionImmune, 'condition immunity');
     for (const s of ed.senses ?? []) for (const [k, v] of Object.entries(s as Any)) if (typeof v === 'number') ctx.g.senses[k] = Math.max(ctx.g.senses[k] ?? 0, v);
-    additionalSpells(ctx, `${id}:fd:spells`, step, section, ed.additionalSpells, gateLevel, from);
+    additionalSpells(ctx, `${id}:fd:spells`, step, section, ed.additionalSpells, gateLevel, from, undefined, inherit);
+    ((ed.weaponKinds ?? []) as WeaponPick[]).forEach((w, i) => {
+      if (w.level && w.level > gateLevel) return;
+      // A pick at a later level stands beside that level's features.
+      const at = w.level ? id.replace(/:L\d+:/, `:L${w.level}:`) : id;
+      weaponKindChoice(ctx, `${at}:weapon${i}`, step, w.level ? section.replace(/ \d+: /, ` ${w.level}: `) : section, w, from);
+    });
     for (const [label, prev] of Object.entries(before)) {
       const added = [...after[label]].filter((x) => !prev.has(x));
       if (added.length) g.applied.push({ from, text: `${label}: ${added.map((x) => (label === 'Saving throws' ? x.toUpperCase() : titleCase(x))).join(', ')}` });
@@ -629,32 +656,162 @@ function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, s
   }
   // Dual Wielder's AC bonus is conditional (two weapons); Defense is handled by the override table.
   const skipAcBonus = /^dual wielder$/i.test(fe.name ?? '');
-  for (const eff of fe.effects ?? []) if (isPassive(eff)) applyChanges(ctx.g, eff.changes, ctx.env, from, { skipAcBonus });
-  // Override-defined choice (e.g. Aspect of the Wilds: Owl / Panther / Salmon)
-  if (fe._choose) {
-    const opts = Object.keys(fe._choose.options);
-    const picked = addSpec(ctx, { id: `${id}:fd:choose`, step, section, label: fe._choose.label, count: 1, kind: 'generic', options: opts.map((o) => ({ value: o, label: o })) });
-    for (const p of picked) applyFoundry(ctx, withOverride(undefined, fe._choose.options[p], p), `${id}:fd:choose:${p}`, step, section, gateLevel, `${from}: ${p}`);
+  for (const eff of fe.effects ?? []) if (isPassive(eff)) applyChanges(ctx.g, eff.changes, ctx.env, from, { skipAcBonus, cls });
+  // Override-defined choices (e.g. Aspect of the Wilds: Owl / Panther / Salmon)
+  const chooses: Pick[] = [fe._choose ?? []].flat();
+  const texts = chooses.length ? namedTexts(entries) : new Map<string, any>();
+  const taken: string[] = [];
+  chooses.forEach((ch, i) => {
+    if ((ch.level ?? 0) > gateLevel) return;
+    // Options that are paragraphs of the feature come with their text; a species or feat offers only the ones it describes.
+    const all = Object.keys(ch.options);
+    const told = all.filter((o) => texts.has(o.toLowerCase()));
+    const specId = `${id}:fd:choose${i || ''}`;
+    const mine = ctx.char.choices[specId] ?? [];
+    const options = (told.length ? told : all).map((o): Option => {
+      const twice = taken.includes(o);
+      return {
+        value: o,
+        label: o,
+        entity: texts.has(o.toLowerCase()) ? { name: o, entries: texts.get(o.toLowerCase()) } : undefined,
+        ...(twice && !mine.includes(o) ? { disabled: true, detail: 'already chosen' } : {}),
+        ...(twice && mine.includes(o) ? { problem: `You already have ${o}: choose a different one` } : {}),
+      };
+    });
+    const picked = addSpec(ctx, { id: specId, step, section, label: ch.label, count: 1, kind: 'generic', options });
+    for (const o of options) if (o.problem) ctx.warnings.push({ step, text: `${section}: ${o.problem}`, spec: specId });
+    for (const p of picked) {
+      taken.push(p);
+      applyFoundry(ctx, withOverride(undefined, ch.options[p], p), `${specId}:${p}`, step, section, gateLevel, `${from}: ${p}`);
+    }
+  });
+  // "…and again at 10th level": stands beside that level's features.
+  for (const x of (fe._later ?? []) as NonNullable<Override['later']>) {
+    if (x.level > gateLevel) continue;
+    const before = ctx.specs.length;
+    applyFoundry(ctx, { name: fe.name, entryData: x.entryData }, id.replace(/:L\d+:/, `:L${x.level}:`), step, section.replace(/ \d+: /, ` ${x.level}: `), gateLevel, from);
+    for (const spec of ctx.specs.slice(before)) spec.label = `${fe.name}: ${spec.label[0].toLowerCase()}${spec.label.slice(1)}`;
+  }
+  // What follows from the choice made for the subclass's spells (the land, the genie's kind)
+  if (fe._bySpellOption && cls) {
+    const ref = ctx.char.classes.find((c) => c.ref === cls);
+    const sub = (ctx.view.findClass(cls)?.subclasses ?? []).find((x: Any) => `${x.name}|${x.source}` === ref?.subclass);
+    const name = sub?.additionalSpells?.[Number(ctx.char.choices[`sub:${cls}:spells:alt`]?.[0] ?? NaN)]?.name;
+    const ov = name && (fe._bySpellOption as Record<string, Override>)[name];
+    if (ov) applyFoundry(ctx, withOverride(undefined, ov, name), `${id}:${name}`, step, section, gateLevel, `${from}: ${name}`);
+  }
+}
+
+/** The class a choice's id belongs to, if what it grants counts as that class's: its features and options, not a feat taken at one of its levels. */
+function classOf(id: string): string | undefined {
+  return /^(?:cls|sub|spells):([^:>]+):(?:of:[^>]+>)?[^>]*$/.exec(id)?.[1];
+}
+
+/** The named paragraphs inside a feature's text, by lower-case name. */
+function namedTexts(entries: any): Map<string, any> {
+  const out = new Map<string, any>();
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    const text = n.entries ?? (n.entry ? [n.entry] : undefined);
+    if (typeof n.name === 'string' && text) out.set(stripTags(n.name).replace(/[.:]$/, '').toLowerCase(), text);
+    walk(n.entries);
+    walk(n.items);
+  };
+  walk(entries);
+  return out;
+}
+
+/* ------------------------------------------------------- kinds of weapons */
+
+/** One of each kind of weapon in your books, the edition's own first. */
+function weaponKinds(ctx: Ctx, fits: (w: Any) => boolean): Any[] {
+  const own = ctx.char.settings.edition === '2024' ? 'XPHB' : 'PHB';
+  const byName = new Map<string, Any>();
+  for (const w of ctx.view.items) {
+    // Firearms and weapons of other ages need their own proficiency.
+    if (!w.weaponCategory || w.firearm || w.age || !fits(w)) continue;
+    const k = w.name.toLowerCase();
+    if (!byName.has(k) || w.source === own) byName.set(k, w);
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const isMelee = (w: Any) => String(w.type ?? '').split('|')[0] === 'M';
+
+/** "Choose one type of weapon" to be proficient with. Runs once all other proficiencies are known, so those can be greyed out. */
+function weaponKindChoice(ctx: Ctx, id: string, step: StepId, section: string, w: WeaponPick, from: string) {
+  ctx.late.push(() => {
+    const fits = (x: Any) =>
+      /^(simple|martial)$/.test(x.weaponCategory) &&
+      (!w.kind || isMelee(x) === (w.kind === 'melee')) &&
+      (w.also?.includes(x.name.toLowerCase()) || !weaponProps(x).some((p) => w.without?.includes(p)));
+    const mine = ctx.char.choices[id] ?? [];
+    const options = weaponKinds(ctx, fits).map((x): Option => {
+      const value = refOf(x);
+      const name = x.name.toLowerCase();
+      const have = w.monk ? ctx.g.monkWeapons.has(name) : isWeaponProficient(ctx.g.weapons, x);
+      return { value, label: x.name, detail: titleCase(x.weaponCategory), entity: x, ...(have && !mine.includes(value) ? { disabled: true, detail: w.monk ? 'already chosen' : 'already proficient' } : {}) };
+    });
+    const names = addSpec(ctx, { id, step, section, label: w.label, count: w.count, kind: 'item', options }).map((v) => labelOfValue(v));
+    for (const n of names) {
+      ctx.g.weapons.add(n.toLowerCase());
+      if (w.monk) ctx.g.monkWeapons.add(n.toLowerCase());
+    }
+    if (names.length) ctx.g.applied.push({ from, text: `Weapons: ${names.join(', ')}` });
+  });
+}
+
+/** Weapons whose mastery property you could use: ones you're proficient with. */
+function masterableWeapons(ctx: Ctx, meleeOnly = false): Any[] {
+  // Weapons a feature makes (Soulknife's Psychic Blade) come with their mastery for free; they're not a pick.
+  const mastery = (w: Any) => Array.isArray(w.mastery) && w.mastery.length > 0 && w.mastery.every((m: Any) => typeof m === 'string');
+  return weaponKinds(ctx, (w) => mastery(w) && (!meleeOnly || isMelee(w)) && isWeaponProficient(ctx.g.weapons, w));
+}
+
+const masteryOf = (w: Any): string => parseRef(String(typeof w.mastery[0] === 'string' ? w.mastery[0] : w.mastery[0]?.uid)).name;
+
+function addMasteries(ctx: Ctx, refs: string[]) {
+  for (const v of refs) {
+    const w = ctx.view.findItem(v);
+    if (w && !ctx.g.weaponMasteries.some((x) => x.weapon === v)) ctx.g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
   }
 }
 
 /* -------------------------------------------------------------------- feats */
 
-export function featPrereqProblem(ctx: { view: DataView; scores?: Record<Ability, number>; totalLevel: number; g: Grants; hasCasting: boolean; species?: Any }, feat: Any): string | null {
+function featPrereqProblem(ctx: Ctx, feat: Any): string | null {
   const pre: any[] | undefined = feat.prerequisite;
   if (!Array.isArray(pre) || !pre.length) return null;
   const problems = pre.map((p) => {
     const lvl = typeof p.level === 'number' ? p.level : p.level?.level;
     if (lvl && ctx.totalLevel < lvl) return `level ${lvl}`;
+    const cls = p.level?.class?.name;
+    if (cls && !ctx.char.classes.some((c) => ctx.view.findClass(c.ref)?.name === cls && classLevel(ctx.char, c.ref) >= (lvl ?? 1))) return `${cls} level ${lvl ?? 1}`;
     if (Array.isArray(p.ability) && ctx.scores) {
       const ok = p.ability.some((o: Any) => Object.entries(o).every(([a, n]) => (ctx.scores![a as Ability] ?? 0) >= (n as number)));
       if (!ok) return p.ability.map((o: Any) => Object.entries(o).map(([a, n]) => `${a.toUpperCase()} ${n}`).join(' & ')).join(' or ');
     }
-    if ((p.spellcasting || p.spellcasting2020 || p.spellcastingFeature || p.spellcastingPrepared) && !ctx.hasCasting) return 'spellcasting';
+    // "The ability to cast at least one spell" (2014) can come from anywhere; the rest ask for the class feature.
+    if (p.spellcasting && !ctx.hasCasting && !ctx.g.alwaysSpells.length) return 'spellcasting';
+    if ((p.spellcasting2020 || p.spellcastingFeature || p.spellcastingPrepared) && !ctx.hasCasting) return 'spellcasting';
+    if (Array.isArray(p.feature) && !p.feature.some((f: string) => (f === 'Fighting Style' ? ctx.hasStyle : /^(spellcasting|pact magic)$/i.test(f) ? ctx.hasCasting : ctx.g.features.some((x) => x.name === f)))) return p.feature.join(' or ');
+    const mine = ctx.g.feats.map((x) => ctx.view.findFeat(x.ref)).filter(Boolean) as Any[];
+    if (Array.isArray(p.feat)) {
+      const need = p.feat.map((r: string) => parseRef(r));
+      if (!need.some((r: Any) => mine.some((f) => lcKey(f.name, f.source) === lcKey(r.name, r.source)))) return need.map((r: Any) => ctx.view.findFeat(`${r.name}|${r.source}`)?.name ?? titleCase(r.name)).join(' or ');
+    }
+    if (Array.isArray(p.featCategory) && !mine.some((f) => p.featCategory.includes(f.category))) return `a ${featCategoryNames(p.featCategory)} feat`;
+    if (Array.isArray(p.exclusiveFeatCategory) && mine.some((f) => p.exclusiveFeatCategory.includes(f.category))) return `no other ${featCategoryNames(p.exclusiveFeatCategory)} feat`;
+    if (Array.isArray(p.background)) {
+      const bg = ctx.view.findBackground(ctx.char.background)?.name;
+      if (!p.background.some((b: Any) => b.name === bg)) return `the ${p.background.map((b: Any) => b.name).join(' or ')} background`;
+    }
     if (Array.isArray(p.proficiency)) {
       for (const pr of p.proficiency) {
         if (pr.armor && !ctx.g.armor.has(normProf('armor', pr.armor))) return `${pr.armor} armor proficiency`;
-        if (pr.weapon && !ctx.g.weapons.has(String(pr.weapon).toLowerCase())) return `${pr.weapon} weapon proficiency`;
+        const kind = pr.weapon ?? pr.weaponGroup;
+        if (kind && !ctx.g.weapons.has(String(kind).toLowerCase())) return `${kind} weapon proficiency`;
       }
     }
     if (Array.isArray(p.race) && ctx.species) {
@@ -666,7 +823,8 @@ export function featPrereqProblem(ctx: { view: DataView; scores?: Record<Ability
     return null;
   });
   if (problems.some((x) => x === null)) return null;
-  return problems.filter(Boolean).join('; ');
+  // Any one of them will do.
+  return uniq(problems as string[]).join(' or ');
 }
 
 function featOption(ctx: Ctx, f: Any, species?: Any): Option {
@@ -676,6 +834,18 @@ function featOption(ctx: Ctx, f: Any, species?: Any): Option {
 
 function featOptions(ctx: Ctx, categories: string[] | null, species?: Any): Option[] {
   return ctx.view.feats.filter((f) => !categories || categories.includes(f.category)).map((f) => featOption(ctx, f, species));
+}
+
+/**
+ * "…or another feat of your choice for which you qualify": every feat, apart from Fighting Styles for those without that feature
+ * ("FS:P" only ever comes with it) and Epic Boons before level 19. `first`: the feats the feature is about.
+ */
+function anyFeatOptions(ctx: Ctx, species: Any | undefined, first: (feat: Any) => boolean): Option[] {
+  const all = featOptions(ctx, null, species).filter(({ entity: f }) => {
+    const cat = String(f?.category ?? '');
+    return cat === 'FS' ? ctx.hasStyle : cat === 'EB' ? ctx.totalLevel >= 19 : !cat.startsWith('FS:');
+  });
+  return [...all.filter((o) => first(o.entity!)), ...all.filter((o) => !first(o.entity!))];
 }
 
 function featChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, species?: Any) {
@@ -777,7 +947,7 @@ function optFeatureChoices(ctx: Ctx, id: string, step: StepId, from: string, op:
     id,
     step,
     section: `${from}: ${op.name}`,
-    label: `Choose ${count} ${op.name}`,
+    label: `Choose ${count} ${count === 1 ? op.name.replace(/s$/, '') : op.name}`,
     count,
     kind: 'optfeature',
     options: ctx.view.optionalFeatures
@@ -799,8 +969,11 @@ function optFeatureChoices(ctx: Ctx, id: string, step: StepId, from: string, op:
         `${from}: ${o.name}`,
         level,
         o.name,
+        o.entries,
       );
     additionalSpells(ctx, `${id}>${v}:spells`, 'spells', o?.name ?? '', o?.additionalSpells, level, o?.name ?? '');
+    // Superior Technique: "You learn one maneuver of your choice."
+    for (const more of o?.optionalfeatureProgression ?? []) optFeatureChoices(ctx, `${id}>${v}:of:${more.name}`, step, o!.name, more, progressionAt(more.progression, Math.max(1, ctx.totalLevel)), level, () => true);
   }
 }
 
@@ -817,7 +990,7 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
   if (damageType) ctx.listFeats.push({ feat: f.name, alt: damageType });
   ctx.g.features.push({ name: type ? `${f.name} (${type})` : f.name, source: 'Feat', entries: f.entries });
   const section = `${f.name} (feat)`;
-  applyFoundry(ctx, withOverride(ctx.view.data.foundry.feat.get(lcKey(f.name, f.source)), FEAT_OVERRIDES[lcKey(f.name, f.source)], f.name), id, step, section, ctx.totalLevel, `${f.name} feat`);
+  applyFoundry(ctx, withOverride(ctx.view.data.foundry.feat.get(lcKey(f.name, f.source)), FEAT_OVERRIDES[lcKey(f.name, f.source)], f.name), id, step, section, ctx.totalLevel, `${f.name} feat`, f.entries);
   // Structured defenses/senses that feats carry in the regular data
   damageList(ctx, `${id}:resist`, step, section, f.resist, ctx.g.resist, 'damage resistance');
   damageList(ctx, `${id}:immune`, step, section, f.immune, ctx.g.immune, 'damage immunity');
@@ -830,7 +1003,21 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
   profChoices(ctx, `${id}:skills`, step, section, f.skillProficiencies, 'skill', upgrades ? `${f.name} feat` : undefined);
   profChoices(ctx, `${id}:tools`, step, section, f.toolProficiencies, 'tool');
   profChoices(ctx, `${id}:langs`, step, section, f.languageProficiencies, 'language');
-  profChoices(ctx, `${id}:weapons`, step, section, f.weaponProficiencies, 'weapon');
+  // Weapon Master (2014): "four weapons of your choice. Each one must be a simple or a martial weapon."
+  const anyWeapon = f.weaponProficiencies?.length === 1 && f.weaponProficiencies[0].choose?.fromFilter ? f.weaponProficiencies[0].choose : undefined;
+  if (anyWeapon) weaponKindChoice(ctx, `${id}:weapons`, step, section, { label: `Choose ${anyWeapon.count ?? 1} weapons to be proficient with`, count: anyWeapon.count ?? 1 }, `${f.name} feat`);
+  else profChoices(ctx, `${id}:weapons`, step, section, f.weaponProficiencies, 'weapon');
+  // Weapon Master (2024): "the mastery property of one kind of Simple or Martial weapon of your choice"
+  if (/use the mastery property of one kind/i.test(text))
+    ctx.late.push(() => {
+      const specId = `${id}:mastery`;
+      const mine = ctx.char.choices[specId] ?? [];
+      const options = masterableWeapons(ctx).map((w): Option => {
+        const have = ctx.g.weaponMasteries.some((x) => x.weaponName === w.name) && !mine.includes(refOf(w));
+        return { value: refOf(w), label: w.name, detail: have ? 'you already have this mastery' : masteryOf(w), entity: w, ...(have ? { disabled: true } : {}) };
+      });
+      addMasteries(ctx, addSpec(ctx, { id: specId, step, section, label: 'Choose a kind of weapon to use its mastery property', count: 1, kind: 'item', options }));
+    });
   profChoices(ctx, `${id}:armor`, step, section, f.armorProficiencies, 'armor');
   if (/^resilient/i.test(f.name)) {
     // One choice: the ability you increase is also the saving throw you gain.
@@ -839,7 +1026,10 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
     if (picked.length) ctx.g.applied.push({ from: `${f.name} feat`, text: `Saving throws: ${picked.map((a) => a.toUpperCase()).join(', ')}` });
   } else profChoices(ctx, `${id}:saves`, step, section, f.savingThrowProficiencies, 'save');
   skillToolChoices(ctx, `${id}:stl`, step, section, f.skillToolLanguageProficiencies);
-  if (Array.isArray(f.expertise)) {
+  if (f.expertise?.length === 1 && Object.values(f.expertise[0]).every((v) => v === true)) {
+    // "You also gain Expertise in that skill" (Aberrant Anatomy, Boon of Terror): nothing to choose.
+    profChoices(ctx, `${id}:expertise`, step, section, f.expertise, 'expertise');
+  } else if (Array.isArray(f.expertise)) {
     const count = Object.values(f.expertise[0] ?? {}).reduce((s: number, v) => s + (typeof v === 'number' ? v : 1), 0) || 1;
     const vals = addSpec(ctx, { id: `${id}:expertise`, step, section, label: `Choose ${count} skill${count > 1 ? 's' : ''} for Expertise`, count, kind: 'skill', options: skillOptions(), profCat: 'expertise' });
     vals.forEach((s) => ctx.g.expertise.add(s));
@@ -863,7 +1053,7 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
   const chosen = f.additionalSpells?.length > 1 ? f.additionalSpells[Number(ctx.char.choices[alt]?.[0] ?? NaN)]?.name : undefined;
   const list = version ?? (chosen && spellListName(chosen));
   if (/must choose a different (?:spell list|school of magic) each time/i.test(text)) ctx.listFeats.push({ feat: featName, list: version, alt });
-  additionalSpells(ctx, `${id}:spells`, step, section, f.additionalSpells, ctx.totalLevel, `${featName}${list ? ` (${list})` : ''} feat`);
+  additionalSpells(ctx, `${id}:spells`, step, section, f.additionalSpells, ctx.totalLevel, `${featName}${list ? ` (${list})` : ''} feat`, undefined, picked);
   ctx.depth--;
 }
 
@@ -1010,7 +1200,8 @@ function knownPicksFrom(blocks: any[] | undefined, level: number): number {
   return items.filter((it) => it.choose !== undefined).reduce((n, it) => n + (it.count ?? 1), 0);
 }
 
-function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, gateLevel: number, from: string, grants?: ClassSpellGrants) {
+/** `inherit`: the ability a feat increased, which some feats' spells are cast with. */
+function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, gateLevel: number, from: string, grants?: ClassSpellGrants, inherit?: Ability[]) {
   if (!Array.isArray(blocks) || !blocks.length) return;
   let block = blocks[0];
   if (blocks.length > 1) {
@@ -1026,6 +1217,9 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
     if (!alt.length) return;
     block = blocks[Number(alt[0])];
   }
+  const cls = classOf(id);
+  const own = block.ability;
+  const abilities: Ability[] | undefined = own === 'inherit' ? inherit : Array.isArray(own?.choose) ? own.choose : typeof own === 'string' ? [own] : undefined;
   // Spells added to the list you choose from ("s3" = 3rd-level spells, "3" = from 3rd level)
   for (const [key, val] of Object.entries((block.expanded ?? {}) as Any)) {
     if (/^\d+$/.test(key) && Number(key) > gateLevel) continue;
@@ -1045,7 +1239,7 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
       grants.have.add(refOf(sp));
       return;
     }
-    ctx.g.alwaysSpells.push({ ref: refOf(sp), from, note });
+    ctx.g.alwaysSpells.push({ ref: refOf(sp), from, note, abilities, cls });
     // Innate castings don't stop you learning the spell, and a spellbook can still hold always-prepared spells.
     if (sp.level === 0 || (type !== 'innate' && !grants?.bookOf)) grants?.have.add(refOf(sp));
   };
@@ -1064,7 +1258,8 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
           if (sp) grant(sp, type, type === 'prepared' ? 'always prepared' : type);
         } else if (it.choose !== undefined) {
           const filter: string | undefined = typeof it.choose === 'string' ? it.choose : it.choose.fromFilter;
-          const count = it.count ?? it.choose.count ?? 1;
+          // Rune Shaper: "a number of runes equal to half your proficiency bonus (rounded down)"
+          const count = it.halfProf ? Math.floor(ctx.env.prof / 2) : (it.count ?? it.choose.count ?? 1);
           const toBook = grants?.bookOf && type === 'known';
           const options = (filter !== undefined ? spellFilterOptions(ctx, filter) : ((it.choose.from ?? []) as string[]).map((r) => resolveSpell(ctx.view, r)).filter((s): s is Any => !!s).map(spellOption)).filter(
             (o) => !toBook || o.entity!.level > 0,
@@ -1073,7 +1268,7 @@ function additionalSpells(ctx: Ctx, id: string, step: StepId, section: string, b
             id: `${id}:${type}:${lvlKey}:${n++}`,
             step: 'spells',
             section: `${from}`,
-            label: `Choose ${count} ${filter !== undefined ? describeSpellFilter(filter, count) : count > 1 ? 'spells' : 'spell'}${toBook ? ' for your spellbook' : ''}`,
+            label: `Choose ${count} ${filter !== undefined ? describeSpellFilter(toBook ? filter.replace(/level=0;/i, 'level=') : filter, count) : `${it.what ?? 'spell'}${count > 1 ? 's' : ''}`}${toBook ? ' for your spellbook' : ''}`,
             count,
             kind: 'spell',
             options,
@@ -1143,23 +1338,37 @@ export function resolveSpecies(view: DataView, char: Character): { base?: Any; s
     // A single nameless subrace is just the race's standard traits: merge automatically.
     if (subs.length === 1 && !subs[0].name && !base.versions?.length) return { base, species: mergeSubrace(base, subs[0]), needsVariant: false };
     // Races with subraces (2014 Dwarf, Elf, Human…) need one picked; versions are required for 2024 lineages and templated variants.
-    const needs = subs.length > 0 || (base.versions?.length > 0 && requiresVersion(base));
+    const needs = subs.length > 0 || (base.versions?.length > 0 && requiresVersion(base, char.levels.length));
     return { base, species: base, needsVariant: needs };
   }
   if (v.entity.raceName) return { base, species: mergeSubrace(base, v.entity), needsVariant: false };
   return { base, species: v.entity, needsVariant: false };
 }
 
-function requiresVersion(race: Any): boolean {
+function requiresVersion(race: Any, level: number): boolean {
   // 2024 races like Elf/Tiefling/Dragonborn/Gnome/Goliath require a lineage/legacy/ancestry pick.
-  return race.edition === 'one' || !!race._versions?.some((v: Any) => v._abstract);
+  if (race.edition === 'one' || race._versions?.some((v: Any) => v._abstract)) return true;
+  // So does a trait that every version writes differently: it lists what to pick from (Kobold Legacy, the Custom Lineage's Variable Trait).
+  // "When you reach 3rd level, choose one of the revelation options below" (Aasimar) can wait.
+  const from = (e: any) => Number(/when you reach (\d+)\w\w level, choose/i.exec(stripTags(JSON.stringify(e.entries ?? '')))?.[1] ?? 1);
+  return race.versions?.length > 1 && (race.entries ?? []).some((e: any) => e?.name && level >= from(e) && race.versions.every((v: Any) => !(v.entries ?? []).some((x: any) => x?.name === e.name)));
+}
+
+/** Do the versions of this species disagree here? Then it isn't known until one is picked (Kobold Legacy: a skill or a cantrip). */
+const differs = (base: Any | undefined, key: string): boolean => (base?.versions ?? []).some((v: Any) => JSON.stringify(v[key] ?? null) !== JSON.stringify(base![key] ?? null));
+
+/** "At 1st level, you are a Small creature. When you reach 5th level, you become a Medium creature." (Verdan): its size code at this level. */
+function growsBySize(species: Any, level: number): string | undefined {
+  const m = (species.entries ?? []).map((e: any) => /you are a (\w+) creature\. When you reach (\d+)\w\w level, you become a (\w+) creature/i.exec(stripTags(JSON.stringify(e?.entries ?? '')))).find(Boolean);
+  return m && (level >= Number(m[2]) ? m[3] : m[1])[0].toUpperCase();
 }
 
 const BORING_TRAITS = new Set(['age', 'alignment', 'size', 'speed', 'languages', 'ability score increase', 'creature type', 'ability score increases']);
 
 /* ------------------------------------------------------------------- main */
 
-export function analyze(char: Character, view: DataView, scores?: Record<Ability, number>): Analysis {
+/** `scores`: the character's own, for prerequisites. `effective`: with what magic items make of them, for everything that uses the modifiers. */
+export function analyze(char: Character, view: DataView, scores?: Record<Ability, number>, effective = scores): Analysis {
   const g = emptyGrants();
   g_current = g;
   const classLevels: Record<string, number> = {};
@@ -1170,7 +1379,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   const env: FormulaEnv = {
     totalLevel: char.levels.length,
     classLevels,
-    mods: Object.fromEntries(ABILITIES.map((a) => [a, mod(scores?.[a] ?? 10)])),
+    mods: Object.fromEntries(ABILITIES.map((a) => [a, mod(effective?.[a] ?? 10)])),
     prof: 2 + Math.floor((Math.max(1, char.levels.length) - 1) / 4),
     walk: 30,
     scale: (clsName, id) => {
@@ -1178,16 +1387,27 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       return ref ? scaleFromClass(view.findClass(ref), id, classLevel(char, ref)) : undefined;
     },
   };
-  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [], listFeats: [], fixedFeats: [] };
+  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, hasStyle: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [], listFeats: [], fixedFeats: [] };
   const is2024 = char.settings.edition === '2024';
 
   // ---- Species
   const { base, species, needsVariant } = resolveSpecies(view, char);
   const bg = view.findBackground(char.background);
+  ctx.species = species;
+  // Known from the start, for the feats that ask for them.
+  for (const pick of char.classes) {
+    const cls = view.findClass(pick.ref);
+    const level = classLevel(char, pick.ref);
+    if (!cls || !level) continue;
+    const from = Math.min(...(cls.classFeatures ?? []).filter((cf: any) => cf?.gainSubclassFeature).map((cf: any) => parseClassFeatureRef(cf.classFeature).level));
+    const sub = level >= from ? (cls.subclasses ?? []).find((s: Any) => `${s.name}|${s.source}` === pick.subclass) : undefined;
+    if (casterInfo(cls, sub)) ctx.hasCasting = true;
+    if ([cls, sub].some((o) => [...(o?.featProgression ?? []), ...(o?.optionalfeatureProgression ?? [])].some((x: Any) => x.name === 'Fighting Style' && progressionAt(x.progression, level)))) ctx.hasStyle = true;
+  }
   if (!char.species) ctx.warnings.push({ step: 'species', text: 'Choose a species' });
   else if (!base) ctx.warnings.push({ step: 'species', text: `Species "${labelOfValue(char.species)}" not found in the data` });
   else if (!view.allowed(base)) ctx.warnings.push({ step: 'species', text: `${base.name} (${base.source}) isn't in your enabled books` });
-  if (needsVariant) ctx.warnings.push({ step: 'species', text: `Choose a ${base?.name} variant/lineage` });
+  if (needsVariant) ctx.warnings.push({ step: 'species', text: `Choose ${/^[aeiou]/i.test(base?.name) ? 'an' : 'a'} ${base?.name} variant/lineage` });
 
   if (species) {
     const sec = 'Species';
@@ -1203,41 +1423,50 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         abilityChoices(ctx, 'species:ability', 'species', sec, species.ability, species.name);
       }
     }
-    if (Array.isArray(species.size) && species.size.length > 1) {
+    const grows = growsBySize(species, ctx.totalLevel);
+    if (grows) g.size = grows;
+    else if (Array.isArray(species.size) && species.size.length > 1) {
       addSpec(ctx, { id: 'species:size', step: 'species', section: sec, label: 'Choose your size', count: 1, kind: 'generic', options: species.size.map((s: string) => ({ value: s, label: ({ S: 'Small', M: 'Medium', L: 'Large', T: 'Tiny' } as Any)[s] ?? s })) });
     }
     // "Choose 2 of 2" isn't a choice: a slip in the data (2024 Plagueborn: "Deception or Stealth"), so the text decides.
     const pick = species.skillProficiencies?.length === 1 ? species.skillProficiencies[0].choose : undefined;
     const slip = pick?.from?.length > 1 && (pick.count ?? 1) >= pick.from.length && (species.entries ?? []).some((e: any) => traitProfs(e).length);
     const structured = (!!species.skillProficiencies && !slip) || !!species.skillToolLanguageProficiencies;
-    if (!slip) profChoices(ctx, 'species:skills', 'species', sec, species.skillProficiencies, 'skill');
+    if (!slip && !(needsVariant && differs(base, 'skillProficiencies'))) profChoices(ctx, 'species:skills', 'species', sec, species.skillProficiencies, 'skill');
     skillToolChoices(ctx, 'species:stl', 'species', sec, species.skillToolLanguageProficiencies);
     profChoices(ctx, 'species:langs', 'species', sec, species.languageProficiencies, 'language');
     profChoices(ctx, 'species:tools', 'species', sec, species.toolProficiencies, 'tool');
     profChoices(ctx, 'species:weapons', 'species', sec, species.weaponProficiencies, 'weapon');
     profChoices(ctx, 'species:armor', 'species', sec, species.armorProficiencies, 'armor');
-    // Until a lineage/ancestry is picked, its defenses aren't known (e.g. Tiefling legacy → resistance).
-    if (!needsVariant) {
-      damageList(ctx, 'species:resist', 'species', sec, species.resist, g.resist, 'damage resistance');
-      damageList(ctx, 'species:immune', 'species', sec, species.immune, g.immune, 'damage immunity');
-      damageList(ctx, 'species:ci', 'species', sec, species.conditionImmune, g.conditionImmune, 'condition immunity');
-    }
+    // Until a lineage/subrace is picked, only what all versions share is known.
+    const open = (key: string) => needsVariant && (!base?.versions?.length || differs(base, key));
+    if (!open('resist')) damageList(ctx, 'species:resist', 'species', sec, species.resist, g.resist, 'damage resistance');
+    if (!open('immune')) damageList(ctx, 'species:immune', 'species', sec, species.immune, g.immune, 'damage immunity');
+    if (!open('conditionImmune')) damageList(ctx, 'species:ci', 'species', sec, species.conditionImmune, g.conditionImmune, 'condition immunity');
     featChoices(ctx, 'species:feats', 'species', sec, species.feats, species);
-    // Until a lineage/subrace is picked, its spells aren't known yet.
-    if (!needsVariant) additionalSpells(ctx, 'species:spells', 'species', sec, species.additionalSpells, Math.max(1, ctx.totalLevel), species.name);
+    if (!open('additionalSpells')) additionalSpells(ctx, 'species:spells', 'species', sec, species.additionalSpells, Math.max(1, ctx.totalLevel), species.name);
     const raceNames = [base?.name, species._subraceName ? `${base?.name} (${species._subraceName})` : undefined].filter(Boolean) as string[];
     for (const e of species.entries ?? []) {
       if (!e?.name) continue;
       if (!BORING_TRAITS.has(String(e.name).toLowerCase())) g.features.push({ name: e.name, source: 'Species', entries: e.entries });
       let inFoundry = false;
+      let found: Any | undefined;
       for (const rn of raceNames) {
         const fe = view.data.foundry.raceFeature.get(`${e.name}|${rn}|${base?.source}`.toLowerCase());
         if (fe) {
-          applyFoundry(ctx, fe, `species:fd:${e.name}`, 'species', sec, Math.max(1, ctx.totalLevel), e.name);
           inFoundry = !!(fe.entryData?.skillProficiencies || fe.entryData?.toolProficiencies);
+          found = fe;
           break;
         }
       }
+      applyFoundry(ctx, withOverride(found, SPECIES_TRAIT_OVERRIDES[`${e.name}|${base?.name}|${base?.source}`.toLowerCase()], e.name), `species:fd:${e.name}`, 'species', sec, Math.max(1, ctx.totalLevel), e.name, e.entries);
+      const armor = traitArmor(e);
+      if (armor) {
+        g.naturalArmor.push({ ...armor, from: e.name });
+        g.applied.push({ from: e.name, text: `AC can be ${[armor.base, ...armor.abilities.map((a) => a.toUpperCase())].join(' + ')}` });
+      }
+      g.strikes.push(...traitStrikes(e));
+      if (/speed (?:is|isn't) (?:not )?reduced by wearing heavy armor/i.test(JSON.stringify(e.entries ?? ''))) g.heavyArmorOk = true;
       // Skills the data doesn't list, only the book text. Tools it does list aren't granted twice.
       if (!structured && !inFoundry) textProfChoices(ctx, `species:text:${e.name}`, 'species', sec, traitProfs(e).filter((t) => !species.toolProficiencies || t.parts.every((p) => p.cat === 'skill')));
     }
@@ -1251,6 +1480,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     profChoices(ctx, 'bg:skills', 'background', sec, bg.skillProficiencies, 'skill');
     profChoices(ctx, 'bg:tools', 'background', sec, bg.toolProficiencies, 'tool');
     profChoices(ctx, 'bg:langs', 'background', sec, bg.languageProficiencies, 'language');
+    skillToolChoices(ctx, 'bg:stl', 'background', sec, bg.skillToolLanguageProficiencies);
     featChoices(ctx, 'bg:feats', 'background', sec, bg.feats, species);
     additionalSpells(ctx, 'bg:spells', 'background', sec, bg.additionalSpells, ctx.totalLevel, bg.name);
     for (const e of bg.entries ?? []) {
@@ -1267,7 +1497,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   // ---- Classes
   const classes: ClassState[] = [];
   if (!char.levels.length) ctx.warnings.push({ step: 'class', text: 'Choose a class' });
-  const mods = Object.fromEntries(ABILITIES.map((a) => [a, mod(scores?.[a] ?? 10)])) as Record<string, number>;
+  const mods = env.mods;
   classOrder(char).forEach((ref, idx) => {
     const cls = view.findClass(ref);
     const level = classLevel(char, ref);
@@ -1318,15 +1548,16 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     // Class features
     const owners = [cls, ...(state.sub ? [state.sub] : [])];
     const hasOptProg = owners.some((o) => o.optionalfeatureProgression?.length);
-    for (const cf of cls.classFeatures ?? []) {
-      const refStr = typeof cf === 'string' ? cf : cf.classFeature;
-      const p = parseClassFeatureRef(refStr);
-      if (p.level > level) continue;
+    const feats = ((cls.classFeatures ?? []) as any[])
+      .map((cf) => ({ gainsSub: typeof cf === 'object' && !!cf.gainSubclassFeature, p: parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature) }))
       // Optional class features from other books (e.g. Tasha's) only apply when that book is enabled.
-      if (p.source !== cls.source && !char.settings.sources.some((x) => x.toUpperCase() === p.source.toUpperCase())) continue;
-      const feat = view.data.classFeatures.get(classFeatureKey(p.name, p.className, p.classSource, p.level, p.source));
+      .filter(({ p }) => p.level <= level && (p.source === cls.source || inBooks(ctx, p.source)))
+      .map((x) => ({ ...x, feat: view.data.classFeatures.get(classFeatureKey(x.p.name, x.p.className, x.p.classSource, x.p.level, x.p.source)) }));
+    const without = replacements(ctx, ref, cls.name, feats.map((f) => ({ name: f.p.name, level: f.p.level, source: f.p.source, entries: f.feat?.entries })));
+    for (const { p, feat, gainsSub } of feats) {
+      if (without(p.name)) continue;
       const secLabel = `${cls.name} ${p.level}`;
-      if (typeof cf === 'object' && cf.gainSubclassFeature && state.sub) {
+      if (gainsSub && state.sub) {
         addSubclassFeatures(ctx, state, p.level, hasOptProg);
         continue;
       }
@@ -1343,8 +1574,10 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         `${cls.name} ${p.level}: ${p.name}`,
         level,
         `${cls.name} ${p.level}: ${p.name}`,
+        feat?.entries,
       );
       handleFeatureChoices(ctx, state, p.name, p.level, feat, hasOptProg);
+      if (p.name === 'Replicate Magic Item') magicItemPlans(ctx, state, p.level, feat);
     }
 
     // Feat / optional feature progressions
@@ -1353,14 +1586,16 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
         const count = progressionAt(fp.progression, level);
         if (!count) continue;
         const specId = `cls:${ref}:fp:${owner === cls ? '' : 'sub:'}${fp.name}`;
+        // "You gain an Epic Boon feat or another feat of your choice for which you qualify."
+        const boon = fp.name === 'Epic Boon';
         const vals = addSpec(ctx, {
           id: specId,
           step: 'class',
           section: `${cls.name}: ${fp.name}`,
-          label: `Choose ${count === 1 ? 'a feat' : `${count} feats`} (${featCategoryNames(fp.category ?? [])})`,
+          label: boon ? 'Choose an Epic Boon or another feat' : `Choose ${count === 1 ? 'a feat' : `${count} feats`} (${featCategoryNames(fp.category ?? [])})`,
           count,
           kind: 'feat',
-          options: featOptions(ctx, fp.category ?? null, species),
+          options: boon ? anyFeatOptions(ctx, species, (f) => f.category === 'EB') : featOptions(ctx, fp.category ?? null, species),
         });
         vals.forEach((r) => addFeat(ctx, r, specId, 'class', `${cls.name}: ${fp.name}`));
       }
@@ -1379,10 +1614,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
 
     // Spellcasting
     const info = casterInfo(cls, state.sub);
-    if (info) {
-      state.caster = info;
-      ctx.hasCasting = true;
-    }
+    if (info) state.caster = info;
     classes.push(state);
   });
 
@@ -1393,20 +1625,6 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     if (masteryCount <= 0) continue;
     const wmFeat = (cls.classFeatures ?? []).map((cf: any) => parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature)).find((p: any) => p.name === 'Weapon Mastery');
     const wmLevel = wmFeat?.level ?? 1;
-    const meleeOnly = cls.name === 'Barbarian';
-    const byName = new Map<string, Any>();
-    for (const w of view.items) {
-      if (!w.weaponCategory || !Array.isArray(w.mastery) || !w.mastery.length) continue;
-      // Weapons a feature makes (Soulknife's Psychic Blade) come with their mastery for free; they're not a pick.
-      if (w.mastery.some((m: Any) => typeof m !== 'string')) continue;
-      if (w.firearm || w.age) continue; // firearms need their own proficiency
-      if (meleeOnly && String(w.type ?? '').split('|')[0] !== 'M') continue;
-      if (!isWeaponProficient(g.weapons, w)) continue;
-      const k = w.name.toLowerCase();
-      const prev = byName.get(k);
-      if (!prev || w.source === (is2024 ? 'XPHB' : 'PHB')) byName.set(k, w);
-    }
-    const masteryOf = (w: Any) => parseRef(String(typeof w.mastery[0] === 'string' ? w.mastery[0] : w.mastery[0]?.uid)).name;
     const vals = addSpec(ctx, {
       id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
       step: 'class',
@@ -1415,12 +1633,9 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       count: masteryCount,
       kind: 'item',
       // The weapon itself: the UI shows its stats plus the mastery property's text.
-      options: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)).map((w) => ({ value: refOf(w), label: w.name, detail: masteryOf(w), entity: w })),
+      options: masterableWeapons(ctx, cls.name === 'Barbarian').map((w) => ({ value: refOf(w), label: w.name, detail: masteryOf(w), entity: w })),
     });
-    for (const v of vals) {
-      const w = view.findItem(v);
-      if (w && !g.weaponMasteries.some((x) => x.weapon === v)) g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
-    }
+    addMasteries(ctx, vals);
   }
 
   // Spell choices (after all classes, so scores/mods are known)
@@ -1463,8 +1678,9 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
             ctx.warnings.push({ step: 'spells', text: `${sec}: your spellbook can have only ${caps[k]} spells of level ${k} or higher (you have ${atLeast(k)})`, spec: bookId });
             break;
           }
+        const written = [...upTo.filter((o) => book.includes(o.value)), ...g.bookSpells.filter((x) => x.cls === st.ref).map((x) => spellOption(view.findSpell(x.ref)!))];
+        spellMasteries(ctx, st, sec, written);
         const always = new Set(g.alwaysSpells.filter((x) => x.note === 'always prepared').map((x) => x.ref));
-        const inBook = [...upTo.filter((o) => book.includes(o.value)), ...g.bookSpells.filter((x) => x.cls === st.ref).map((x) => spellOption(view.findSpell(x.ref)!))];
         // Players may leave preparing to themselves (ticking the circles on the sheet during play).
         if (!preparesOwn(char, st.ref)) addSpec(ctx, {
           id: `spells:${st.ref}:prepared`,
@@ -1473,7 +1689,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
           label: `Prepare ${n(counts.prepared, 'spell')} from your spellbook`,
           count: counts.prepared,
           kind: 'spell',
-          options: inBook.filter((o) => !always.has(o.value)),
+          options: written.filter((o) => !always.has(o.value)),
         });
       } else if (counts.known > 0) {
         const known = counts.known - knownPicksFrom(clsSpells, st.level);
@@ -1505,7 +1721,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
             kind: 'spell',
             options: list.filter((s) => s.level === Number(lvl)).map(spellOption),
           });
-          vals.forEach((r) => g.alwaysSpells.push({ ref: r, from: 'Mystic Arcanum', note: '1/long rest' }));
+          vals.forEach((r) => g.alwaysSpells.push({ ref: r, from: 'Mystic Arcanum', note: '1/long rest', cls: st.ref }));
         }
       }
     }
@@ -1528,54 +1744,157 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   // Equipment
   const gear = equipmentChoices(ctx.view, char, classes[0]?.cls, bg, (spec) => addSpec(ctx, spec));
 
-  return { specs: ctx.specs, grants: g, species, speciesBase: base, background: bg, classes, totalLevel: ctx.totalLevel, warnings: ctx.warnings, gear };
+  return { specs: ctx.specs, grants: g, species: species && needsVariant && differs(base, 'darkvision') ? { ...species, darkvision: undefined } : species, speciesBase: base, background: bg, classes, totalLevel: ctx.totalLevel, warnings: ctx.warnings, gear };
+}
+
+/** Is this book turned on? */
+const inBooks = (ctx: Ctx, source: string) => ctx.char.settings.sources.some((x) => x.toUpperCase() === source.toUpperCase());
+
+/**
+ * Tasha's optional class features, some of which replace one of the class's own: "…which replaces the Favored Enemy feature".
+ * Asks which of the two you have (the original until you pick), and returns which features you don't have because of it,
+ * including the ones that only improve them ("Natural Explorer improvement").
+ */
+function replacements(ctx: Ctx, ref: string, owner: string, list: { name: string; level: number; source: string; entries: any }[]): (name: string) => boolean {
+  const names = new Map<string, boolean>();
+  for (const f of list) {
+    const old = /which replaces the ([^{}]+?) feature/.exec(JSON.stringify(f.entries ?? ''))?.[1];
+    const from = old && list.find((x) => x.name === old && x.level === f.level);
+    if (!from) continue;
+    const id = `cls:${ref}:L${f.level}:${from.name} or ${f.name}:replace`;
+    const now = ctx.char.choices[id]?.[0] === f.name ? f.name : from.name;
+    // The one you have now shows its text as a feature already.
+    const option = (x: typeof f): Option => ({ value: x.name, label: x.name, detail: x === f ? f.source : undefined, entity: x.name === now ? undefined : { name: x.name, entries: x.entries } });
+    addSpec(ctx, { id, step: 'class', section: `${owner} ${f.level}: ${from.name}`, label: `${from.name} or ${f.name}`, count: 1, kind: 'generic', options: [option(from), option(f)] });
+    names.set(from.name, now === from.name);
+    names.set(f.name, now === f.name);
+  }
+  return (name) => {
+    const about = [...names].filter(([n]) => (name === n ? true : !names.has(name) && name.toLowerCase().includes(n.toLowerCase())));
+    return about.length > 0 && about.every(([, have]) => !have);
+  };
 }
 
 function addSubclassFeatures(ctx: Ctx, st: ClassState, atLevel: number, hasOptProg: boolean) {
   const sub = st.sub!;
-  for (const r of sub.subclassFeatures ?? []) {
-    const p = parseSubclassFeatureRef(r);
-    if (p.level !== atLevel) continue;
-    const f = ctx.view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
-    const children = collectRefs(f?.entries, 'refSubclassFeature');
-    const secLabel = `${sub.shortName ?? sub.name} ${p.level}`;
-    if (children.length) {
-      for (const c of children) {
-        const cp = parseSubclassFeatureRef(c);
-        const cf = ctx.view.data.subclassFeatures.get(subclassFeatureKey(cp.name, cp.className, cp.classSource, cp.scShort, cp.scSource, cp.level, cp.source));
-        ctx.g.features.push({ name: cp.name, source: secLabel, entries: cf?.entries, level: cp.level });
-        applyFoundry(
-          ctx,
-          withOverride(
-            ctx.view.data.foundry.subclassFeature.get(subclassFeatureKey(cp.name, cp.className, cp.classSource, cp.scShort, cp.scSource, cp.level, cp.source)),
-            SUBCLASS_FEATURE_OVERRIDES[subclassOverrideKey(cp.name, cp.className, cp.scShort, cp.scSource, cp.level, cp.source)],
-            cp.name,
-          ),
-          `cls:${st.ref}:L${cp.level}:${cp.name}`,
-          'class',
-          `${sub.shortName ?? sub.name} ${cp.level}: ${cp.name}`,
-          st.level,
-          `${sub.shortName ?? sub.name} ${cp.level}: ${cp.name}`,
-        );
-        handleFeatureChoices(ctx, st, cp.name, cp.level, cf, hasOptProg);
+  const find = (p: ReturnType<typeof parseSubclassFeatureRef>) => ctx.view.data.subclassFeatures.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source));
+  // A feature that only introduces others ("Beast Master": Ranger's Companion…) stands for them.
+  const list = ((sub.subclassFeatures ?? []) as string[])
+    .map(parseSubclassFeatureRef)
+    .filter((p) => p.level === atLevel)
+    .flatMap((p) => {
+      const children = collectRefs(find(p)?.entries, 'refSubclassFeature').map(parseSubclassFeatureRef);
+      return children.length ? children : [p];
+    })
+    .map((p) => ({ p, f: find(p) }))
+    // Tasha's replacements only when that book is enabled
+    .filter(({ p, f }) => p.source === sub.source || inBooks(ctx, p.source) || !/which replaces the/.test(JSON.stringify(f?.entries ?? '')));
+  const owner = sub.shortName ?? sub.name;
+  const without = replacements(ctx, st.ref, owner, list.map(({ p, f }) => ({ name: p.name, level: p.level, source: p.source, entries: f?.entries })));
+  for (const { p, f } of list) {
+    if (without(p.name)) continue;
+    ctx.g.features.push({ name: p.name, source: `${owner} ${atLevel}`, entries: f?.entries, level: p.level });
+    applyFoundry(
+      ctx,
+      withOverride(
+        ctx.view.data.foundry.subclassFeature.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source)),
+        SUBCLASS_FEATURE_OVERRIDES[subclassOverrideKey(p.name, p.className, p.scShort, p.scSource, p.level, p.source)],
+        p.name,
+      ),
+      `cls:${st.ref}:L${p.level}:${p.name}`,
+      'class',
+      `${owner} ${p.level}: ${p.name}`,
+      st.level,
+      `${owner} ${p.level}: ${p.name}`,
+      f?.entries,
+    );
+    handleFeatureChoices(ctx, st, p.name, p.level, f, hasOptProg);
+  }
+}
+
+/** The 2024 Artificer's plans: a number of magic items picked from the feature's tables, each open from an Artificer level. */
+function magicItemPlans(ctx: Ctx, st: ClassState, level: number, feature: Any | undefined) {
+  const tables: { from: number; rows: any[] }[] = [];
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    const from = n.type === 'table' && /\(Artificer Level (\d+)\+\)/i.exec(n.caption ?? '')?.[1];
+    if (from) tables.push({ from: Number(from), rows: n.rows ?? [] });
+    else walk(n.entries);
+  };
+  walk(feature?.entries);
+  const count = scaleFromClass(st.cls, 'plans-known', st.level) ?? 0;
+  const options = new Map<string, Option>();
+  const add = (item: Any, from: number) => {
+    if (!options.has(refOf(item))) options.set(refOf(item), { value: refOf(item), label: item.name, detail: `Level ${from}+`, entity: item });
+  };
+  for (const { from, rows } of tables.filter((t) => t.from <= st.level)) {
+    for (const row of rows) {
+      const cell = String(row?.[0] ?? '');
+      const one = /\{@item ([^|}]+)\|([^|}]+)/.exec(cell);
+      if (one) {
+        const ref = `${one[1]}|${one[2]}`;
+        // "+1 Weapon" is a rule that makes items; the plan is for any of them.
+        const rule = ctx.view.data.magicVariants.find((v) => lcKey(v.name, v.source) === ref.toLowerCase());
+        const item = ctx.view.findItem(ref) ?? (rule && { ...rule, entries: rule.entries ?? fillItemText(rule.inherits?.entries ?? [], { ...rule, ...rule.inherits }, []) });
+        add(item ?? { name: one[1], source: one[2] }, from);
+        continue;
       }
-    } else {
-      ctx.g.features.push({ name: p.name, source: secLabel, entries: f?.entries, level: p.level });
-      applyFoundry(
-        ctx,
-        withOverride(
-          ctx.view.data.foundry.subclassFeature.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source)),
-          SUBCLASS_FEATURE_OVERRIDES[subclassOverrideKey(p.name, p.className, p.scShort, p.scSource, p.level, p.source)],
-          p.name,
-        ),
-        `cls:${st.ref}:L${p.level}:${p.name}`,
-        'class',
-        `${sub.shortName ?? sub.name} ${p.level}: ${p.name}`,
-        st.level,
-        `${sub.shortName ?? sub.name} ${p.level}: ${p.name}`,
-      );
-      handleFeatureChoices(ctx, st, p.name, p.level, f, hasOptProg);
+      // "Uncommon Wondrous Item that isn't cursed": each one is a plan of its own
+      const filter = /\{@filter [^|}]+\|items\|([^}]+)\}/.exec(cell)?.[1];
+      if (filter) for (const item of ctx.view.magicItems.filter((i) => fitsItemFilter(i, filter))) add(item, from);
     }
+  }
+  const name = 'Replicate Magic Item';
+  const picked = addSpec(ctx, {
+    id: `cls:${st.ref}:L${level}:${name}:plans`,
+    step: 'class',
+    section: `${st.cls.name} ${level}: ${name}`,
+    label: `Choose ${count} magic item plans`,
+    count,
+    kind: 'item',
+    options: [...options.values()].sort((a, b) => a.label.localeCompare(b.label)),
+  });
+  for (const v of picked) {
+    const o = options.get(v)!;
+    ctx.g.features.push({ name: `${name}: ${o.label}`, source: `${st.cls.name} ${level}`, entries: o.entity?.entries, level });
+  }
+}
+
+/** "type=!potion;!scroll|rarity=common|miscellaneous=!cursed" */
+function fitsItemFilter(i: Any, filter: string): boolean {
+  const code = String(i.type ?? '').split('|')[0];
+  const is: Record<string, boolean> = { potion: code === 'P', scroll: code === 'SC', 'wondrous item': !!i.wondrous, cursed: !!i.curse };
+  return filter.split('|').every((part) => {
+    const [key, value = ''] = part.toLowerCase().split('=');
+    if (!value || key === 'source') return true;
+    if (key === 'rarity') return value.split(';').includes(String(i.rarity).toLowerCase());
+    return value.split(';').every((x) => (x.startsWith('!') ? !is[x.slice(1)] : is[x]));
+  });
+}
+
+/** Wizard 18 and 20: Spell Mastery and Signature Spells, picked from the spellbook. */
+function spellMasteries(ctx: Ctx, st: ClassState, sec: string, inBook: Option[]) {
+  const at = (l: number) => inBook.filter((o) => o.entity?.level === l);
+  const ask = (id: string, name: string, level: number, count: number, options: Option[]) =>
+    addSpec(ctx, { id: `spells:${st.ref}:${id}`, step: 'spells', section: `${sec}; ${name}`, label: `${name}: choose ${count === 1 ? `a level ${level} spell` : `${count} level ${level} spells`} from your spellbook`, count, kind: 'spell', options });
+  const have = (name: string) => ctx.g.features.find((f) => f.name === name && f.source.startsWith(`${st.cls.name} `));
+  const names = (refs: string[]) => refs.map((r) => labelOfValue(r)).join(', ');
+  const mastery = have('Spell Mastery');
+  if (mastery) {
+    const text = JSON.stringify(mastery.entries ?? '');
+    // 2024: "that have a casting time of an action. You always have those spells prepared". 2014: when you have them prepared.
+    const action = /casting time of an action/i.test(text);
+    const fits = (o: Option) => !action || (o.entity?.time ?? []).some((t: Any) => t.unit === 'action' && t.number === 1);
+    const picks = [1, 2].flatMap((l) => ask(`mastery:${l}`, 'Spell Mastery', l, 1, at(l).filter(fits)));
+    if (/always have those spells prepared/i.test(text)) picks.forEach((r) => ctx.g.alwaysSpells.push({ ref: r, from: 'Spell Mastery', note: 'always prepared', cls: st.ref }));
+    if (picks.length) mastery.name = `Spell Mastery (${names(picks)})`;
+  }
+  const signature = have('Signature Spells');
+  if (signature) {
+    const picks = ask('signature', 'Signature Spells', 3, 2, at(3));
+    picks.forEach((r) => ctx.g.alwaysSpells.push({ ref: r, from: 'Signature Spells', note: 'always prepared', cls: st.ref }));
+    if (picks.length) signature.name = `Signature Spells (${names(picks)})`;
   }
 }
 
@@ -1603,7 +1922,7 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
   if (name === 'Ability Score Improvement') {
     if (cls.edition === 'one') {
       const specId = `${base}:feat`;
-      const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat (Ability Score Improvement is a feat)', count: 1, kind: 'feat', options: featOptions(ctx, ['G']) });
+      const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat (Ability Score Improvement is a feat)', count: 1, kind: 'feat', options: anyFeatOptions(ctx, ctx.species, (f) => f.name === 'Ability Score Improvement') });
       vals.forEach((r) => addFeat(ctx, r, specId, 'class', section));
     } else {
       const modeOpts: Option[] = [
@@ -1618,7 +1937,7 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
         vals.forEach((a, i) => a && ctx.g.abilityBonus.push({ ability: a as Ability, amount: weights[i], from: `${cls.name} ${level} ASI`, cap: 20 }));
       } else if (mode === 'feat') {
         const specId = `${base}:feat`;
-        const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat', count: 1, kind: 'feat', options: featOptions(ctx, null) });
+        const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat', count: 1, kind: 'feat', options: anyFeatOptions(ctx, ctx.species, (f) => f.name === 'Ability Score Improvement') });
         vals.forEach((r) => addFeat(ctx, r, specId, 'class', section));
       }
     }
@@ -1635,6 +1954,8 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
   };
   walk(feature?.entries);
   optionBlocks.forEach((ob, i) => {
+    // Without a number, they're all yours (Path of the Kensei) or picked each time you use the feature (Blade Flourish).
+    if (!ob.count) return;
     const ents: Any[] = ob.entries ?? [];
     const foundryOf = new Map<string, Any | undefined>();
     if (hasOptProg && ents.every((e) => e.type === 'refOptionalfeature')) return;
@@ -1665,12 +1986,12 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
       })
       .filter(Boolean) as Option[];
     if (!opts.length) return;
-    const count = ob.count ?? 1;
+    const count: number = ob.count;
     const vals = addSpec(ctx, { id: `${base}:opt${i}`, step: 'class', section, label: `Choose ${count} option${count > 1 ? 's' : ''}`, count, kind: 'generic', options: opts });
     vals.forEach((v) => {
       const o = opts.find((x) => x.value === v);
       ctx.g.features.push({ name: `${name}: ${v}`, source: `${cls.name} ${level}`, entries: o?.entity?.entries, level });
-      applyFoundry(ctx, foundryOf.get(v), `${base}:opt${i}:${v}`, 'class', section, st.level, `${name}: ${v}`);
+      applyFoundry(ctx, foundryOf.get(v), `${base}:opt${i}:${v}`, 'class', section, st.level, `${name}: ${v}`, o?.entity?.entries);
       additionalSpells(ctx, `${base}:opt${i}:${v}:spells`, 'spells', v, o?.entity?.additionalSpells, st.level, v);
     });
   });

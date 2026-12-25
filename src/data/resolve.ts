@@ -89,7 +89,8 @@ function applyMod(target: Any, prop: string, m: Any): void {
       break;
     }
     case 'insertArr':
-      arr().splice(m.index ?? 0, 0, ...clone(items));
+      // -1: at the end.
+      arr().splice(m.index === -1 ? arr().length : (m.index ?? 0), 0, ...clone(items));
       break;
     case 'replaceArr':
     case 'replaceOrAppendArr': {
@@ -98,7 +99,7 @@ function applyMod(target: Any, prop: string, m: Any): void {
       const idx =
         typeof replace === 'object' && replace !== null && 'index' in replace
           ? replace.index
-          : a.findIndex((x) => matchesName(x, typeof replace === 'object' ? replace?.name : replace));
+          : a.findIndex((x) => (replace?.regex ? typeof x === 'string' && new RegExp(replace.regex, replace.flags ?? '').test(x) : matchesName(x, typeof replace === 'object' ? replace?.name : replace)));
       if (idx >= 0) a.splice(idx, 1, ...clone(items));
       else if (m.mode === 'replaceOrAppendArr') a.push(...clone(items));
       break;
@@ -156,6 +157,8 @@ export function expandVersions(base: Any): Any[] {
         for (const [k, v] of Object.entries(vars)) abs = abs.split(`{{${k}}}`).join(String(v));
         const merged = { ...JSON.parse(abs), ...impl };
         delete merged._variables;
+        // The chromatic dragonborn's resistance is kept with the text's variables instead of beside them.
+        if (Array.isArray(vars.resist) && !merged.resist) merged.resist = vars.resist;
         out.push(buildVersion(base, merged));
       }
     } else {

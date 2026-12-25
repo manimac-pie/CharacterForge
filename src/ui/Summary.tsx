@@ -1,46 +1,8 @@
-import { useRef } from 'react';
 import { ABILITIES, signed, titleCase } from '../data/util';
-import { loadPortrait } from '../io/portrait';
-import { Art, fluffArt, initials } from './Art';
 import { useApp } from './context';
 import type { StepId } from '../rules/types';
 import { focusChoice } from './focus';
-
-export function useSpeciesArt() {
-  const { view, sheet } = useApp();
-  return fluffArt(view, 'race', sheet.analysis.species) ?? fluffArt(view, 'race', sheet.analysis.speciesBase);
-}
-
-export function PortraitArt({ className, edit }: { className: string; edit?: boolean }) {
-  const { char, setChar, ui } = useApp();
-  const speciesArt = useSpeciesArt();
-  const input = useRef<HTMLInputElement>(null);
-  const art = char.details.portrait ? { url: char.details.portrait } : speciesArt;
-  return (
-    <Art art={art} show={!!char.details.portrait || ui.showArt} mono={initials(char.details.name) || '?'} className={`fade ${className}`}>
-      {edit && (
-        <>
-          <button className="change" onClick={() => input.current?.click()}>
-            ⇪ {char.details.portrait ? 'Change portrait' : 'Upload portrait'}
-          </button>
-          <input
-            ref={input}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              const url = await loadPortrait(f);
-              setChar((c) => ({ ...c, details: { ...c.details, portrait: url } }));
-              e.target.value = '';
-            }}
-          />
-        </>
-      )}
-    </Art>
-  );
-}
+import { PortraitArt, PortraitButton } from './Portrait';
 
 export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
   const { char, sheet, goStep } = useApp();
@@ -59,10 +21,15 @@ export function Summary({ onGo }: { onGo?: (s: StepId) => void }) {
 
   return (
     <div>
-      <PortraitArt className="portrait" edit />
       <div className="sum-body">
-        <div className="sum-name">{char.details.name || 'Unnamed hero'}</div>
-        <div className="muted small">{subtitle || `Start by choosing a ${char.settings.edition === '2024' ? 'class' : 'species'}`}</div>
+        <div className="sum-top">
+          <PortraitArt />
+          <div>
+            <div className="sum-name">{char.details.name || 'Unnamed hero'}</div>
+            <div className="muted small">{subtitle || `Start by choosing a ${char.settings.edition === '2024' ? 'class' : 'species'}`}</div>
+            <PortraitButton />
+          </div>
+        </div>
         <div className="abil">
           {ABILITIES.map((a) => (
             <div className="ab" key={a}>

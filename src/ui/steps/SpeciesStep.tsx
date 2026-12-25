@@ -33,23 +33,21 @@ export function SpeciesStep() {
   if (!base || !sp || changing) return <SpeciesPicker current={base ? char.species : undefined} onPick={pick} onCancel={base && sp ? () => setChanging(false) : undefined} />;
 
   return (
-    <div className="species-chosen">
+    <div className="ent of-species">
       <button className="backlink" onClick={() => setChanging(true)}>
         ‹ Back to choose species
       </button>
       {base && sp ? (
-        <div className="panel detail">
-          {ui.showArt && art && <Art className="detail-art" fade credit art={art} show />}
-          <div className={`detail-body ${ui.showArt && art ? '' : 'noart'}`}>
-            <h2>{base.name}</h2>
-            <div className="row wrap" style={{ marginTop: 6 }}>
-              <span className="tag acc">{sourceName(view, base.source)}</span>
-              {(sp.creatureTypes ?? []).map((t: string) => (
-                <span className="tag" key={t}>
-                  {t}
-                </span>
-              ))}
+        <>
+          {ui.showArt && art && <Art className="ent-art" credit art={art} show />}
+          <div className="ent-tx">
+            <div className="ent-hd">
+              <h2>{base.name}</h2>
+              <button className="link" onClick={() => setChanging(true)}>
+                change
+              </button>
             </div>
+            <p className="eyebrow">{[sourceName(view, base.source), ...(sp.creatureTypes ?? [])].join(' · ')}</p>
             <SpeciesStatline race={sp} />
             <div className="tabs-inline" role="tablist">
               <button className={tab === 'traits' ? 'on' : ''} onClick={() => setTab('traits')} role="tab" aria-selected={tab === 'traits'}>
@@ -86,7 +84,7 @@ export function SpeciesStep() {
             <StepChoices step="species" />
             <AppliedList items={sheet.applied.filter((x) => (sp.entries ?? []).some((e: { name?: string }) => e?.name === x.from))} />
           </div>
-        </div>
+        </>
       ) : null}
     </div>
   );

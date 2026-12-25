@@ -9,6 +9,8 @@ import { type WizardStep, firstStep } from './model/steps';
 import { derive } from './rules/derive';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
+import { Icon } from './ui/Icon';
+import { Portrait } from './ui/Portrait';
 import { SettingsPage } from './ui/SettingsPage';
 import { TermPopover } from './ui/TermPopover';
 import { Wizard, stepsFor } from './ui/Wizard';
@@ -180,24 +182,27 @@ export default function App() {
         <div className="spacer" />
         <div className="mode-toggle" role="group" aria-label="Color mode">
           <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })} aria-label="Light mode" title="Light mode">
-            ☀
+            <Icon name="sun" />
           </button>
           <button className={ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: true })} aria-label="Dark mode" title="Dark mode">
-            ☾
+            <Icon name="moon" />
           </button>
         </div>
         <button className="tb-btn" onClick={() => fileInput.current?.click()} aria-label="Upload a character">
-          ⬆<span className="lbl-long"> Upload</span>
+          <Icon name="scroll-unfurled" />
+          <span className="lbl-long">Upload</span>
         </button>
         <button className="tb-btn" onClick={openSettings} aria-label="Settings">
-          ⚙<span className="lbl-long"> Settings</span>
+          <Icon name="cog" />
+          <span className="lbl-long">Settings</span>
         </button>
         {screen === 'wizard' && char && sheet && (
           <button className="tb-btn char" onClick={() => setDrawerOpen((o) => !o)} aria-expanded={drawerOpen} title="Character summary">
-            👤 <span className="nm">{char.details.name || 'Your character'}</span>
+            <Portrait char={char} view={view!} sheet={sheet} showArt={ui.showArt} />
+            <span className="nm">{char.details.name || 'Your character'}</span>
             <span className="mini">
               {char.levels.length ? `AC ${sheet.ac} · HP ${sheet.hpMax}` : 'no class yet'}
-              {sheet.warnings.length ? ` · ${sheet.warnings.length} to do` : ' · ✓'}
+              {sheet.warnings.length ? <em> · {sheet.warnings.length} to do</em> : ' · ✓'}
             </span>
           </button>
         )}

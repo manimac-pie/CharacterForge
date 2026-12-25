@@ -60,7 +60,7 @@ export function lcKey(name: string, source: string): string {
 }
 
 export function titleCase(s: string): string {
-  return s.replace(/(^|[\s(/-])([a-z])/g, (_m, pre: string, c: string) => pre + c.toUpperCase());
+  return s.replace(/(^|[\s(/-])([a-z])/g, (_m, pre: string, c: string) => pre + c.toUpperCase()).replace(/ Of /g, ' of ');
 }
 
 export function mod(score: number): number {
@@ -69,6 +69,11 @@ export function mod(score: number): number {
 
 export function signed(n: number): string {
   return n >= 0 ? `+${n}` : `${n}`;
+}
+
+/** What comes after dice: " + 3", " − 1", or nothing. */
+export function plusText(n: number): string {
+  return n ? ` ${n > 0 ? '+' : '−'} ${Math.abs(n)}` : '';
 }
 
 export function clone<T>(v: T): T {

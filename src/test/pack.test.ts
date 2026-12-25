@@ -69,6 +69,7 @@ describe.runIf(process.env.INTEGRATION)('what the armor class is made of', () =>
       ['Longsword', 'versatile 1d10', false],
       ['Javelin', 'range 30/120', false],
       ['Sacred Flame', 'Dexterity save', true],
+      ['Unarmed Strike', undefined, false],
     ]);
     // Defense needs armor.
     c.settings = { ...c.settings, startingGear: 'gold' };

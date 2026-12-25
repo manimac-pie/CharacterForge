@@ -39,6 +39,7 @@ src/
   rules/     analyze.ts (choices & grants), derive.ts (final sheet), spellcasting, equipment
   io/        JSON import/export, PDF fill + embed + import (fieldMap.ts maps the sheet's fields)
   ui/        React pages: Home, Settings, Wizard steps, Summary
+  assets/    fonts, icons, paper texture and brush-edge masks of the Player's Handbook look
 ```
 
 ## Development
@@ -64,3 +65,8 @@ The build uses a relative base path, so it works at `https://<user>.github.io/<r
 D&D content shown by the app belongs to Wizards of the Coast; it is loaded from the 5etools mirror at
 runtime and is not redistributed by this repository. The character sheet PDF is WotC's freely
 distributed fillable sheet.
+
+Included in this repository (`src/assets/handbook/`), and credited in the app under Settings:
+
+- The [Solbera fonts](https://github.com/jonathonf/solbera-dnd-fonts), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- Icons by Lorc, Delapouite and Skoll from [game-icons.net](https://game-icons.net), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)

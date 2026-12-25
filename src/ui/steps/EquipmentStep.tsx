@@ -10,6 +10,7 @@ import type { InventoryItem } from '../../model/character';
 import { type Attack, COIN_KINDS, startingCoins, wornAc } from '../../rules/derive';
 import { type PackRow, packRows } from '../../rules/pack';
 import { AcShield } from '../AcShield';
+import { Art, pathArt } from '../Art';
 import { useApp } from '../context';
 import { CoinBag, ItemPic } from '../ItemPic';
 import { NumberField } from '../NumberField';
@@ -90,7 +91,7 @@ const CUSTOM_KIND = { gear: 'Custom item', weapon: 'Custom weapon', armor: 'Cust
 
 /** `menu`: whether the item menu is open. The phone's bottom bar opens it too, so the wizard keeps it. */
 export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open: boolean) => void }) {
-  const { view, char, setChar, sheet } = useApp();
+  const { view, char, setChar, sheet, ui } = useApp();
   const { extra, setExtra, setQty } = useExtraItems();
   const numbersOf = useNumbers();
   const [open, setOpen] = useState<string>();
@@ -124,7 +125,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
   const named = new Map<string, number>();
   const attackOf = (i: Any | undefined) => {
     if (!i?.weaponCategory) return undefined;
-    const like = sheet.attacks.filter((a) => !a.cantrip && a.name === i.name);
+    const like = sheet.attacks.filter((a) => !a.cantrip && !a.unarmed && a.name === i.name);
     const nth = named.get(i.name) ?? 0;
     named.set(i.name, nth + 1);
     return like[nth] ?? like[0];
@@ -138,7 +139,8 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
   });
   const fighting = rows.filter((x) => x.numbers);
   const other = rows.filter((x) => !x.numbers);
-  const cantrips = sheet.attacks.filter((a) => a.cantrip);
+  // What you attack with that isn't in the pack.
+  const others = sheet.attacks.filter((a) => a.cantrip || a.unarmed);
 
   const toggle = (key: string) => (at: HTMLElement) => {
     steady(at);
@@ -243,6 +245,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
 
   return (
     <div className="pack" ref={list}>
+      {ui.showArt && <Art className="head-art" art={pathArt(view, 'book/XPHB/180-07-006.wizard-familiar-shopping.webp')} show />}
       <div className="pack-top">
         <div className="radios" role="radiogroup" aria-label="How do you want to start?">
           <label>
@@ -254,7 +257,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
             Starting gold
           </label>
         </div>
-        <AcShield ac={sheet.ac} note={sheet.acNote} />
+        <AcShield ac={sheet.ac} note={sheet.acNote} more={sheet.gearNotes} />
       </div>
       {!gear.goldAvailable && !gold && <p className="xs muted">Choose a class and background first to see the gold option.</p>}
       {gear.notes.map((n, i) => (
@@ -264,16 +267,16 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
       ))}
       {gold && gear.goldDice && (
         <button className="btn secondary sm" onClick={rollGold}>
-          🎲 Roll {gear.goldDice.text} GP
+          Roll {gear.goldDice.text} GP
         </button>
       )}
       {specs.length > 0 && <StepChoices step="equipment" />}
       {!gold && !specs.length && !rows.length && <p className="muted small">Choose a class and background to see starting equipment.</p>}
 
       {fighting.length > 0 && <ul className="pack-list big">{fighting.map(row)}</ul>}
-      {cantrips.length > 0 && (
-        <ul className="pack-cast" aria-label="Cantrips">
-          {cantrips.map((a, i) => (
+      {others.length > 0 && (
+        <ul className="pack-cast" aria-label="Cantrips and unarmed strikes">
+          {others.map((a, i) => (
             <li key={i}>
               <span className="nm">{a.name}</span> <b>{a.bonus}</b>
               {[a.damage, a.notes].filter(Boolean).map((t) => ` · ${t}`)}
@@ -304,7 +307,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
       {editing !== 'new' && (
         <div className="pack-add">
           <button className="btn wide-only" onClick={() => setMenu(true)}>
-            + Add items
+            <i aria-hidden="true">+</i> Add items
           </button>
           <button className="btn secondary" onClick={addCustom}>
             Add custom item

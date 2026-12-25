@@ -1,5 +1,5 @@
-/** Armor class on a shield drawn in a double gold line, with what it's made of beside it. */
-export function AcShield({ ac, note }: { ac: number; note: string }) {
+/** Armor class on a shield drawn in a double gold line, with what it's made of beside it, and what of your gear doesn't count. */
+export function AcShield({ ac, note, more }: { ac: number; note: string; more: string[] }) {
   return (
     <p className="ac-mark">
       <span className="n">
@@ -12,6 +12,9 @@ export function AcShield({ ac, note }: { ac: number; note: string }) {
       <span className="tx">
         Armor class
         <small>{note}</small>
+        {more.map((x) => (
+          <small key={x}>{x}</small>
+        ))}
       </span>
     </p>
   );

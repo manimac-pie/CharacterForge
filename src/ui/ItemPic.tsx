@@ -4,7 +4,7 @@ import { isArmor, isShield } from '../data/itemCatalog';
 import { isMundane } from '../data/magicItems';
 import type { Any } from '../data/util';
 import type { DataView } from '../data/view';
-import { imageUrl } from './Art';
+import { corners, imageUrl, readable } from './Art';
 import { useApp } from './context';
 
 interface Pic {
@@ -42,28 +42,10 @@ export function itemPic(view: DataView, i: Any | undefined): Pic | undefined {
 }
 
 // Most pictures are cut out, but a few have a background. Their corners tell, once loaded.
-const backdrops = new Map<string, '' | 'solid' | 'solid white'>();
-function backdrop(img: HTMLImageElement): '' | 'solid' | 'solid white' {
-  const known = backdrops.get(img.src);
-  if (known !== undefined) return known;
-  let out: '' | 'solid' | 'solid white' = '';
-  try {
-    const c = document.createElement('canvas');
-    c.width = c.height = 1;
-    const x = c.getContext('2d', { willReadFrequently: true })!;
-    const w = img.naturalWidth - 2;
-    const h = img.naturalHeight - 2;
-    const corners = [[1, 1], [w, 1], [1, h], [w, h]].map(([u, v]) => {
-      x.clearRect(0, 0, 1, 1);
-      x.drawImage(img, u, v, 1, 1, 0, 0, 1, 1);
-      return x.getImageData(0, 0, 1, 1).data;
-    });
-    if (corners.every((p) => p[3] > 250)) out = corners.every((p) => p[0] > 235 && p[1] > 235 && p[2] > 235) ? 'solid white' : 'solid';
-  } catch {
-    // The image host doesn't let pages read its pictures; show it as it is.
-  }
-  backdrops.set(img.src, out);
-  return out;
+function backdrop(img: HTMLImageElement, url: string): '' | 'solid' | 'solid white' {
+  const px = corners(img, url);
+  if (!px.length || !px.every((p) => p[3] > 250)) return '';
+  return px.every((p) => p[0] > 235 && p[1] > 235 && p[2] > 235) ? 'solid white' : 'solid';
 }
 
 interface Look {
@@ -93,8 +75,6 @@ function CutOut({ pic, tilt, fallback = null }: Look & { pic: Pic | undefined })
   const { ratio } = pic;
   const shape = ratio > 1.5 ? 'wide' : ratio < 0.62 ? 'tall' : '';
   const style = { '--k': (1.41 / (1 + Math.min(ratio, 1 / ratio))).toFixed(2) } as CSSProperties;
-  // Only GitHub (the default) is known to let pages read pixels; asking other hosts could stop the picture loading.
-  const readable = pic.url.startsWith('https://raw.githubusercontent.com/');
   return (
     <span className={`ipic ${tilt ? 'tilt' : ''} ${shape} ${ratio > 2.4 ? 'long' : ''} ${pic.drawing ? 'drawing' : seen}`} style={style}>
       <img
@@ -102,9 +82,9 @@ function CutOut({ pic, tilt, fallback = null }: Look & { pic: Pic | undefined })
         src={pic.url}
         alt=""
         loading="lazy"
-        crossOrigin={readable ? 'anonymous' : undefined}
+        crossOrigin={readable(pic.url) ? 'anonymous' : undefined}
         onLoad={(e) => {
-          const cls = readable ? backdrop(e.currentTarget) : '';
+          const cls = readable(pic.url) ? backdrop(e.currentTarget, pic.url) : '';
           if (cls !== seen) setState({ url: pic.url, cls });
         }}
         onError={() => setState({ url: pic.url, cls: 'broken' })}

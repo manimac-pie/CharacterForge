@@ -3,11 +3,11 @@
  * Weapons and armor come first with their numbers; a row opens in place to read about it.
  */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { customEntity } from '../../data/customItem';
+import { customEntity, customLine } from '../../data/customItem';
 import { isArmor, isShield } from '../../data/itemCatalog';
 import { type Any, rollDice } from '../../data/util';
 import type { InventoryItem } from '../../model/character';
-import { COIN_KINDS, startingCoins, wornAc } from '../../rules/derive';
+import { type Attack, COIN_KINDS, startingCoins, wornAc } from '../../rules/derive';
 import { type PackRow, packRows } from '../../rules/pack';
 import { AcShield } from '../AcShield';
 import { useApp } from '../context';
@@ -26,7 +26,7 @@ const COIN_NAMES = { cp: 'Copper', sp: 'Silver', ep: 'Electrum', gp: 'Gold', pp:
 function useNumbers() {
   const { sheet } = useApp();
   const ac = (i: Any) => wornAc(i, sheet.abilities.dex.mod, sheet.analysis.grants.mediumDexMax);
-  return (i: Any | undefined): ReactNode => {
+  return (i: Any | undefined, a: Attack | undefined): ReactNode => {
     if (!i) return null;
     if (isArmor(i))
       return (
@@ -40,7 +40,6 @@ function useNumbers() {
           <b>+{ac(i)}</b> AC
         </>
       );
-    const a = i.weaponCategory && sheet.attacks.find((x) => x.name === i.name);
     return a ? (
       <>
         <b>{a.bonus}</b>
@@ -65,8 +64,8 @@ function Symbol({ item }: { item?: Any }) {
   );
 }
 
-/** One row of the list: a button with the picture, the name and the numbers, and what it opens. */
-function Row({ id, pic, name, count, numbers, open, onToggle, children }: { id: string; pic: ReactNode; name: string; count?: number; numbers?: ReactNode; open: boolean; onToggle: (at: HTMLElement) => void; children: ReactNode }) {
+/** One row of the list: a button with the picture, the name, the numbers and a line of notes, and what it opens. */
+function Row({ id, pic, name, count, numbers, notes, open, onToggle, children }: { id: string; pic: ReactNode; name: string; count?: number; numbers?: ReactNode; notes?: string; open: boolean; onToggle: (at: HTMLElement) => void; children: ReactNode }) {
   return (
     <li className={open ? 'open' : undefined} data-key={id}>
       <button className="pack-hd" aria-expanded={open} onClick={(e) => onToggle(e.currentTarget)}>
@@ -76,6 +75,7 @@ function Row({ id, pic, name, count, numbers, open, onToggle, children }: { id: 
           {count !== undefined && count > 1 && <em> ×{count}</em>}
         </span>
         {numbers && <small>{numbers}</small>}
+        {notes && <span className="ln">{notes}</span>}
       </button>
       {open && (
         <div className="pack-in" data-opened>
@@ -96,11 +96,14 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
   const [open, setOpen] = useState<string>();
   // The custom item being changed, or 'new'. Kept as the item itself, since its place in the list can move.
   const [editing, setEditing] = useState<InventoryItem | 'new'>();
-  // Once the starting choices are made they fold away; this brings them back until something else is picked.
-  const [changing, setChanging] = useState<string>();
-  const steady = useSteady(130);
+  // The item the menu opens at, when it's opened from one you have.
+  const [start, setStart] = useState<string>();
+  const steady = useSteady(150);
   const list = useRef<HTMLDivElement>(null);
-  const closeMenu = useCallback(() => setMenu(false), [setMenu]);
+  const closeMenu = useCallback(() => {
+    setMenu(false);
+    setStart(undefined);
+  }, [setMenu]);
 
   const gear = sheet.analysis.gear;
   const gold = char.settings.startingGear === 'gold';
@@ -116,18 +119,26 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
   };
 
   const specs = sheet.analysis.specs.filter((s) => s.step === 'equipment');
-  const picked = JSON.stringify(specs.map((s) => char.choices[s.id]));
-  const unfinished = sheet.warnings.some((w) => w.step === 'equipment');
-  const reopened = changing === picked;
 
+  // Two weapons can share a name; their attacks are in the same order as the list.
+  const named = new Map<string, number>();
+  const attackOf = (i: Any | undefined) => {
+    if (!i?.weaponCategory) return undefined;
+    const like = sheet.attacks.filter((a) => !a.cantrip && a.name === i.name);
+    const nth = named.get(i.name) ?? 0;
+    named.set(i.name, nth + 1);
+    return like[nth] ?? like[0];
+  };
   const rows = packRows(gear.items, extra).map((r) => {
     const item = r.own ? customEntity(r.own) : view.findItem(r.ref);
+    const attack = attackOf(item);
     // The starting equipment sometimes writes the book's name without its capitals.
     const name = item && item.name.toLowerCase() === r.name.toLowerCase() ? String(item.name) : r.name;
-    return { r: { ...r, name }, item, numbers: numbersOf(item) };
+    return { r: { ...r, name }, item, numbers: numbersOf(item, attack), notes: r.own ? customLine(r.own) : attack?.notes };
   });
   const fighting = rows.filter((x) => x.numbers);
   const other = rows.filter((x) => !x.numbers);
+  const cantrips = sheet.attacks.filter((a) => a.cantrip);
 
   const toggle = (key: string) => (at: HTMLElement) => {
     steady(at);
@@ -142,7 +153,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
   };
 
   const addCustom = () => {
-    setMenu(false);
+    closeMenu();
     setOpen(undefined);
     setEditing('new');
   };
@@ -179,7 +190,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
       .join(', ');
   };
 
-  const row = ({ r, item, numbers }: (typeof rows)[number]) =>
+  const row = ({ r, item, numbers, notes }: (typeof rows)[number]) =>
     r.own && r.own === editing ? (
       <li key={r.key} className="pack-form">
         <CustomItemForm item={r.own} onSave={save} onCancel={cancel} />
@@ -192,6 +203,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
         name={r.name}
         count={r.qty}
         numbers={numbers}
+        notes={notes}
         open={open === r.key}
         onToggle={toggle(r.key)}
       >
@@ -211,6 +223,17 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
           {r.own && (
             <button className="link" onClick={() => setEditing(r.own)}>
               Edit
+            </button>
+          )}
+          {item && !r.own && r.at !== undefined && (
+            <button
+              className="link"
+              onClick={() => {
+                setStart(r.ref);
+                setMenu(true);
+              }}
+            >
+              Open in item menu
             </button>
           )}
           {(r.ref || r.own) && <Qty item={r} min={r.start} onChange={(n) => setCount(r, n)} />}
@@ -244,15 +267,20 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
           🎲 Roll {gear.goldDice.text} GP
         </button>
       )}
-      {(unfinished || reopened) && <StepChoices step="equipment" />}
-      {specs.length > 0 && !unfinished && (
-        <button className="link pack-start" aria-expanded={reopened} onClick={() => setChanging(reopened ? undefined : picked)}>
-          {reopened ? 'Done' : 'Change starting equipment'}
-        </button>
-      )}
+      {specs.length > 0 && <StepChoices step="equipment" />}
       {!gold && !specs.length && !rows.length && <p className="muted small">Choose a class and background to see starting equipment.</p>}
 
       {fighting.length > 0 && <ul className="pack-list big">{fighting.map(row)}</ul>}
+      {cantrips.length > 0 && (
+        <ul className="pack-cast" aria-label="Cantrips">
+          {cantrips.map((a, i) => (
+            <li key={i}>
+              <span className="nm">{a.name}</span> <b>{a.bonus}</b>
+              {[a.damage, a.notes].filter(Boolean).map((t) => ` · ${t}`)}
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="pack-list">
         {other.map(row)}
         <Row id="coins" pic={<CoinBag fallback={<Symbol />} />} name={purse} open={open === 'coins'} onToggle={toggle('coins')}>
@@ -283,7 +311,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
           </button>
         </div>
       )}
-      {menu && <ItemBrowser onClose={closeMenu} onCustom={addCustom} />}
+      {menu && <ItemBrowser start={start} onClose={closeMenu} onCustom={addCustom} />}
     </div>
   );
 }

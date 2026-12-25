@@ -60,6 +60,16 @@ describe.runIf(process.env.INTEGRATION)('what the armor class is made of', () =>
     expect([s.ac, s.acNote]).toEqual([19, 'Chain Mail + Shield + Defense']);
     expect(s.analysis.gear.cpFrom).toEqual([{ from: 'Paladin', cp: 900 }, { from: 'Noble', cp: 2900 }]);
     expect(s.analysis.gear.items.find((i) => i.name === 'Longsword')?.from).toBe('Paladin');
+    // The list tells weapons from cantrips, and shows the notes of both.
+    c.classes.push({ ref: 'Cleric|XPHB' });
+    c.levels.push({ cls: 'Cleric|XPHB' });
+    c.choices['spells:Cleric|XPHB:cantrips'] = ['Sacred Flame|XPHB'];
+    const { attacks } = derive(c, view);
+    expect(attacks.map((a) => [a.name, a.notes, !!a.cantrip])).toEqual([
+      ['Longsword', 'versatile 1d10', false],
+      ['Javelin', 'range 30/120', false],
+      ['Sacred Flame', 'Dexterity save', true],
+    ]);
     // Defense needs armor.
     c.settings = { ...c.settings, startingGear: 'gold' };
     const bare = derive(c, view);

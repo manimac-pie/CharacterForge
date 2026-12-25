@@ -160,7 +160,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
       </aside>
 
       {/* phone: summary bar + bottom navigation */}
-      <div className="m-sum">
+      <div className={`m-sum ${step === 'equipment' ? 'up' : ''}`}>
         <button className="main" onClick={() => setDrawerOpen(true)}>
           <b>{char.details.name || 'Your character'}</b>
           <span className="st">
@@ -177,16 +177,16 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         <button className="btn secondary sm" disabled={idx === 0} onClick={() => go(steps[idx - 1].id)} aria-label="Previous step">
           ←
         </button>
-        {step === 'equipment' ? (
+        {/* On the Equipment page they sit in a row of their own, above the buttons. */}
+        <div className="dots">
+          {steps.map((s) => (
+            <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
+          ))}
+        </div>
+        {step === 'equipment' && (
           <button className="btn secondary sm grow" onClick={() => setItemMenu(true)}>
             + Add items
           </button>
-        ) : (
-          <div className="dots">
-            {steps.map((s) => (
-              <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
-            ))}
-          </div>
         )}
         {idx < steps.length - 1 && (
           <button className="btn sm" onClick={() => go(steps[idx + 1].id)}>

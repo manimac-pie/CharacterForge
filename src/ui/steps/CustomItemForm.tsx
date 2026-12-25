@@ -1,65 +1,11 @@
-/** Items the user makes up: the list, and the form to add or change one. */
+/** The form to add or change an item the user makes up. */
 import { type FormEvent, useState } from 'react';
-import { ARMOR_TYPES, CUSTOM_KINDS, CUSTOM_PROPS, cleanCustom, customLine, hasRange, propName } from '../../data/customItem';
+import { ARMOR_TYPES, CUSTOM_KINDS, CUSTOM_PROPS, cleanCustom, hasRange, propName } from '../../data/customItem';
 import { DMG } from '../../data/itemText';
 import type { CustomItem, InventoryItem } from '../../model/character';
-import { useExtraItems } from './ItemBrowser';
-import { Qty } from './Qty';
 import { NumberField } from '../NumberField';
 
-export function CustomItems() {
-  const { extra, setExtra, setQty } = useExtraItems();
-  // The item being changed, or 'new'. Kept as the item itself, since its place in the list can move.
-  const [editing, setEditing] = useState<InventoryItem | 'new'>();
-  const close = () => setEditing(undefined);
-  const save = (item: InventoryItem) => {
-    setExtra((ex) => (editing !== 'new' && editing && ex.includes(editing) ? ex.map((x) => (x === editing ? item : x)) : [...ex, item]));
-    close();
-  };
-  const mine = extra.map((it, at) => ({ it, at })).filter(({ it }) => !it.ref);
-
-  return (
-    <div className="panel pad">
-      <h3>Custom items</h3>
-      <p className="small muted" style={{ margin: '6px 0 0' }}>
-        Homebrew, heirlooms and anything else that isn’t in the books. Custom weapons and armor count toward your attacks and AC.
-      </p>
-      {mine.length > 0 && (
-        <ul className="xi">
-          {mine.map(({ it, at }) =>
-            it === editing ? (
-              <li key={at} className="cf-li">
-                <CustomForm item={it} onSave={save} onCancel={close} />
-              </li>
-            ) : (
-              <li key={at}>
-                <span className="cf-tx">
-                  <button className="nm" onClick={() => setEditing(it)} aria-label={`Edit ${it.name}`}>
-                    {it.name}
-                  </button>
-                  {customLine(it) && <small>{customLine(it)}</small>}
-                  {it.custom?.text && <small className="cf-text">{it.custom.text}</small>}
-                </span>
-                <Qty item={it} onChange={(n) => setQty(at, n)} />
-              </li>
-            ),
-          )}
-        </ul>
-      )}
-      {editing === 'new' ? (
-        <CustomForm onSave={save} onCancel={close} />
-      ) : (
-        <div className="xi-add">
-          <button className="btn" onClick={() => setEditing('new')}>
-            Add custom item
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CustomForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: (i: InventoryItem) => void; onCancel: () => void }) {
+export function CustomItemForm({ item, onSave, onCancel }: { item?: InventoryItem; onSave: (i: InventoryItem) => void; onCancel: () => void }) {
   const [name, setName] = useState(item?.name ?? '');
   const [c, setC] = useState<CustomItem>(item?.custom ?? { kind: 'gear' });
   const set = (p: Partial<CustomItem>) => setC((old) => ({ ...old, ...p }));

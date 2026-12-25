@@ -68,6 +68,7 @@ export interface Sheet {
   /** Chosen weapon masteries with the mastery property's rules text. */
   masteries: { weapon: string; weaponName: string; mastery: string; entries: unknown[] }[];
   ac: number;
+  /** What it's made of: "Chain Mail + Shield + Defense". */
   acNote: string;
   hpMax: number;
   hpPerLevel: { charLevel: number; cls: string; clsLevel: number; hp: number; method: string }[];
@@ -110,6 +111,14 @@ function computeScores(char: Character, a: Analysis): Record<Ability, AbilityLin
     out[ab] = { base, bonus: score - base, score, mod: mod(score), sources: sources.map((s) => ({ from: s.from, amount: s.amount })) };
   }
   return out;
+}
+
+/** The armor class a suit of armor gives by itself, or what a shield adds. Magic ones add their own bonus ("+1 Chain Mail"). */
+export function wornAc(i: Any, dex: number, mediumDexMax: number): number {
+  const t = baseType(i.type);
+  const own = Number(i.bonusAc) || 0;
+  if (t === 'S') return (i.ac ?? 2) + own;
+  return (i.ac ?? 10) + own + (t === 'LA' ? dex : t === 'MA' ? Math.min(dex, mediumDexMax) : 0);
 }
 
 export const COIN_KINDS = ['cp', 'sp', 'ep', 'gp', 'pp'] as const;
@@ -216,14 +225,15 @@ export function derive(char: Character, view: DataView): Sheet {
 
   // AC
   const armors = invItems.filter((i) => ['LA', 'MA', 'HA'].includes(baseType(i.type)));
-  // Magic armor, shields and weapons add their own bonus ("+1 Chain Mail").
+  // Magic weapons add their own bonus ("+1 Longsword").
   const plus = (i: Any, k: string) => Number(i[k]) || 0;
   const shields = invItems.filter((i) => baseType(i.type) === 'S');
   const hasShield = shields.length > 0;
-  const shieldBonus = Math.max(0, ...shields.map((i) => (i.ac ?? 2) + plus(i, 'bonusAc')));
   const dex = m('dex');
+  const shield = shields.map((i) => ({ name: i.name as string, ac: wornAc(i, dex, g.mediumDexMax) })).sort((x, y) => y.ac - x.ac)[0];
+  const shieldBonus = Math.max(0, shield?.ac ?? 0);
   // Unarmored formulas (Unarmored Defense, Draconic Resilience, Dragon Hide…) come from the data and the override table.
-  const candidates: { ac: number; note: string; shieldOk: boolean }[] = [{ ac: 10 + dex, note: 'Unarmored', shieldOk: true }];
+  const candidates: { ac: number; note: string; shieldOk: boolean; worn?: 'armored' | 'heavy' }[] = [{ ac: 10 + dex, note: 'Unarmored', shieldOk: true }];
   for (const calc of g.acCalcs) {
     const c = AC_CALCS[calc];
     if (!c || (!c.shield && hasShield)) continue;
@@ -231,14 +241,15 @@ export function derive(char: Character, view: DataView): Sheet {
   }
   for (const ar of armors) {
     const t = baseType(ar.type);
-    const dexPart = t === 'LA' ? dex : t === 'MA' ? Math.min(dex, g.mediumDexMax) : 0;
     const armoredBonus = g.acBonusArmored + (t === 'HA' ? g.acBonusHeavy : 0);
-    candidates.push({ ac: (ar.ac ?? 10) + plus(ar, 'bonusAc') + dexPart + armoredBonus, note: ar.name, shieldOk: true });
+    candidates.push({ ac: wornAc(ar, dex, g.mediumDexMax) + armoredBonus, note: ar.name, shieldOk: true, worn: t === 'HA' ? 'heavy' : 'armored' });
   }
   const scored = candidates.map((c) => ({ ...c, total: c.ac + (hasShield && c.shieldOk ? shieldBonus : 0) }));
   const best = scored.sort((x, y) => y.total - x.total)[0];
   const ac = best.total + g.acBonus;
-  const acNote = `${best.note}${hasShield && best.shieldOk ? ' + shield' : ''}`;
+  const acBonuses = g.acBonusFrom.filter((b) => b.while === 'always' || (best.worn && (b.while === 'armored' || best.worn === 'heavy')));
+  // "Defense feat" and "Fighter 1: Defense" are both just "Defense" here.
+  const acNote = uniq([best.note, ...(hasShield && best.shieldOk ? [shield.name] : []), ...acBonuses.map((b) => b.from.replace(/^.*: /, '').replace(/ feat$/, ''))]).join(' + ');
 
   // Attacks
   // A magic weapon counts as the weapon it's made from (a "+1 Longsword" is a longsword).

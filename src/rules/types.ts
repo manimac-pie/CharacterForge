@@ -107,6 +107,8 @@ export interface Grants {
   /** +AC while wearing any armor / heavy armor (Defense, Soul of the Forge). */
   acBonusArmored: number;
   acBonusHeavy: number;
+  /** What gives those bonuses, to say what the armor class is made of. */
+  acBonusFrom: { from: string; while: 'always' | 'armored' | 'heavy' }[];
   /** Max DEX bonus to AC in medium armor (Medium Armor Master: 3). */
   mediumDexMax: number;
   /** "Darkvision X ft, or +Y ft if you already have it." */
@@ -147,6 +149,7 @@ export function emptyGrants(): Grants {
     initBonus: 0,
     acBonusArmored: 0,
     acBonusHeavy: 0,
+    acBonusFrom: [],
     mediumDexMax: 2,
     darkvisionExtend: [],
     weaponMasteries: [],

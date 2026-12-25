@@ -43,7 +43,7 @@ describe.runIf(process.env.INTEGRATION)('custom items on the sheet', () => {
     c.equipment.extra = [blade, { name: 'Scales', qty: 1, custom: cleanCustom({ kind: 'armor', armor: 'MA', ac: 15 }) }, { name: 'Lid', qty: 1, custom: cleanCustom({ kind: 'shield', ac: 3 }) }];
     const s = derive(c, makeView(await realData(), settings));
     expect(s.attacks.find((a) => a.name === 'Moonfang')).toEqual({ name: 'Moonfang', bonus: '+6', damage: '1d8 + 4 radiant', notes: 'range 20/60, versatile 1d10' });
-    expect([s.ac, s.acNote]).toEqual([20, 'Scales + shield']);
+    expect([s.ac, s.acNote]).toEqual([20, 'Scales + Lid']);
     const items = buildReference(s).featureGroups.find((g) => g.title === 'Custom items')!.items;
     expect(items.map((i) => i.name)).toEqual(['Moonfang']);
     expect(items[0].blocks.map((b) => b.runs[0].t)).toEqual(['+1 · 1d8 Radiant · Versatile (1d10), Thrown (20/60)', 'It glows.', 'Softly.']);

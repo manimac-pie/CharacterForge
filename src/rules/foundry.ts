@@ -116,6 +116,7 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       const n = evalFormula(raw, env) ?? 0;
       if (key.endsWith('armored')) g.acBonusArmored += n;
       else g.acBonusHeavy += n;
+      if (n) g.acBonusFrom.push({ from, while: key.endsWith('armored') ? 'armored' : 'heavy' });
       add(`AC +${n} while wearing ${key.endsWith('armored') ? 'armor' : 'heavy armor'}`);
       continue;
     }
@@ -166,6 +167,7 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       const n = evalFormula(raw, env);
       if (!n) continue;
       g.acBonus += n;
+      g.acBonusFrom.push({ from, while: 'always' });
       add(`AC +${n}`);
     } else if (key === 'system.attributes.hp.bonuses.overall') {
       const n = evalFormula(raw, env);

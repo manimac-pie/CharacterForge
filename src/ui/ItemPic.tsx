@@ -1,4 +1,7 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type BookArt, COIN_BAG, STAND_INS } from '../data/itemArt';
+import { isArmor, isShield } from '../data/itemCatalog';
+import { isMundane } from '../data/magicItems';
 import type { Any } from '../data/util';
 import type { DataView } from '../data/view';
 import { imageUrl } from './Art';
@@ -12,7 +15,12 @@ interface Pic {
   drawing: boolean;
 }
 
-/** An item's picture: its own, else its newer printing's, else the ordinary item a magic one is made from. */
+const inBooks = (view: DataView, [path, ratio]: BookArt): Pic | undefined => {
+  const url = imageUrl(view, { type: 'internal', path });
+  return url ? { url, ratio, drawing: false } : undefined;
+};
+
+/** An item's picture: its own, else its newer printing's, else the ordinary item a magic one is made from, else a stand-in. */
 export function itemPic(view: DataView, i: Any | undefined): Pic | undefined {
   if (!i) return undefined;
   const split = (ref: string) => ({ name: ref.split('|')[0], source: ref.split('|')[1] ?? 'PHB' });
@@ -29,7 +37,8 @@ export function itemPic(view: DataView, i: Any | undefined): Pic | undefined {
     const url = imageUrl(view, img?.href);
     if (url) return { url, ratio: img.width && img.height ? img.width / img.height : 1, drawing: /(^|\/)items\/PHB\//.test(img.href.path ?? '') };
   }
-  return undefined;
+  const like = isMundane(i) && STAND_INS[String(i.name).toLowerCase()];
+  return like ? inBooks(view, like) : undefined;
 }
 
 // Most pictures are cut out, but a few have a background. Their corners tell, once loaded.
@@ -57,14 +66,30 @@ function backdrop(img: HTMLImageElement): '' | 'solid' | 'solid white' {
   return out;
 }
 
-/** The picture straight on the page. `tilt` turns long, thin items corner to corner so they fill a small square. */
-export function ItemPic({ item, tilt }: { item: Any | undefined; tilt?: boolean }) {
-  const { view, ui } = useApp();
-  const pic = ui.showArt ? itemPic(view, item) : undefined;
+interface Look {
+  /** Turns long, thin items corner to corner so they fill a small square. Armor and shields stay upright. */
+  tilt?: boolean;
+  /** Shown when there is no picture. */
+  fallback?: ReactNode;
+}
+
+/** The picture straight on the page. */
+export function ItemPic({ item, tilt, ...look }: Look & { item: Any | undefined }) {
+  const { view } = useApp();
+  return <CutOut pic={itemPic(view, item)} tilt={tilt && !isArmor(item) && !isShield(item)} {...look} />;
+}
+
+export function CoinBag(look: Look) {
+  const { view } = useApp();
+  return <CutOut pic={inBooks(view, COIN_BAG)} {...look} />;
+}
+
+function CutOut({ pic, tilt, fallback = null }: Look & { pic: Pic | undefined }) {
+  const { ui } = useApp();
   const [state, setState] = useState<{ url: string; cls: string }>();
-  if (!pic) return null;
+  if (!pic || !ui.showArt) return fallback;
   const seen = state?.url === pic.url ? state.cls : '';
-  if (seen === 'broken') return null;
+  if (seen === 'broken') return fallback;
   const { ratio } = pic;
   const shape = ratio > 1.5 ? 'wide' : ratio < 0.62 ? 'tall' : '';
   const style = { '--k': (1.41 / (1 + Math.min(ratio, 1 / ratio))).toFixed(2) } as CSSProperties;

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ABILITY_METHOD_LABELS, type Edition } from '../model/settings';
 import { type WizardStep, stepOrder } from '../model/steps';
 import { useApp } from './context';
@@ -44,6 +44,8 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
   const warnsFor = (id: WizardStep) => sheet.warnings.filter((w) => w.step === id);
   const isReview = step === 'review';
   const isPinned = pinned && !isReview;
+  // The item menu opens from the Equipment page and, on phones, from the bottom bar.
+  const [itemMenu, setItemMenu] = useState(false);
 
   // Close the drawer with Escape
   useEffect(() => {
@@ -111,7 +113,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
           {step === 'background' && <BackgroundStep />}
           {step === 'abilities' && <AbilitiesStep />}
           {step === 'spells' && <SpellsStep />}
-          {step === 'equipment' && <EquipmentStep />}
+          {step === 'equipment' && <EquipmentStep menu={itemMenu} setMenu={setItemMenu} />}
           {step === 'details' && <DetailsStep />}
           {step === 'review' && <ReviewStep />}
         </div>
@@ -175,11 +177,17 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         <button className="btn secondary sm" disabled={idx === 0} onClick={() => go(steps[idx - 1].id)} aria-label="Previous step">
           ←
         </button>
-        <div className="dots">
-          {steps.map((s) => (
-            <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
-          ))}
-        </div>
+        {step === 'equipment' ? (
+          <button className="btn secondary sm grow" onClick={() => setItemMenu(true)}>
+            + Add items
+          </button>
+        ) : (
+          <div className="dots">
+            {steps.map((s) => (
+              <button key={s.id} className={s.id === step ? 'on' : warnsFor(s.id).length ? 'w' : ''} onClick={() => go(s.id)} aria-label={s.label} />
+            ))}
+          </div>
+        )}
         {idx < steps.length - 1 && (
           <button className="btn sm" onClick={() => go(steps[idx + 1].id)}>
             Next →

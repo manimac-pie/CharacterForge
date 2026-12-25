@@ -34,6 +34,9 @@ const HEAVY_ARMOR: Override = { entryData: { armorProficiencies: [{ heavy: true 
 const HEAVY_AND_MARTIAL: Override = { entryData: { armorProficiencies: [{ heavy: true }], weaponProficiencies: [{ martial: true }] } };
 const DAMAGE_TYPES = ['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'];
 
+/** Only asks for the damage type; the effect itself is book text. */
+const ELEMENTAL_ADEPT: Override = { choose: { label: 'Choose a damage type', options: { Acid: {}, Cold: {}, Fire: {}, Lightning: {}, Thunder: {} } } };
+
 const ac = (calc: string) => [{ key: 'system.attributes.ac.calc', mode: 'OVERRIDE', value: calc }];
 const extendDarkvision = (base: number, extra: number) => [{ key: 'custom.senses.darkvision.extend', value: { base, extra } }];
 const walkPlus = (n: number) => ({ key: 'system.attributes.movement.walk', mode: 'ADD', value: n });
@@ -152,6 +155,8 @@ export const FEAT_OVERRIDES: Record<string, Override> = {
   'medium armor master|phb': { replace: true, changes: [{ key: 'custom.ac.mediumDexMax', value: 3 }] },
   'medium armor master|xphb': { replace: true, changes: [{ key: 'custom.ac.mediumDexMax', value: 3 }] },
   'dragon hide|xge': { changes: ac('draconic') },
+  'elemental adept|phb': ELEMENTAL_ADEPT,
+  'elemental adept|xphb': ELEMENTAL_ADEPT,
 };
 
 /** "name|source" */

@@ -64,6 +64,10 @@ interface Ctx {
   insteadFrom: Map<string, string[]>;
   /** Grants that depend on everything else the character has; run once all of it is known. */
   late: (() => void)[];
+  /** Feats a species or background gives outright. */
+  fixedFeats: Any[];
+  /** What you may take again only with another pick (Magic Initiate's spell list, Agonizing Blast's cantrip): each one taken, with its pick if fixed, or the choice of it. */
+  listFeats: { feat: string; list?: string; alt: string }[];
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -713,8 +717,11 @@ function featChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks
       vals.forEach((ref) => addFeat(ctx, ref, specId, step, section));
     } else if (v) {
       const f = ctx.view.findFeat(k);
-      if (f) addFeat(ctx, refOf(f), `${id}:fixed`, step, section);
-      else ctx.g.notes.push(`Feat: ${titleCase(k.split('|')[0])}`);
+      if (f) {
+        ctx.fixedFeats.push(f);
+        addFeat(ctx, refOf(f), `${id}:fixed`, step, section);
+      }
+      if (!f) ctx.g.notes.push(`Feat: ${titleCase(k.split('|')[0])}`);
     }
   }
 }
@@ -725,13 +732,90 @@ function featCategoryNames(cats: string[]): string {
   return uniq(cats.map((c) => names[c.split(':')[0]] ?? c)).join(', ');
 }
 
+/** An option's value, once more for each time you can take it again: "Agonizing Blast|XPHB", "Agonizing Blast|XPHB#2"… The next one is offered once you have one. */
+function copies(ref: string, max: number, picked: string[]): string[] {
+  const all = Array.from({ length: Math.max(1, max) }, (_, i) => (i ? `${ref}#${i + 1}` : ref));
+  const last = all.findLastIndex((v) => picked.includes(v));
+  return all.slice(0, last + 2);
+}
+
+/** What some invocations ask for: one of your Warlock cantrips (Agonizing Blast) or an Origin feat (Lessons of the First Ones). */
+function invocationChoices(ctx: Ctx, id: string, step: StepId, section: string, o: Any, feature: Grants['features'][number]) {
+  for (const fp of o.featProgression ?? []) {
+    const specId = `${id}:fp:${fp.name}`;
+    const count = progressionAt(fp.progression, Math.max(1, ctx.totalLevel));
+    const vals = addSpec(ctx, { id: specId, step, section, label: `Choose ${count === 1 ? 'a feat' : `${count} feats`} (${featCategoryNames(fp.category ?? [])})`, count, kind: 'feat', options: featOptions(ctx, fp.category ?? null) });
+    vals.forEach((r) => addFeat(ctx, r, specId, step, section));
+    if (isRepeatable(o)) ctx.listFeats.push({ feat: o.name, alt: specId });
+  }
+  const text = String(o.entries?.[0] ?? '');
+  const filter = /^Choose one of your known \{@filter [^|{}]+\|spells\|([^{}]+)\}/i.exec(text)?.[1];
+  if (!filter) return;
+  const specId = `${id}:cantrip`;
+  ctx.listFeats.push({ feat: o.name, alt: specId });
+  // Once every cantrip you know is known.
+  ctx.late.push(() => {
+    const ranged = /range of 10\+ feet/i.test(text);
+    const fits = (f: string) => spellFilterOptions(ctx, f).filter((x) => !ranged || (x.entity?.range?.distance?.type === 'feet' && x.entity.range.distance.amount >= 10));
+    const onList = new Set(fits(filter).map((x) => x.value));
+    // Pact of the Tome's cantrips "function as Warlock spells for you", whatever list they're from.
+    const anyList = fits(filter.replace(/\|class=[^|]*/i, ''));
+    const asWarlock = new Set(ctx.g.features.filter((x) => /function as warlock spells for you|considered a warlock cantrip for you/i.test(JSON.stringify(x.entries ?? []))).map((x) => x.name));
+    const picked = new Set(ctx.specs.filter((x) => /^spells:Warlock\|.*:cantrips$/.test(x.id)).flatMap((x) => ctx.char.choices[x.id] ?? []));
+    const known = (ref: string) => (onList.has(ref) && picked.has(ref)) || ctx.g.alwaysSpells.some((a) => a.ref === ref && (onList.has(ref) || asWarlock.has(a.from)));
+    const options = anyList.filter((x) => known(x.value));
+    if (!options.length) ctx.warnings.push({ step: 'spells', text: `${section}: needs a Warlock cantrip it can apply to, choose one first` });
+    const [cantrip] = addSpec(ctx, { id: specId, step, section, label: 'Choose one of your Warlock cantrips', count: 1, kind: 'generic', options });
+    if (cantrip) feature.name = `${o.name} (${labelOfValue(cantrip)})`;
+  });
+}
+
+/** Picks from a list of optional features: Fighting Styles, Maneuvers, Eldritch Invocations… */
+function optFeatureChoices(ctx: Ctx, id: string, step: StepId, from: string, op: Any, count: number, level: number, allowed: (o: Any) => boolean) {
+  const types: string[] = op.featureType ?? [];
+  const vals = addSpec(ctx, {
+    id,
+    step,
+    section: `${from}: ${op.name}`,
+    label: `Choose ${count} ${op.name}`,
+    count,
+    kind: 'optfeature',
+    options: ctx.view.optionalFeatures
+      .filter((o) => (o.featureType ?? []).some((t: string) => types.includes(t)) && allowed(o))
+      .flatMap((o) => copies(refOf(o), isRepeatable(o) ? count : 1, ctx.char.choices[id] ?? []).map((value, i) => ({ value, label: `${o.name}${i ? ` (${i + 1})` : ''}`, detail: o.source, entity: o }))),
+  });
+  for (const v of vals) {
+    const o = ctx.view.findOptionalFeature(v);
+    ctx.g.optionalFeatures.push({ ref: v, from });
+    const feature: Grants['features'][number] = { name: o?.name ?? labelOfValue(v), source: `${from}: ${op.name}`, entries: o?.entries };
+    ctx.g.features.push(feature);
+    if (o) invocationChoices(ctx, `${id}>${v}`, step, `${from}: ${o.name}${v.includes('#') ? ` (${v.split('#')[1]})` : ''}`, o, feature);
+    if (o)
+      applyFoundry(
+        ctx,
+        withOverride(ctx.view.data.foundry.optionalFeature.get(lcKey(o.name, o.source)), OPTIONAL_FEATURE_OVERRIDES[lcKey(o.name, o.source)], o.name),
+        `${id}>${v}`,
+        step,
+        `${from}: ${o.name}`,
+        level,
+        o.name,
+      );
+    additionalSpells(ctx, `${id}>${v}:spells`, 'spells', o?.name ?? '', o?.additionalSpells, level, o?.name ?? '');
+  }
+}
+
 function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSection: string) {
   const f = ctx.view.findFeat(ref);
   if (!f || ctx.depth > 4) return;
   ctx.depth++;
   ctx.g.feats.push({ ref: refOf(f), from: parentSection });
-  ctx.g.features.push({ name: f.name, source: 'Feat', entries: f.entries });
   const id = `${ctxId}>${refOf(f)}`;
+  const text = JSON.stringify(f.entries ?? []);
+  // "Elemental Adept (Fire)"
+  const damageType = /must choose a different damage type/i.test(text) ? `${id}:fd:choose` : undefined;
+  const type = damageType && ctx.char.choices[damageType]?.[0];
+  if (damageType) ctx.listFeats.push({ feat: f.name, alt: damageType });
+  ctx.g.features.push({ name: type ? `${f.name} (${type})` : f.name, source: 'Feat', entries: f.entries });
   const section = `${f.name} (feat)`;
   applyFoundry(ctx, withOverride(ctx.view.data.foundry.feat.get(lcKey(f.name, f.source)), FEAT_OVERRIDES[lcKey(f.name, f.source)], f.name), id, step, section, ctx.totalLevel, `${f.name} feat`);
   // Structured defenses/senses that feats carry in the regular data
@@ -761,9 +845,92 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
     vals.forEach((s) => ctx.g.expertise.add(s));
     recordProfs(ctx, 'expertise', vals, `${id}:expertise`, section, step);
   }
+  // Martial Adept, Fighting Initiate, Metamagic Adept, Eldritch Adept
+  for (const op of f.optionalfeatureProgression ?? []) {
+    const count = progressionAt(op.progression, Math.max(1, ctx.totalLevel));
+    const warlock = ctx.env.classLevels.warlock ?? 0;
+    // Eldritch Adept: an invocation with a prerequisite is only for warlocks who meet it.
+    optFeatureChoices(ctx, `${id}:of:${op.name}`, step, `${f.name} feat`, op, count, ctx.totalLevel, (o) => {
+      if (!o.prerequisite?.length) return true;
+      const lv = o.prerequisite.find((p: Any) => p.level)?.level;
+      return warlock > 0 && ((typeof lv === 'number' ? lv : lv?.level) ?? 0) <= warlock;
+    });
+  }
   if (Array.isArray(f.feats)) featChoices(ctx, `${id}:feats`, step, section, f.feats);
-  additionalSpells(ctx, `${id}:spells`, step, section, f.additionalSpells, ctx.totalLevel, `${f.name} feat`);
+  // "Magic Initiate; Cleric" and Magic Initiate with Cleric Spells chosen are the same thing: "Magic Initiate (Cleric)".
+  const [featName, version] = String(f.name).split('; ');
+  const alt = `${id}:spells:alt`;
+  const chosen = f.additionalSpells?.length > 1 ? f.additionalSpells[Number(ctx.char.choices[alt]?.[0] ?? NaN)]?.name : undefined;
+  const list = version ?? (chosen && spellListName(chosen));
+  if (/must choose a different (?:spell list|school of magic) each time/i.test(text)) ctx.listFeats.push({ feat: featName, list: version, alt });
+  additionalSpells(ctx, `${id}:spells`, step, section, f.additionalSpells, ctx.totalLevel, `${featName}${list ? ` (${list})` : ''} feat`);
   ctx.depth--;
+}
+
+/** "Cleric Spells" → "Cleric" */
+const spellListName = (name: string) => name.replace(/ spells$/i, '');
+
+const REPEATABLE = /\b(?:feat|invocation|infusion) (?:more than once|multiple times)/i;
+const isRepeatable = (e: Any): boolean => e.repeatable === true || REPEATABLE.test(JSON.stringify(e.entries ?? []));
+
+/** A feat, Fighting Style, Maneuver… can be taken only once unless its text says otherwise. */
+function finalizeOnce(ctx: Ctx) {
+  const key = (e: Any) => String(e.name).split('; ')[0].toLowerCase();
+  const specs = ctx.specs.filter((s) => s.kind === 'feat' || s.kind === 'optfeature');
+  // Where each one was first taken; what comes fixed always stands.
+  const fixed = new Set(ctx.fixedFeats.map((f) => `feat:${key(f)}`));
+  const picks = new Map<string, number[]>();
+  specs.forEach((s, i) => {
+    const mine = new Set(ctx.char.choices[s.id] ?? []);
+    for (const o of s.options) if (o.entity && mine.has(o.value)) picks.set(`${s.kind}:${key(o.entity)}`, [...(picks.get(`${s.kind}:${key(o.entity)}`) ?? []), i]);
+  });
+  specs.forEach((s, i) => {
+    const mine = new Set(ctx.char.choices[s.id] ?? []);
+    for (const o of s.options) {
+      if (!o.entity) continue;
+      const k = `${s.kind}:${key(o.entity)}`;
+      const others = (picks.get(k) ?? []).filter((j) => j !== i);
+      if ((!others.length && !fixed.has(k)) || isRepeatable(o.entity)) continue;
+      if (!mine.has(o.value)) {
+        o.disabled = true;
+        o.detail = 'you already have this';
+      } else if (fixed.has(k) || others.some((j) => j < i)) {
+        o.problem = `You already have ${o.label}, and it can only be taken once: choose a different one`;
+        ctx.warnings.push({ step: s.step, text: `${s.section}: ${o.problem}`, spec: s.id });
+      }
+    }
+  });
+}
+
+/**
+ * "You can take this feat more than once, but you must choose a different spell list each time" (Magic Initiate);
+ * the same for Elemental Adept's damage type, Agonizing Blast's cantrip and Lessons of the First Ones' feat.
+ */
+function finalizeListFeats(ctx: Ctx) {
+  const listOf = (spec: ChoiceSpec | undefined) => {
+    const o = spec?.options.find((x) => x.value === ctx.char.choices[spec.id]?.[0]);
+    return o && spellListName(o.label);
+  };
+  const taken = ctx.listFeats.map((t) => {
+    const spec = ctx.specs.find((s) => s.id === t.alt);
+    return { ...t, spec, list: t.list ?? listOf(spec) };
+  });
+  taken.forEach((t, i) => {
+    if (!t.spec) return;
+    for (const o of t.spec.options) {
+      const list = spellListName(o.label);
+      const other = taken.findIndex((x, j) => j !== i && x.feat === t.feat && x.list === list);
+      if (other < 0) continue;
+      if (t.list !== list) {
+        o.disabled = true;
+        o.detail = `already chosen for your other ${t.feat}`;
+      } else if (!taken[other].spec || other < i) {
+        // Of two picks the later one is wrong; a list that comes fixed (Acolyte's Cleric) always stands.
+        o.problem = `${list} is already chosen for your other ${t.feat}, choose a different one`;
+        ctx.warnings.push({ step: t.spec.step, text: `${t.spec.section}: ${o.problem}`, spec: t.spec.id });
+      }
+    }
+  });
 }
 
 /* -------------------------------------------------------- additional spells */
@@ -788,6 +955,8 @@ function spellFilterOptions(ctx: Ctx, filter: string): Option[] {
   if (parts.source) list = list.filter((s) => parts.source.includes(String(s.source).toLowerCase()));
   if (parts['components & miscellaneous']?.includes('ritual')) list = list.filter((s) => s.meta?.ritual);
   if (parts['spell attack']) list = list.filter((s) => s.spellAttack);
+  if (parts['damage type']) list = list.filter((s) => (s.damageInflict ?? []).some((d: string) => parts['damage type'].includes(d.toLowerCase())));
+  if (parts.range) list = list.filter((s) => parts.range.includes(String(s.range?.type).toLowerCase()));
   if (parts.components) list = list.filter((s) => !(parts.components.includes('!m') && s.components?.m));
   return list.map((s) => spellOption(s));
 }
@@ -1009,7 +1178,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       return ref ? scaleFromClass(view.findClass(ref), id, classLevel(char, ref)) : undefined;
     },
   };
-  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [] };
+  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [], listFeats: [], fixedFeats: [] };
   const is2024 = char.settings.edition === '2024';
 
   // ---- Species
@@ -1198,40 +1367,13 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       for (const op of owner.optionalfeatureProgression ?? []) {
         const count = progressionAt(op.progression, level);
         if (!count) continue;
-        const types: string[] = op.featureType ?? [];
-        const opts = view.optionalFeatures
-          .filter((o) => (o.featureType ?? []).some((t: string) => types.includes(t)))
-          .filter((o) => {
-            const lv = o.prerequisite?.find((p: Any) => p.level)?.level;
-            const need = typeof lv === 'number' ? lv : lv?.level;
-            return !need || need <= level;
-          })
-          .map((o) => ({ value: refOf(o), label: o.name, detail: o.source, entity: o }));
-        const vals = addSpec(ctx, {
-          id: `cls:${ref}:of:${op.name}`,
-          step: 'class',
-          section: `${cls.name}: ${op.name}`,
-          label: `Choose ${count} ${op.name}`,
-          count,
-          kind: 'optfeature',
-          options: opts,
+        // Champion's second Fighting Style has the same name as the Fighter's own.
+        const twin = owner !== cls && (cls.optionalfeatureProgression ?? []).some((x: Any) => x.name === op.name);
+        optFeatureChoices(ctx, `cls:${ref}:of:${twin ? 'sub:' : ''}${op.name}`, 'class', cls.name, op, count, level, (o) => {
+          const lv = o.prerequisite?.find((p: Any) => p.level)?.level;
+          const need = typeof lv === 'number' ? lv : lv?.level;
+          return !need || need <= level;
         });
-        for (const v of vals) {
-          const o = view.findOptionalFeature(v);
-          g.optionalFeatures.push({ ref: v, from: cls.name });
-          g.features.push({ name: o?.name ?? labelOfValue(v), source: `${cls.name}: ${op.name}`, entries: o?.entries });
-          if (o)
-            applyFoundry(
-              ctx,
-              withOverride(view.data.foundry.optionalFeature.get(lcKey(o.name, o.source)), OPTIONAL_FEATURE_OVERRIDES[lcKey(o.name, o.source)], o.name),
-              `cls:${ref}:of:${op.name}>${v}`,
-              'class',
-              `${cls.name}: ${o.name}`,
-              level,
-              o.name,
-            );
-          additionalSpells(ctx, `cls:${ref}:of:${op.name}>${v}:spells`, 'spells', o?.name ?? '', o?.additionalSpells, level, o?.name ?? '');
-        }
       }
     }
 
@@ -1380,6 +1522,8 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
 
   ctx.late.forEach((run) => run());
   finalizeProficiencies(ctx);
+  finalizeListFeats(ctx);
+  finalizeOnce(ctx);
 
   // Equipment
   const gear = equipmentChoices(ctx.view, char, classes[0]?.cls, bg, (spec) => addSpec(ctx, spec));

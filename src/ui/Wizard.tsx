@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ABILITY_METHOD_LABELS, type Edition } from '../model/settings';
 import { type WizardStep, stepOrder } from '../model/steps';
+import { leftToChoose } from './choiceProgress';
 import { useApp } from './context';
 import { Icon } from './Icon';
 import { StepTodo, StepTodoPhone } from './StepTodo';
@@ -55,7 +56,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
     return () => window.removeEventListener('keydown', onKey);
   }, [setDrawerOpen]);
 
-  const spellsLeft = warnsFor('spells').length;
+  const spellsLeft = leftToChoose(sheet, char, 'spells');
   const sub: Record<string, string> = {
     species: sheet.speciesLine || 'Not chosen yet',
     class: sheet.classLine || 'Not chosen yet',
@@ -78,7 +79,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
       <aside className="rail">
         <nav aria-label="Steps">
           {steps.map((s, i) => {
-            const w = warnsFor(s.id).length;
+            const w = leftToChoose(sheet, char, s.id);
             const cls = s.id === step ? 'cur' : !w && visited(i) ? 'done' : '';
             return (
               <button key={s.id} className={cls} onClick={() => go(s.id)} aria-current={s.id === step ? 'step' : undefined} title={s.label}>
@@ -130,9 +131,6 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
           )}
           {!isReview && <StepTodo key={step} step={step} />}
           <div className="spacer" />
-          <span className="folio" aria-hidden="true">
-            Chapter {idx + 1} <b>{steps[idx].label}</b> <i>{idx + 1}</i>
-          </span>
           {idx < steps.length - 1 && (
             <button className="btn" onClick={() => go(steps[idx + 1].id)}>
               {steps[idx + 1].label} →

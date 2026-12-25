@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { masteryEntries, weaponLine } from '../data/itemText';
 import { stripTags } from '../data/tags';
 import { ABILITY_NAMES, type Ability, type Any, titleCase } from '../data/util';
@@ -6,41 +6,21 @@ import { type ChoiceSpec, type Option, picksNeeded } from '../rules/types';
 import { assignAbility, increaseState, isIncrease, shownSpecs } from './choiceProgress';
 import { useApp } from './context';
 import { Entries } from './Entries';
+import { useOpen } from './useOpen';
 
 const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item']);
 const isPhone = () => window.matchMedia('(max-width: 820px)').matches;
 
-/**
- * Whether a choice is open. Every choice folds as soon as the last pick is made; "change" (or a to-do jump) opens it
- * again, and so does becoming incomplete (e.g. a level-up adds a pick).
- */
-function useExpanded(done: boolean, ids: string[]) {
-  const [expanded, setExpanded] = useState(!done);
-  const [wasDone, setWasDone] = useState(done);
-  if (done !== wasDone) {
-    setWasDone(done);
-    setExpanded(!done);
-  }
-  const key = ids.join('\n');
-  useEffect(() => {
-    const onFocus = (e: Event) => key.split('\n').includes((e as CustomEvent<string>).detail) && setExpanded(true);
-    window.addEventListener('cf-focus', onFocus);
-    return () => window.removeEventListener('cf-focus', onFocus);
-  }, [key]);
-  return [expanded, setExpanded] as const;
-}
-
-/** "✓ 2 / 2 · done" at the end of an open choice's heading line. */
-function ChoiceCount({ done, have, need, onDone }: { done: boolean; have: number; need: number; onDone: () => void }) {
+/** "2 to choose", or "✓ Close" once finished, at the end of an open choice's heading line. */
+export function ChoiceCount({ done, left, optional, onClose }: { done: boolean; left: number; optional?: boolean; onClose: () => void }) {
   return (
-    <span className={`cnt ${done ? 'done' : ''}`}>
-      {done ? '✓ ' : ''}
-      {have} / {need}
+    <span className={`cnt ${done ? 'done' : optional ? 'opt' : ''}`}>
+      {done ? '✓' : optional ? 'Optional' : `${Math.max(1, left)} to choose`}
       {done && (
         <>
-          {' · '}
-          <button className="link" onClick={onDone}>
-            done
+          {' '}
+          <button className="link" onClick={onClose}>
+            Close
           </button>
         </>
       )}
@@ -48,8 +28,8 @@ function ChoiceCount({ done, have, need, onDone }: { done: boolean; have: number
   );
 }
 
-/** A finished choice folded into one line. */
-function FoldedChoice({ spec, text, onChange }: { spec: ChoiceSpec; text: string; onChange: () => void }) {
+/** A finished choice you closed, in one line. */
+export function ClosedChoice({ spec, text, onChange }: { spec: Pick<ChoiceSpec, 'id' | 'label'>; text: string; onChange: () => void }) {
   return (
     <div className="choice collapsed" data-choice={spec.id}>
       <div className="q">
@@ -58,7 +38,7 @@ function FoldedChoice({ spec, text, onChange }: { spec: ChoiceSpec; text: string
         </span>
         <span className="cnt">
           <button className="link" onClick={onChange}>
-            change
+            Change
           </button>
         </span>
       </div>
@@ -82,16 +62,16 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
   const over = Math.max(0, validCount - spec.count); // e.g. after lowering your level
   const wrong = spec.options.some((o) => o.problem && value.includes(o.value));
   const done = !over && !wrong && validCount >= picksNeeded(spec);
-  const [expanded, setExpanded] = useExpanded(done, [spec.id]);
+  const [open, setOpen] = useOpen(done, [spec.id]);
+  const big = BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30;
   const chosenLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
 
-  if (embedded && done && !expanded && !invalid.length) return <ChosenSummary spec={spec} value={value} onChange={() => setExpanded(true)} />;
-  if (done && !expanded && !invalid.length) return <FoldedChoice spec={spec} text={chosenLabels.join(', ')} onChange={() => setExpanded(true)} />;
+  if (embedded && !open && !invalid.length) return <ChosenSummary spec={spec} value={value} onChange={() => setOpen(true)} />;
+  if (!open && !invalid.length) return <ClosedChoice spec={spec} text={chosenLabels.join(', ')} onChange={() => setOpen(true)} />;
 
   const toggle = (v: string) => {
     if (spec.count === 1) {
       setChoice(spec.id, value[0] === v ? [] : [v]);
-      if (value[0] !== v) setExpanded(false); // also when swapping one finished pick for another
       return;
     }
     if (value.includes(v)) setChoice(spec.id, value.filter((x) => x !== v));
@@ -102,10 +82,10 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
     <div className={`choice ${done ? '' : 'need'} ${embedded ? 'embedded' : ''}`} data-choice={spec.id}>
       <div className={embedded ? 'subq' : 'q'}>
         {spec.label}
-        <ChoiceCount done={done} have={validCount} need={spec.count} onDone={() => setExpanded(false)} />
+        <ChoiceCount done={done} left={picksNeeded(spec) - validCount} optional={spec.optional} onClose={() => setOpen(false)} />
       </div>
       <ChoiceProblems spec={spec} value={value} />
-      {BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30 ? (
+      {big ? (
         <BigList spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
       ) : (
         <ChipChoice spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
@@ -147,7 +127,7 @@ export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: strin
   );
 }
 
-/** A finished embedded choice, set like the book: each pick's name runs into its text; "change" sits beside them. */
+/** A closed embedded choice, set like the book: each pick's name runs into its text; Change sits beside them. */
 function ChosenSummary({ spec, value, onChange }: { spec: ChoiceSpec; value: string[]; onChange: () => void }) {
   const { view } = useApp();
   const infoOf = useOptionInfo(spec);
@@ -175,7 +155,7 @@ function ChosenFrame({ id, onChange, children }: { id: string; onChange: () => v
     <div className="choice embedded chosen" data-choice={id}>
       <div className="picks">{children}</div>
       <button className="link" onClick={onChange}>
-        change
+        Change
       </button>
     </div>
   );
@@ -302,12 +282,12 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
 function AbilityChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }) {
   const { char, setChoice } = useApp();
   const { modes, chosen, mode, inc, picks, have, need, done } = increaseState(spec, char.choices);
-  const [expanded, setExpanded] = useExpanded(done, inc ? [spec.id, inc.id] : [spec.id]);
+  const [open, setOpen] = useOpen(done, inc ? [spec.id, inc.id] : [spec.id]);
   const nameOf = (a: string) => ABILITY_NAMES[a as Ability] ?? a;
 
-  if (done && !expanded) {
+  if (!open) {
     const text = inc ? picks.map((a, i) => `${nameOf(a)} +${inc.weights[i]}`).join(', ') : (chosen?.label ?? '');
-    return embedded ? <ChosenText id={spec.id} text={text} onChange={() => setExpanded(true)} /> : <FoldedChoice spec={spec} text={text} onChange={() => setExpanded(true)} />;
+    return embedded ? <ChosenText id={spec.id} text={text} onChange={() => setOpen(true)} /> : <ClosedChoice spec={spec} text={text} onChange={() => setOpen(true)} />;
   }
 
   const setMode = (o: Option) => {
@@ -320,14 +300,13 @@ function AbilityChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
     if (!inc) return;
     if (modes && !chosen && mode) setChoice(spec.id, [mode.value]);
     setChoice(inc.id, next);
-    if (inc.weights.length === 1 && next.length) setExpanded(false);
   };
 
   return (
     <div className={`choice ability-choice ${done ? '' : 'need'} ${embedded ? 'embedded' : ''}`} data-choice={spec.id}>
       <div className={embedded ? 'subq' : 'q'}>
         {spec.label}
-        <ChoiceCount done={done} have={have} need={need} onDone={() => setExpanded(false)} />
+        <ChoiceCount done={done} left={need - have} onClose={() => setOpen(false)} />
       </div>
       {modes && (
         <div className="modes" role="radiogroup" aria-label={spec.label}>

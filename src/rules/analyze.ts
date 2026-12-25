@@ -1315,6 +1315,9 @@ export function mergeSubrace(race: Any, sub: Any): Any {
   return out;
 }
 
+/** What a to-do about the species' lineage points at (it isn't a choice in the list). */
+export const LINEAGE = 'species:lineage';
+
 export function variantOptions(race: Any): { value: string; label: string; entity: Any }[] {
   const subs = (race?.subraces ?? []).map((s: Any) => ({ value: s.name ? `${s.name}|${s.source}` : `|${s.source}`, label: s.name || 'Standard', entity: s }));
   const vers = (race?.versions ?? []).map((v: Any) => ({
@@ -1407,7 +1410,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   if (!char.species) ctx.warnings.push({ step: 'species', text: 'Choose a species' });
   else if (!base) ctx.warnings.push({ step: 'species', text: `Species "${labelOfValue(char.species)}" not found in the data` });
   else if (!view.allowed(base)) ctx.warnings.push({ step: 'species', text: `${base.name} (${base.source}) isn't in your enabled books` });
-  if (needsVariant) ctx.warnings.push({ step: 'species', text: `Choose ${/^[aeiou]/i.test(base?.name) ? 'an' : 'a'} ${base?.name} variant/lineage` });
+  if (needsVariant) ctx.warnings.push({ step: 'species', text: `Choose ${/^[aeiou]/i.test(base?.name) ? 'an' : 'a'} ${base?.name} variant/lineage`, spec: LINEAGE });
 
   if (species) {
     const sec = 'Species';
@@ -1538,7 +1541,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     }
     const sub = pick?.subclass ? (cls.subclasses ?? []).find((s: Any) => `${s.name}|${s.source}` === pick.subclass) : undefined;
     if (state.subclassLevel && level >= state.subclassLevel) {
-      if (!sub) ctx.warnings.push({ step: 'class', text: `${cls.name}: choose a ${cls.subclassTitle ?? 'subclass'}`, spec: `subclass:${ref}` });
+      if (!sub) ctx.warnings.push({ step: 'class', text: `${cls.name}: choose ${/^[aeiou]/i.test(cls.subclassTitle ?? '') ? 'an' : 'a'} ${cls.subclassTitle ?? 'subclass'}`, spec: `subclass:${ref}` });
       else {
         state.sub = sub;
         if (!view.allowed(sub)) ctx.warnings.push({ step: 'class', text: `${sub.name} (${sub.source}) isn't in your enabled books` });

@@ -7,13 +7,14 @@ import { type Character, newCharacter, withAbilityMethod } from './model/charact
 import { type Edition, type Settings, defaultSettings, switchEdition } from './model/settings';
 import { type WizardStep, firstStep } from './model/steps';
 import { derive } from './rules/derive';
+import { closedChoices, leftToChoose } from './ui/choiceProgress';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
 import { Icon } from './ui/Icon';
 import { Portrait } from './ui/Portrait';
 import { SettingsPage } from './ui/SettingsPage';
 import { TermPopover } from './ui/TermPopover';
-import { Wizard, stepsFor } from './ui/Wizard';
+import { Wizard } from './ui/Wizard';
 
 type Screen = 'home' | 'settings' | 'wizard';
 /** The homebrew being edited in Settings. */
@@ -99,6 +100,7 @@ export default function App() {
 
   // Home: Start goes straight into the builder with the home page's settings; Customize opens Settings first.
   const startNew = () => {
+    closedChoices.clear();
     setCharState(newCharacter(draftSettings));
     setStep(firstStep(draftSettings.edition));
     setScreen('wizard');
@@ -150,6 +152,7 @@ export default function App() {
       } else {
         next = importJsonText(await file.text());
       }
+      closedChoices.clear();
       setCharState(next);
       setBanner({ kind: notes.length ? 'warn' : 'ok', text: `Loaded ${next.details.name || 'your character'} from ${file.name}.`, notes });
       setStep('review');
@@ -160,7 +163,6 @@ export default function App() {
     }
   };
 
-  const steps = stepsFor(settings.edition);
   const mode = ui.dark ? 'dark' : 'light';
   const editionLabel = `${settings.edition} rules · ${settings.sources.length} book${settings.sources.length === 1 ? '' : 's'}`;
 
@@ -174,11 +176,6 @@ export default function App() {
           Character Forge
         </button>
         {(char || screen === 'settings') && <span className="ed">{editionLabel}</span>}
-        {screen === 'wizard' && char && (
-          <span className="crumb">
-            Step {steps.findIndex((x) => x.id === step) + 1} of {steps.length} · <b>{steps.find((x) => x.id === step)?.label}</b>
-          </span>
-        )}
         <div className="spacer" />
         <div className="mode-toggle" role="group" aria-label="Color mode">
           <button className={!ui.dark ? 'on' : ''} onClick={() => setUi({ ...ui, dark: false })} aria-label="Light mode" title="Light mode">
@@ -202,7 +199,7 @@ export default function App() {
             <span className="nm">{char.details.name || 'Your character'}</span>
             <span className="mini">
               {char.levels.length ? `AC ${sheet.ac} · HP ${sheet.hpMax}` : 'no class yet'}
-              {sheet.warnings.length ? <em> · {sheet.warnings.length} to do</em> : ' · ✓'}
+              {sheet.warnings.length ? <em> · {leftToChoose(sheet, char)} to choose</em> : ' · ✓'}
             </span>
           </button>
         )}

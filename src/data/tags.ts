@@ -62,6 +62,11 @@ function renderTag(tag: string, body: string): string {
       return parts[0];
     case 'quickref':
       return parts[4] || parts[0];
+    case 'deity': // {@deity Bane|Faerûnian|SCAG|display}, {@card The Fates|Deck of Many Things|DMG|display}
+    case 'card':
+      return parts[3] || parts[0];
+    case 'subclass': // {@subclass Alchemist|Artificer|EFA|EFA|display}
+      return parts[4] || parts[0];
     case 'classFeature':
       return parts[5] || parts[0];
     case 'subclassFeature':

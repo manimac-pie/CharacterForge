@@ -1,4 +1,10 @@
+import type { Character } from '../model/character';
+import type { WizardStep } from '../model/steps';
+import type { Sheet } from '../rules/derive';
 import { type AbilityIncrease, type ChoiceSpec, picksNeeded } from '../rules/types';
+
+/** Finished choices you closed yourself, so they are still closed when you come back to the page. */
+export const closedChoices = new Set<string>();
 
 /** How many of a choice's picks are made, and whether it's complete. */
 export function choiceProgress(spec: ChoiceSpec, value: string[]) {
@@ -46,4 +52,27 @@ export function assignAbility(picks: string[], slot: number, a: string): string[
   if (other >= 0) next[other] = next[slot];
   next[slot] = a;
   return next.some(Boolean) ? next : [];
+}
+
+/** How many picks a choice still needs (a finished-looking choice with a problem counts as one). */
+export function picksLeft(spec: ChoiceSpec, choices: Record<string, string[]>): number {
+  const p = shownProgress(spec, choices);
+  return p.done ? 0 : Math.max(1, p.need - p.have);
+}
+
+/** Is this to-do on that page? The Abilities page also shows every ability score increase, whichever step it comes from. */
+export function onStep(w: Sheet['warnings'][number], step: WizardStep, sheet: Sheet): boolean {
+  if (w.step === step) return true;
+  const spec = step === 'abilities' && w.spec ? sheet.analysis.specs.find((s) => s.id === w.spec) : undefined;
+  return !!spec && isIncrease(spec);
+}
+
+/** Everything left to choose (on one page, or in all), in picks, so every "4 to choose" counts the same way. */
+export function leftToChoose(sheet: Sheet, char: Character, step?: WizardStep): number {
+  return sheet.warnings
+    .filter((w) => !step || onStep(w, step, sheet))
+    .reduce((n, w) => {
+      const spec = w.spec ? sheet.analysis.specs.find((s) => s.id === w.spec) : undefined;
+      return n + (spec ? Math.max(1, picksLeft(spec, char.choices)) : 1);
+    }, 0);
 }

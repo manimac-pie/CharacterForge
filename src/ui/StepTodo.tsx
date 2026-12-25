@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WizardStep } from '../model/steps';
+import { leftToChoose } from './choiceProgress';
+import { useApp } from './context';
 import { type Todo, useStepTodos } from './todos';
 
 /** The list that pops up above the bar; closes on Escape, an outside click, or after picking an item. */
@@ -42,25 +44,27 @@ function TodoPop({ todos, onClose }: { todos: Todo[]; onClose: () => void }) {
 /** Footer: "4 things left · Next: Choose 4 skills →"; the count opens the full list. Render with key={step} so the list closes on a step change. */
 export function StepTodo({ step }: { step: WizardStep }) {
   const todos = useStepTodos(step);
+  const { sheet, char } = useApp();
+  const left = leftToChoose(sheet, char, step);
   const [open, setOpen] = useState(false);
   if (!todos.length)
     return (
       <span className="left">
-        <b className="ok">✓ Nothing left on this step</b>
+        <b className="ok">✓ All chosen</b>
       </span>
     );
-  const n = todos.length;
+  const n = left;
   return (
     <span className="left todo-foot">
       <button className="todo-count" data-todo-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <b>
-          {n} thing{n > 1 ? 's' : ''}
+          {n} to choose
         </b>{' '}
-        left <span className="caret">▴</span>
+        <span className="caret">▴</span>
       </button>
       <span className="sep">·</span>
       <button className="todo-next" title={todos[0].text} onClick={todos[0].go}>
-        Next: <span className="t">{todos[0].short}</span> →
+        <span className="t">{todos[0].short}</span> →
       </button>
       {open && <TodoPop todos={todos} onClose={() => setOpen(false)} />}
     </span>
@@ -70,12 +74,14 @@ export function StepTodo({ step }: { step: WizardStep }) {
 /** Phone: a "4 to do" button in the summary bar that opens the same list. */
 export function StepTodoPhone({ step }: { step: WizardStep }) {
   const todos = useStepTodos(step);
+  const { sheet, char } = useApp();
+  const left = leftToChoose(sheet, char, step);
   const [open, setOpen] = useState(false);
   if (!todos.length) return null;
   return (
     <>
       <button className="m-todo" data-todo-toggle aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <b>{todos.length}</b> to do <span className="caret">▴</span>
+        <b>{left} to choose</b> <span className="caret">▴</span>
       </button>
       {open && <TodoPop todos={todos} onClose={() => setOpen(false)} />}
     </>

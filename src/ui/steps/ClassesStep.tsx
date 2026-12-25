@@ -9,7 +9,8 @@ import { type SpeciesUnlock, speciesUnlocks } from '../../rules/speciesUnlocks';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
-import { choiceProgress, shownProgress, shownSpecs } from '../choiceProgress';
+import { picksLeft, shownProgress, shownSpecs } from '../choiceProgress';
+import { Chosen } from '../Chosen';
 import { AppliedList, sourceAbbr, sourceName, useEntityFilter } from './common';
 import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
@@ -17,12 +18,9 @@ import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
 import { NumberField } from '../NumberField';
 import { ClassInfoBody, ClassTraining, Sheet, classFacts, useIsPhone } from './ClassSheet';
-import { Pic, SubclassPicker, SubclassSide } from './SubclassPicker';
+import { Pic } from '../Pic';
+import { SubclassPicker, SubclassSide } from './SubclassPicker';
 import { subclassPic } from '../subclassArt';
-
-function isIncomplete(spec: ChoiceSpec, choices: Record<string, string[]>): boolean {
-  return !choiceProgress(spec, choices[spec.id] ?? []).done;
-}
 
 function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, number> {
   return Object.fromEntries(Object.entries(sheet.abilities).map(([k, v]) => [k, v.score])) as Record<Ability, number>;
@@ -266,7 +264,7 @@ export function ClassesStep() {
   };
   const pendingAt = (ref: string, lvl: number) => {
     const st = sheet.analysis.classes.find((c) => c.ref === ref);
-    return levelSpecs(ref, lvl).filter((s) => isIncomplete(s, char.choices)).length + (st?.subclassLevel === lvl && needsSub(ref) ? 1 : 0);
+    return shownSpecs(levelSpecs(ref, lvl)).reduce((n, s) => n + (picksLeft(s, char.choices) || (sheet.warnings.some((w) => w.spec === s.id) ? 1 : 0)), 0) + (st?.subclassLevel === lvl && needsSub(ref) ? 1 : 0);
   };
   const pendingClass = (ref: string) => Array.from({ length: classLevel(char, ref) }, (_, k) => pendingAt(ref, k + 1)).reduce((a, b) => a + b, 0);
   // Why another class can't be added: your current classes and at least one new one must meet their multiclass requirements.
@@ -314,9 +312,6 @@ export function ClassesStep() {
 
   return (
     <>
-      <button className="backlink" onClick={() => active && setReplacing(active)}>
-        ‹ Back to choose class{order.length > 1 ? ` (${view.findClass(active)?.name ?? ''})` : ''}
-      </button>
       <div className="lv-order">
         <div className="lo-head">
           <h4>Level order</h4>
@@ -412,7 +407,7 @@ export function ClassesStep() {
       )}
 
       {active && (
-        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} multi={order.length > 1} />
+        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} multi={order.length > 1} onReplace={() => setReplacing(active)} />
       )}
       {picker && <ClassPicker onClose={() => setPicker(false)} onAdded={(ref) => setTab(ref)} />}
     </>
@@ -446,19 +441,17 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
   const [lead, rest] = !full && typeof list[0] === 'string' ? [list.slice(0, 1), list.slice(1)] : [list, []];
   const specs = shownSpecs(all);
   const prog = specs.map((s) => shownProgress(s, char.choices));
-  const have = prog.reduce((a, p) => a + p.have, 0);
-  const need = prog.reduce((a, p) => a + p.need, 0);
+  const left = specs.reduce((n, s) => n + picksLeft(s, char.choices), 0);
   const done = prog.every((p) => p.done);
-  // The folded text describes the options (Primal Order: Magician, Warden): keep it open until one is picked.
-  const describesOptions = all.some((s) => /:opt\d+$/.test(s.id) && isIncomplete(s, char.choices));
+  // The folded text describes the options (Primal Order: Magician, Warden), so it starts open.
+  const describesOptions = all.some((s) => /:opt\d+$/.test(s.id));
   return (
     <div className="feat">
       <div className="fhead">
         <h4>{name}</h4>
-        {specs.length > 0 && (
+        {specs.length > 1 && (
           <span className={`tag ${done ? 'ok' : 'warn'}`}>
-            {done ? '✓ ' : ''}
-            {have} / {need}
+            {done ? '✓' : `${left} to choose`}
           </span>
         )}
       </div>
@@ -542,8 +535,8 @@ function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr:
             {sub ? sub.name : title}
           </b>
           {(sub || due) && (
-            <button className="link small" onClick={go}>
-              {sub ? 'change' : 'choose ↓'}
+            <button className="link small" onClick={sub ? () => document.getElementById(`lv-${refStr}-${subLevel}`)?.scrollIntoView({ behavior: 'smooth' }) : go}>
+              {sub ? `See ${cls.name} ${subLevel} ↓` : 'Choose ↓'}
             </button>
           )}
         </div>
@@ -559,11 +552,13 @@ function ClassPane({
   levelSpecs,
   pendingAt,
   multi,
+  onReplace,
 }: {
   refStr: string;
   levelSpecs: (ref: string, lvl: number) => ChoiceSpec[];
   pendingAt: (ref: string, lvl: number) => number;
   multi: boolean;
+  onReplace: () => void;
 }) {
   const { view, char, setChar, sheet, ui } = useApp();
   const cls = view.findClass(refStr);
@@ -593,12 +588,21 @@ function ClassPane({
   const subFeatRef = (cls.classFeatures ?? []).find((f: Any) => typeof f === 'object' && f.gainSubclassFeature);
   const subFeatName = subFeatRef ? parseClassFeatureRef(subFeatRef.classFeature).name : undefined;
   const facts = classFacts(view, cls);
+  const art = fluffArt(view, 'class', cls);
 
   return (
     <div className="cpane">
-      <div className="chead">
-        <div className="ch-col">
-          {ui.showArt && <Art className="ch-art" art={fluffArt(view, 'class', cls)} show mono={initials(cls.name)} />}
+      <Chosen
+        pic={ui.showArt && art ? { art, pos: '50% 12%' } : undefined}
+        eyebrow={sourceName(view, cls.source)}
+        name={cls.name}
+        onChange={onReplace}
+        facts={[
+          { value: `d${facts.hd}`, label: 'hit die' },
+          ...(facts.primary ? [{ value: ABILITY_NAMES[facts.primary.toLowerCase() as Ability] ?? facts.primary.replace(/\//g, ' or '), label: 'main ability' }] : []),
+          { value: facts.saves.split(' · ').join(', '), label: 'saves' },
+        ]}
+        aside={
           <div className="ch-lvl">
             <b>Levels</b>
             <div className="lvl-stepper">
@@ -611,36 +615,20 @@ function ClassPane({
               </button>
             </div>
           </div>
-        </div>
-        <div className="ch-main">
-          <div className="eyebrow">{sourceName(view, cls.source)}</div>
-          <h2>{cls.name}</h2>
-          <div className="ch-facts">
-            <span>
-              <b>d{facts.hd}</b> hit die
-            </span>
-            {facts.primary && (
-              <span>
-                <b>{ABILITY_NAMES[facts.primary.toLowerCase() as Ability] ?? facts.primary.replace(/\//g, ' or ')}</b> main ability
-              </span>
-            )}
-            <span>
-              Saves <b>{facts.saves.split(' · ').join(', ')}</b>
-            </span>
+        }
+      >
+        {multi && (
+          <div className="ch-mc">
+            {problem ? <span className="tag warn">✗ multiclass needs {problem}</span> : <span className="tag ok">✓ multiclass</span>}
+            <button className="link small" onClick={() => setChar((c) => removeClass(c, refStr))}>
+              Remove {cls.name}
+            </button>
           </div>
-          {multi && (
-            <div className="ch-mc">
-              {problem ? <span className="tag warn">✗ multiclass needs {problem}</span> : <span className="tag ok">✓ multiclass</span>}
-              <button className="link small" onClick={() => setChar((c) => removeClass(c, refStr))}>
-                Remove {cls.name}
-              </button>
-            </div>
-          )}
-          {facts.lore && <p className="lead">{facts.lore}</p>}
-          <ClassTraining cls={cls} />
-          {subLevel && <SubclassBanner cls={cls} refStr={refStr} sub={sub} due={lvl >= subLevel} subLevel={subLevel} />}
-        </div>
-      </div>
+        )}
+        {facts.lore && <p className="lead">{facts.lore}</p>}
+        <ClassTraining cls={cls} />
+        {subLevel && <SubclassBanner cls={cls} refStr={refStr} sub={sub} due={lvl >= subLevel} subLevel={subLevel} />}
+      </Chosen>
 
       {Array.from({ length: lvl }, (_, k) => k + 1).map((k) => {
         const idx = info.findIndex((li) => li.cls === refStr && li.clsLevel === k);
@@ -771,10 +759,9 @@ function ClassPane({
                 </>
               );
               return beside ? (
-                <div className="scp-chosen">
-                  <SubclassSide classRef={refStr} sub={sub} onChange={() => setChanging(refStr)} />
-                  <div className="scp-main">{body}</div>
-                </div>
+                <SubclassSide classRef={refStr} sub={sub} onChange={() => setChanging(refStr)}>
+                  {body}
+                </SubclassSide>
               ) : (
                 body
               );

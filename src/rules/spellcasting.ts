@@ -122,7 +122,8 @@ function progressionAt(prog: any, level: number): number {
   if (Array.isArray(prog)) return prog[Math.min(prog.length, level) - 1] ?? 0;
   if (prog && typeof prog === 'object') {
     let v = 0;
-    for (const [k, n] of Object.entries(prog)) if (Number(k) <= level) v = Math.max(v, Number(n));
+    // "*" is "whenever you take it" (Martial Adept).
+    for (const [k, n] of Object.entries(prog)) if (k === '*' || Number(k) <= level) v = Math.max(v, Number(n));
     return v;
   }
   return 0;

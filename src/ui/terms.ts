@@ -23,6 +23,7 @@ export const TERM_KINDS: Record<string, string> = {
   skill: 'Skill',
   itemMastery: 'Weapon mastery',
   language: 'Language',
+  creature: 'Beast',
 };
 
 /** The book entry a link points to, if it has text to show. */

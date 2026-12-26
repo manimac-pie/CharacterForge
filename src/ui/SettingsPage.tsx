@@ -69,6 +69,8 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
   const usefulSources = useMemo(() => {
     const set = new Set<string>();
     for (const list of [data.races, data.backgrounds, data.classes, data.feats, data.spells, data.optionalFeatures]) for (const e of list) set.add(String(e.source));
+    // The 2024 Monster Manual has more beasts for Wild Shape than the Player's Handbook.
+    for (const b of data.beasts) if (b.edition === 'one' && b.cr) set.add(String(b.source));
     for (const c of data.classes) for (const sc of c.subclasses ?? []) set.add(String(sc.source));
     return set;
   }, [data]);

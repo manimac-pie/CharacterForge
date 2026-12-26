@@ -205,7 +205,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
   const card = (s: Any) => (
     <>
       <i className="base" />
-      <SpellCard spell={s} />
+      <SpellCard spell={s} named={!inline} />
       <div className="sps-foot">
         {whyNot(list, s) ? (
           <span className="why">{whyNot(list, s)}</span>
@@ -496,7 +496,8 @@ function SpellRow({ spell, on, given, why, open, body, onRead, onToggle }: { spe
   );
 }
 
-function SpellCard({ spell: s }: { spell: Any }) {
+/** `named`: with the spell's name on it; a card that opens under its row has it right above. */
+function SpellCard({ spell: s, named }: { spell: Any; named: boolean }) {
   const { view, ui } = useApp();
   const { school, path, y } = spellLook(s);
   const classes = view.classes.filter((c) => c.edition === 'one' && c.casterProgression && !/sidekick/i.test(c.name) && onClassList(view, s, c)).map((c) => String(c.name));
@@ -504,7 +505,7 @@ function SpellCard({ spell: s }: { spell: Any }) {
     <article className="sps-card" style={{ '--sc': school.color, '--y': `${y}%` } as CSSProperties}>
       <header>
         <div>
-          <h3>{s.name}</h3>
+          {named && <h3>{s.name}</h3>}
           <div className="type">{spellTypeLine(s, [...new Set(classes)])}</div>
         </div>
         <i className="gem" title={school.name}>

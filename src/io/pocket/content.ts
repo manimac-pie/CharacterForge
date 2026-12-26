@@ -1,7 +1,9 @@
 /** What goes on the pocket sheet, whichever design it's in. */
 import { type Any, refOf } from '../../data/util';
-import type { Sheet } from '../../rules/derive';
-import { traitLabel } from '../../rules/speciesUnlocks';
+import { carryLine } from '../../rules/carry';
+import { type Sheet, featureLabel } from '../../rules/derive';
+import { shortNames } from '../../rules/speciesUnlocks';
+import { limitedLines } from '../../rules/uses';
 import { type Run, blocksText, entriesToBlocks } from '../reference';
 
 export interface SpellLine {
@@ -32,8 +34,8 @@ export function spellLines(sheet: Sheet): Map<number, SpellLine[]> {
 
 /** The attacks to print. A plain punch, which everyone has, gives way when there are more than fit at full size. */
 export function attackRows(sheet: Sheet, room: number): Sheet['attacks'] {
-  if (sheet.attacks.length <= room) return sheet.attacks;
-  return sheet.attacks.filter((a) => !(a.unarmed && a.name === 'Unarmed Strike' && !/\dd\d/.test(a.damage)));
+  const fit = sheet.attacks.length <= room ? sheet.attacks : sheet.attacks.filter((a) => !(a.unarmed && a.name === 'Unarmed Strike' && !/\dd\d/.test(a.damage)));
+  return fit.map((a) => (a.disadvantage ? { ...a, name: `${a.name} (Disadv.)` } : a));
 }
 
 export const labelRun = (label: string, text: string): Run[] => [{ t: `${label}: `, b: true }, { t: text }];
@@ -47,15 +49,17 @@ export function featureBlocks(sheet: Sheet): { main: Run[][]; more: Run[][] } {
     if (f.source === 'Feat') continue;
     const key = f.source.replace(/ \d+$/, '').replace(/:.*$/, '');
     const names = groups.get(key) ?? [];
-    const name = f.source === 'Species' ? traitLabel(f.name, sheet.speciesNotes) : f.name;
+    const name = featureLabel(sheet, f);
     if (!names.includes(name)) names.push(name);
     groups.set(key, names);
   }
   for (const [k, names] of groups) {
-    main.push(labelRun(k, names.join(', ')));
+    main.push(labelRun(k, shortNames(names).join(', ')));
     if (k === 'Species') for (const l of sheet.speciesNotes.spellLines) main.push(labelRun(l.trait, l.text));
   }
+  main.push(labelRun('Carrying', carryLine(sheet.carry)));
   const more: Run[][] = [];
+  if (sheet.limited.length) more.push(labelRun('Limited uses', limitedLines(sheet.limited).join('; ')));
   if (sheet.feats.length) more.push(labelRun('Feats', [...new Set(sheet.feats.map((f) => f.name))].join(', ')));
   if (sheet.masteries.length) more.push(labelRun('Weapon Mastery', sheet.masteries.map((m) => `${m.weaponName} (${m.mastery})`).join(', ')));
   if (sheet.defenses.resist.length) more.push(labelRun('Resistances', sheet.defenses.resist.join(', ')));
@@ -93,19 +97,11 @@ const GENERAL = /^(spellcasting|pact magic|ability score improvement|.* spells)$
 /** A species trait the character doesn't have yet (Large Form before level 5). */
 const notYet = (sheet: Sheet, f: { name: string; source: string }) => f.source === 'Species' && sheet.speciesNotes.locked.has(f.name);
 
-/** Features that run out until you rest, and which rest. */
-export function limitedUses(sheet: Sheet): { name: string; rest: string }[] {
-  const out: { name: string; rest: string }[] = [];
-  for (const f of sheet.features) {
-    if (GENERAL.test(f.name) || out.some((x) => x.name === f.name) || notYet(sheet, f)) continue;
-    // Species traits that hand out spells are listed by spell below ("Hellish Rebuke · Long"), not as the trait.
-    if (f.source === 'Species' && sheet.speciesNotes.spellTraits.has(f.name)) continue;
-    const text = blocksText(entriesToBlocks(f.entries ?? []));
-    if (!/\b(can't (use|do|cast|take)[^.]*again|regain (all|one|your|any|the ability)|expended uses?|until you finish)/i.test(text)) continue;
-    const short = /\bshort (rest|or long rest)/i.test(text);
-    const long = /\blong rest/i.test(text);
-    if (short || long) out.push({ name: f.name, rest: short && long ? 'Short or Long' : short ? 'Short' : 'Long' });
-  }
-  for (const s of sheet.speciesNotes.restSpells) if (!out.some((x) => x.name === s.name)) out.push(s);
-  return out;
+/** What runs out until you rest: how much of it there is, and which rest. */
+export function limitedUses(sheet: Sheet): { name: string; count: string; rest: string }[] {
+  return sheet.limited.map((u) => ({
+    name: u.unit === 'dice' && u.note ? `${u.name} (${u.note})` : u.name,
+    count: u.count === undefined ? '' : String(u.count),
+    rest: /^Short or/.test(u.recovery) ? 'Short or Long' : /^Short/.test(u.recovery) ? 'Short' : 'Long',
+  }));
 }

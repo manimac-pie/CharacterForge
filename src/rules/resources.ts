@@ -15,11 +15,13 @@ export interface ClassResource {
   /** Uses or points; undefined when unlimited. */
   count?: number;
   /** "HP pool", "points", "uses". */
-  unit: 'uses' | 'points' | 'HP pool';
+  unit: 'uses' | 'points' | 'dice' | 'items' | 'HP pool';
   /** When it comes back. */
   recovery: string;
   /** A short extra ("d8", "free Hunter's Mark"). */
   note?: string;
+  /** The first class listing the same uses: 2014's Channel Divinity from two classes is one feature, so the sheet lists it once. */
+  sharedWith?: string;
   /** The next class level that raises the amount (count undefined = unlimited). */
   next?: { level: number; count?: number };
 }
@@ -47,6 +49,13 @@ const LR1 = () => 'Long Rest; 1 back on a Short Rest';
 const steps = (level: number, table: [number, number][]) => table.reduce((n, [lv, v]) => (level >= lv ? v : n), 0);
 
 const DEFS: Def[] = [
+  { cls: 'Artificer', name: 'Infused Items', feature: 'Infuse Item', ed: '2014', min: 2, unit: 'items', count: (e) => e.col('infused-items'), recovery: LR },
+  { cls: 'Artificer', name: "Tinker's Magic", ed: '2024', min: 1, unit: 'uses', count: (e) => Math.max(1, e.mod('int')), recovery: LR },
+  { cls: 'Artificer', name: 'Replicated Items', feature: 'Replicate Magic Item', ed: '2024', min: 2, unit: 'items', count: (e) => e.col('magic-items'), recovery: LR },
+  { cls: 'Artificer', name: 'Flash of Genius', ed: '2014', min: 7, unit: 'uses', count: (e) => Math.max(1, e.mod('int')), recovery: LR },
+  // Advanced Artifice (14th level): one back on a Short Rest; Soul of Artifice (20th): all of them, if you're attuned to a magic item.
+  { cls: 'Artificer', name: 'Flash of Genius', ed: '2024', min: 7, unit: 'uses', count: (e) => Math.max(1, e.mod('int')), recovery: (e) => (e.level >= 14 ? LR1() : LR()), note: (e) => (e.level >= 20 ? 'all back on a Short Rest while attuned to a magic item' : undefined) },
+  { cls: 'Artificer', name: 'Spell-Storing Item', ed: 'both', min: 11, unit: 'uses', count: (e) => Math.max(2, 2 * e.mod('int')), recovery: LR },
   { cls: 'Barbarian', name: 'Rage', ed: '2014', min: 1, unit: 'uses', count: (e) => (e.level >= 20 ? undefined : e.col('rages')), recovery: LR, note: (e) => `+${e.col('rage-damage') ?? 2} damage` },
   { cls: 'Barbarian', name: 'Rage', ed: '2024', min: 1, unit: 'uses', count: (e) => e.col('rages'), recovery: LR1, note: (e) => `+${e.col('rage-damage') ?? 2} damage` },
   {
@@ -86,7 +95,7 @@ const DEFS: Def[] = [
 export function classResources(classes: ClassState[], mods: Record<Ability, number>): ClassResource[] {
   const out: ClassResource[] = [];
   for (const c of classes) {
-    const ed = c.cls.source === 'XPHB' ? '2024' : c.cls.source === 'PHB' ? '2014' : undefined;
+    const ed = ({ PHB: '2014', TCE: '2014', XPHB: '2024', EFA: '2024' } as const)[String(c.cls.source) as 'PHB'];
     if (!ed) continue; // other books' classes have their own rules
     const envAt = (level: number): Env => ({ level, mod: (a) => mods[a] ?? 0, col: (id) => scaleFromClass(c.cls, id, level) });
     const env = envAt(c.level);
@@ -111,6 +120,18 @@ export function classResources(classes: ClassState[], mods: Record<Ability, numb
       });
     }
   }
+  // 2014: "If you already have the Channel Divinity feature and gain a level in a class that also grants the feature, you
+  // don't gain an additional use of that feature." You have the most that either class gives.
+  const channel = out.filter((r) => r.name === 'Channel Divinity' && r.recovery === SR());
+  if (channel.length > 1) {
+    const most = Math.max(...channel.map((r) => r.count ?? 0));
+    for (const r of channel) {
+      if (r !== channel[0]) r.sharedWith = channel[0].cls;
+      r.count = most;
+      r.note = `shared with your ${channel.filter((x) => x !== r).map((x) => x.cls).join(' and ')} levels`;
+      if (r.next && (r.next.count ?? 0) <= most) r.next = undefined;
+    }
+  }
   return out;
 }
 
@@ -119,13 +140,13 @@ export const resourceFor = (list: ClassResource[], cls: string, level: number, f
   list.find((r) => r.cls === cls && r.feature.level === level && r.feature.name === feature);
 
 /** "HP pool", "uses", "use". */
-export const resourceUnit = (r: ClassResource): string => (r.count === 1 ? r.unit.replace(/s$/, '') : r.unit);
+export const resourceUnit = (r: Pick<ClassResource, 'count' | 'unit'>): string => (r.count === 1 ? (r.unit === 'dice' ? 'die' : r.unit.replace(/s$/, '')) : r.unit);
 
 /** "25 HP pool", "3 uses", "Unlimited". */
-export const resourceAmount = (r: ClassResource): string => (r.count === undefined ? 'Unlimited' : `${r.count} ${resourceUnit(r)}`);
+export const resourceAmount = (r: Pick<ClassResource, 'count' | 'unit'>): string => (r.count === undefined ? 'Unlimited' : `${r.count} ${resourceUnit(r)}`);
 
 /** One line for the sheet: "Lay on Hands: 25 HP pool (Long Rest)". */
-export function resourceLine(r: ClassResource): string {
+export function resourceLine(r: Pick<ClassResource, 'name' | 'count' | 'unit' | 'recovery' | 'note'>): string {
   const extra = [r.note, r.count === undefined ? '' : r.recovery].filter(Boolean).join('; ');
   return `${r.name}: ${resourceAmount(r)}${extra ? ` (${extra})` : ''}`;
 }

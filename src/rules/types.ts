@@ -46,7 +46,7 @@ export interface ChoiceSpec {
   profCat?: 'skill' | 'tool' | 'language' | 'save' | 'expertise' | 'mixed';
   /** Picking a skill you're already proficient in gives Expertise in it (Keen Mind, Observant). The feature's name. */
   upgrade?: string;
-  kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item';
+  kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item' | 'beast';
 }
 
 /** Picks a choice needs to be complete: its count, or fewer when not enough options can still be picked (the rest are greyed out). */
@@ -59,6 +59,8 @@ export interface FeatureEntry {
   source: string; // display label: "Fighter 3", "Species", "Feat"
   entries?: unknown[];
   level?: number;
+  /** What was picked for a feature ("Hunter's Prey: Horde Breaker"): on the class page it shows inside that choice. */
+  pick?: boolean;
 }
 
 export interface AbilityBonus {
@@ -113,6 +115,8 @@ export interface Grants {
   feats: { ref: string; from: string }[];
   features: FeatureEntry[];
   alwaysSpells: AlwaysSpell[];
+  /** Spells you can cast so many times between rests without a spell slot: each of them, or one of them. */
+  freeCasts: { refs: string[]; each: boolean; count: string; rest: 'long' | 'short'; from: string }[];
   /** Free additions to a class's spellbook (2024 Wizard subclasses' Savant), by class ref. */
   bookSpells: { cls: string; ref: string }[];
   optionalFeatures: { ref: string; from: string }[];
@@ -133,6 +137,10 @@ export interface Grants {
   naturalArmor: (NaturalArmor & { from: string })[];
   /** Claws, horns, a bite. */
   strikes: Strike[];
+  /** Weapons a feature makes (an Armorer's Thunder Gauntlets), in the shape of the books' items. */
+  madeWeapons: Any[];
+  /** Added to every attack roll (Warrior Sidekick's Attacker). */
+  attackBonus: number;
   /** Additions to armor class, and what gives them, to say what it's made of. */
   acBonuses: { from: string; amount: number; while: AcWhile }[];
   /** The size a species has at this level when it grows (Verdan): its code. */
@@ -175,6 +183,7 @@ export function emptyGrants(): Grants {
     feats: [],
     features: [],
     alwaysSpells: [],
+    freeCasts: [],
     bookSpells: [],
     optionalFeatures: [],
     notes: [],
@@ -188,6 +197,8 @@ export function emptyGrants(): Grants {
     acCalcs: new Set(),
     naturalArmor: [],
     strikes: [],
+    madeWeapons: [],
+    attackBonus: 0,
     acBonuses: [],
     hpFlat: 0,
     hpPerLevel: 0,

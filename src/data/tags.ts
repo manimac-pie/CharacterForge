@@ -1,3 +1,5 @@
+import { ABILITY_NAMES, type Ability } from './util';
+
 /**
  * Converts 5etools inline tags like {@spell Fireball|XPHB} or {@damage 1d6}
  * into readable plain text.
@@ -15,6 +17,8 @@ export function stripTags(text: string): string {
   }
   return cur;
 }
+
+const attackKinds = (body: string): string => [/m/.test(body) && 'Melee', /r/.test(body) && 'Ranged'].filter(Boolean).join(' or ') || 'Melee';
 
 function renderTag(tag: string, body: string): string {
   const parts = body.split('|');
@@ -38,11 +42,24 @@ function renderTag(tag: string, body: string): string {
       return 'Hit: ';
     case 'm':
       return 'Miss: ';
-    case 'atk':
-    case 'atkr':
-      return 'Attack: ';
+    case 'atk': // {@atk mw}, {@atk mw,rw}
+      return `${attackKinds(body)} ${/s/.test(body) ? 'Spell' : 'Weapon'} Attack:`;
+    case 'atkr': // {@atkr m}, {@atkr m,r}
+      return `${attackKinds(body)} Attack Roll:`;
+    case 'hitYourSpellAttack':
+      return body || 'your spell attack modifier';
+    case 'actSave':
+      return `${ABILITY_NAMES[body as Ability] ?? body} Saving Throw:`;
+    case 'actSaveFail':
+      return 'Failure:';
+    case 'actSaveSuccess':
+      return 'Success:';
+    case 'actTrigger':
+      return 'Trigger:';
+    case 'actResponse':
+      return 'Response:';
     case 'recharge':
-      return `(Recharge ${parts[0] || 6})`;
+      return `(Recharge ${parts[0] && parts[0] !== '6' ? `${parts[0]}–` : ''}6)`;
     case 'chance':
       return parts[1] || `${parts[0]} percent`;
     case 'filter':

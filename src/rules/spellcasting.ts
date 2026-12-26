@@ -43,6 +43,8 @@ export interface CasterInfo {
   /** Uses 2024 rounding (half casters round up). */
   modern: boolean;
   entity: Any; // class or subclass providing casting
+  /** Whose spell lists it uses instead of its own ("Cleric;Druid"), as in a {@filter} link. */
+  lists?: string;
 }
 
 /** Returns who provides spellcasting for a class entry (class itself, or subclass like Eldritch Knight). */
@@ -104,7 +106,8 @@ export interface SlotResult {
 }
 
 export function computeSlots(casters: { info: CasterInfo; level: number }[]): SlotResult {
-  const nonPact = casters.filter((c) => c.info.progression && c.info.progression !== 'pact');
+  // A class that can't cast yet (a 2014 Paladin or Ranger at 1st level) doesn't make it a mix of casters.
+  const nonPact = casters.filter((c) => c.info.progression && c.info.progression !== 'pact' && singleClassCasterLevel(c.info, c.level) > 0);
   let slots = slotsForCasterLevel(0);
   if (nonPact.length === 1) {
     slots = slotsForCasterLevel(singleClassCasterLevel(nonPact[0].info, nonPact[0].level));

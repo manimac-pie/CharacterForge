@@ -131,9 +131,9 @@ interface Item {
   /** Circle before the text: filled, empty, or none. */
   mark?: boolean;
 }
-/** A list written on the grid's rows; long lists use half rows and more columns. */
-const list = (pen: Pen, items: Item[], r: number, rows: number, cols = 1) => {
-  const plan = ([[cols, 1], [2, 1], [2, 2], [3, 2]] as const).find(([c, k]) => c >= cols && c * k * rows >= items.length) ?? ([3, 2] as const);
+/** A list written on the grid's rows; long lists use half rows and more columns. `wide`: half rows first, for long names. */
+const list = (pen: Pen, items: Item[], r: number, rows: number, cols = 1, wide = false) => {
+  const plan = ([[cols, 1], wide ? [1, 2] : [2, 1], [2, 2], [3, 2]] as const).find(([c, k]) => c >= cols && c * k * rows >= items.length) ?? ([3, 2] as const);
   const [n, k] = plan;
   const per = rows * k;
   const shown: Item[] = items.length > n * per ? [...items.slice(0, n * per - 1), { text: `+ ${items.length - n * per + 1} more` }] : items;
@@ -142,7 +142,7 @@ const list = (pen: Pen, items: Item[], r: number, rows: number, cols = 1) => {
   const cw = W / n;
   shown.forEach((it, i) => {
     const x = X + Math.floor(i / per) * cw;
-    const y = gy(r) + ((i % per) + 1) * pitch - (k === 1 ? 1.2 : 0.55);
+    const y = gy(r) + ((i % per) + 1) * pitch - (k === 1 ? 1.2 : 0);
     const off = it.mark === undefined ? 0 : 2.4;
     if (it.mark !== undefined) pip(pen, x + 0.9, y - size * 0.3, it.mark);
     const rw = it.right ? Math.min(cw * 0.6, pen.width(it.right, size * 0.9, { i: true }) + 1.5) : 0;
@@ -343,13 +343,16 @@ function powersPage(sheet: Sheet): Draw {
   const p = sheet.profs;
   const training = [...p.armor, ...p.weapons];
   const feats = f.more.filter(([r]) => r.t === 'Feats: ');
+  const uses = limitedUses(sheet).map((u) => ({ text: u.name, right: `____${u.count && ` / ${u.count}`}  ${u.rest}` }));
+  // One or two more rows when that's enough for a line each; else half lines.
+  const rows = Math.min(8, Math.max(6, uses.length > 8 ? Math.ceil(uses.length / 2) : uses.length));
   return (pen) => {
     dots(pen);
     tab(pen, 4, 'powers');
     sec(pen, 1, I.glass, 'Uses', 'how many · Short or Long Rest');
-    list(pen, limitedUses(sheet).map((u) => ({ text: u.name, right: `______  ${u.rest}` })), 2, 6);
-    sec(pen, 8, I.scroll, 'Features & traits');
-    prose(pen, [...f.main, ...feats, ...(training.length ? [labelRun('Training', training.join(', '))] : [])], 9, 13, 2.7);
+    list(pen, uses, 2, rows, 1, true);
+    sec(pen, rows + 2, I.scroll, 'Features & traits');
+    prose(pen, [...f.main, ...feats, ...(training.length ? [labelRun('Training', training.join(', '))] : [])], rows + 3, 19 - rows, 2.7);
   };
 }
 

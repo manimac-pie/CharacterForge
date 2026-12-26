@@ -183,3 +183,16 @@ export function speciesSheetNotes(unlocks: SpeciesUnlock[], totalLevel: number):
 
 /** A species trait's name on a sheet: "Large Form (level 5)" until the character gets it. */
 export const traitLabel = (name: string, notes: SpeciesSheetNotes) => (notes.locked.has(name) ? `${name} (level ${notes.locked.get(name)})` : name);
+
+/** Feature names for a short list, each once, with its picks behind it: "Wild Shape (Rat, Wolf)". */
+export function shortNames(names: string[]): string[] {
+  const picks = new Map([...new Set(names)].map((n) => [n, [] as string[]]));
+  for (const n of [...picks.keys()]) {
+    const at = n.indexOf(': ');
+    const of = at > 0 ? picks.get(n.slice(0, at)) : undefined;
+    if (!of) continue;
+    of.push(n.slice(at + 2));
+    picks.delete(n);
+  }
+  return [...picks].map(([n, of]) => (of.length ? `${n} (${of.join(', ')})` : n));
+}

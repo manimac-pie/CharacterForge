@@ -25,6 +25,9 @@
  *       custom.cantrips.bonus          { ability, types?, schools?, min?, anySpell?, fromLevel? }: added to a cantrip's damage
  *                                      (the class's own cantrips, or any with `anySpell`; from that class level on)
  *       custom.strike                  { name, dice, types }: a natural weapon
+ *       custom.weapon                  a weapon the feature makes, shaped like the books' items, plus `useAbility` (instead of
+ *                                      STR or DEX, if better), `attackNote`, and `later`: [class level, what changes from then on]
+ *       custom.attack.bonus            +N on every attack roll
  *     Ability changes accept an optional `cap` (e.g. Primal Champion's maximum of 24/25), speed changes an optional
  *     `unless` ('any' | 'medium' | 'heavy'): what you must not be wearing.
  * By default an override is added on top of the Foundry data; `replace: true` ignores the Foundry entry.
@@ -38,11 +41,25 @@ export interface Pick {
   options: Record<string, Override>;
   /** Asked from this level on (the class's, or the character's for a species). */
   level?: number;
+  /** Asked only of who has this feature (an improvement of it may improve more than one). */
+  needs?: string;
+  /** The feature the pick belongs to, when that isn't the one that asks: "Favored Enemy" for its improvements. */
+  as?: string;
+  /** Picks of one group can't repeat each other, whichever feature asks… */
+  group?: string;
+  /** …apart from this option. */
+  again?: string;
+  /** What the feature's text says under an option's name isn't about the option (it only recommends spells). */
+  noText?: boolean;
 }
 
 export interface Override {
   replace?: boolean;
+  /** What an option comes down to, beside its name. */
+  detail?: string;
   entryData?: Any;
+  /** `entryData` counts only for who has this feature. */
+  entryNeeds?: string;
   changes?: Any[];
   /** The feature asks you to pick one of several named options, each with its own effect. A later pick can't repeat an earlier one. */
   choose?: Pick | Pick[];
@@ -115,6 +132,43 @@ const ELEMENTAL_AFFINITY: Override = {
 };
 /** "(a) … Resistance to one type of damage and the ability to cast a cantrip" */
 const DEAD_THREE = (type: string, cantrip: string): Override => ({ entryData: { resist: [type], additionalSpells: [{ ability: 'int', known: { _: [`${cantrip}|xphb#c`] } }] } });
+const plain = (...names: string[]): Record<string, Override> => Object.fromEntries(names.map((n) => [n, {}]));
+
+/** 2014 rangers: "Choose a type of favored enemy… Alternatively, you can select two races of humanoid (such as gnolls and orcs)". */
+const HUMANOID_RACES = plain('Aarakocra', 'Bugbears', 'Bullywugs', 'Dragonborn', 'Drow', 'Dwarves', 'Elves', 'Githyanki', 'Githzerai', 'Gnolls', 'Gnomes', 'Goblins', 'Grimlocks', 'Half-elves', 'Half-orcs', 'Halflings', 'Hobgoblins', 'Humans', 'Kenku', 'Kobolds', 'Kuo-toa', 'Lizardfolk', 'Merfolk', 'Orcs', 'Quaggoths', 'Sahuagin', 'Thri-kreen', 'Tieflings', 'Troglodytes', 'Yuan-ti');
+const TWO_HUMANOIDS = 'Humanoids (two races)';
+const HUMANOID: Pick = { label: 'Choose a race of humanoid', as: 'Favored Enemy', group: 'humanoid', options: HUMANOID_RACES };
+const FAVORED_ENEMY: Pick = {
+  label: 'Choose a favored enemy',
+  needs: 'Favored Enemy',
+  as: 'Favored Enemy',
+  group: 'enemy',
+  again: TWO_HUMANOIDS,
+  options: {
+    ...plain('Aberrations', 'Beasts', 'Celestials', 'Constructs', 'Dragons', 'Elementals', 'Fey', 'Fiends', 'Giants', 'Monstrosities', 'Oozes', 'Plants', 'Undead'),
+    [TWO_HUMANOIDS]: { choose: [HUMANOID, { ...HUMANOID, label: 'Choose a second race of humanoid' }] },
+  },
+};
+const FAVORED_TERRAIN: Pick = {
+  label: 'Choose a favored terrain',
+  needs: 'Natural Explorer',
+  as: 'Natural Explorer',
+  group: 'terrain',
+  options: plain('Arctic', 'Coast', 'Desert', 'Forest', 'Grassland', 'Mountain', 'Swamp', 'Underdark'),
+};
+
+/** An Armorer's special weapon: "you can add your Intelligence modifier, instead of Strength or Dexterity, to the attack and damage rolls". */
+const armorWeapon = (name: string, die: string, type: string, more: Any = {}) => ({ key: 'custom.weapon', value: { name, type: 'M', dmg1: die, dmgType: type, useAbility: 'int', ...more } });
+const LAUNCHER = { type: 'R', range: '90/300', attackNote: '+1d6 lightning once a turn' };
+/** 2024: +1 at 9th level (Improved Arsenal), a bigger die at 15th (Perfected Armor). */
+const better = (die: string) => ({ later: [[9, { bonusWeapon: 1 }], [15, { dmg1: die }]] });
+
+/** The Spellcaster Sidekick's roles: whose spells it learns, and what it casts them with. */
+export const SIDEKICK_ROLES: Record<string, { lists: string; ability: string }> = {
+  Mage: { lists: 'Wizard', ability: 'int' },
+  Healer: { lists: 'Cleric;Druid', ability: 'wis' },
+  Prodigy: { lists: 'Bard;Warlock', ability: 'cha' },
+};
 const NO_HEAVY_OR_SPECIAL = ['H', 'S'];
 const naturalArmor = (base: number, ...abilities: string[]) => ({ key: 'custom.ac.natural', value: { base, abilities } });
 const speedEqualsWalk = (mode: string) => ({ key: `system.attributes.movement.${mode}`, mode: 'UPGRADE', value: '@attributes.movement.walk' });
@@ -126,6 +180,11 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'unarmored defense|barbarian|1|xphb': { changes: ac('unarmoredBarb') },
   'unarmored defense|monk|1|phb': { changes: ac('unarmoredMonk') },
   'unarmored defense|monk|1|xphb': { changes: ac('unarmoredMonk') },
+  'favored enemy|ranger|1|phb': { choose: FAVORED_ENEMY },
+  'natural explorer|ranger|1|phb': { choose: FAVORED_TERRAIN },
+  'favored enemy and natural explorer improvements|ranger|6|phb': { entryNeeds: 'Favored Enemy', choose: [{ ...FAVORED_ENEMY, label: 'Choose another favored enemy' }, { ...FAVORED_TERRAIN, label: 'Choose another favored terrain' }] },
+  'natural explorer improvement|ranger|10|phb': { choose: { ...FAVORED_TERRAIN, label: 'Choose another favored terrain' } },
+  'favored enemy improvement|ranger|14|phb': { choose: { ...FAVORED_ENEMY, label: 'Choose another favored enemy' } },
   // "When you reach 3rd level and again at 10th level, you gain proficiency in one skill"
   'primal knowledge|barbarian|3|tce': { later: [{ level: 10, entryData: { skillProficiencies: [{ choose: { from: ['animal handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] } }] } }] },
   'primal champion|barbarian|20|phb': { replace: true, changes: [abilityUp('str', 4, 24), abilityUp('con', 4, 24)] },
@@ -170,6 +229,19 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'bonus proficiencies|warrior sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true, martial: true }], armorProficiencies: [{ light: true, medium: true, heavy: true, shield: true }] } },
   'bonus proficiencies|expert sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true }], toolProficiencies: [{ any: 2 }] } },
   'bonus proficiencies|spellcaster sidekick|1|tce': { entryData: { weaponProficiencies: [{ simple: true }] } },
+  'martial role|warrior sidekick|1|tce': { choose: { label: 'Choose a role', options: { Attacker: { changes: [{ key: 'custom.attack.bonus', value: 2 }] }, Defender: {} } } },
+  'sharp mind|expert sidekick|18|tce': { entryData: { savingThrowProficiencies: pick(1, 'int', 'wis', 'cha') } },
+  // Potent Cantrips (6th level): "its spellcasting ability modifier to the damage it deals with any cantrip"
+  'spellcasting|spellcaster sidekick|1|tce': {
+    choose: {
+      label: "Choose the spellcaster's role",
+      noText: true,
+      options: Object.fromEntries(
+        Object.entries(SIDEKICK_ROLES).map(([role, r]) => [role, { detail: `${r.lists.replace(';', ' and ')} spells, ${r.ability.toUpperCase()}`, changes: [cantripPlus(r.ability, { anySpell: true, fromLevel: 6 })] }]),
+      ),
+    },
+  },
+  'empowered spells|spellcaster sidekick|14|tce': { choose: { label: 'Choose a school of magic', options: plain('Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation') } },
   'improved spectral sight|demon hunter|18|wow': { entryData: { senses: [{ truesight: 30 }] } },
   'improved defense|warrior sidekick|10|tce': { changes: [{ key: 'system.attributes.ac.bonus', mode: 'ADD', value: 1 }] },
 };
@@ -302,6 +374,27 @@ export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'psychic defenses|sorcerer|aberrant mind|tce|6|tce': { entryData: { resist: ['psychic'] } },
   // Chosen after each rest; the sheet shows your current choice.
   'fiendish resilience|warlock|fiend|phb|10|phb': { entryData: { resist: [{ choose: { from: DAMAGE_TYPES } }] } },
+  'fiendish resilience|warlock|fiend|xphb|10|xphb': { entryData: { resist: [{ choose: { from: DAMAGE_TYPES.filter((x) => x !== 'force') } }] } },
+  // The chosen option can be replaced after a rest; the sheet shows your current one.
+  "hunter's prey|ranger|hunter|xphb|3|xphb": { choose: { label: "Choose a Hunter's Prey option", options: plain('Colossus Slayer', 'Horde Breaker') } },
+  'defensive tactics|ranger|hunter|xphb|7|xphb': { choose: { label: 'Choose a Defensive Tactics option', options: plain('Escape the Horde', 'Multiattack Defense') } },
+  'divine fury|barbarian|zealot|xge|3|xge': { choose: { label: "Choose Divine Fury's damage type", options: plain('Necrotic', 'Radiant') } },
+  'armor model|artificer|armorer|tce|3|tce': {
+    choose: {
+      label: 'Choose an armor model',
+      options: { Guardian: { changes: [armorWeapon('Thunder Gauntlets', '1d8', 'T')] }, Infiltrator: { changes: [armorWeapon('Lightning Launcher', '1d6', 'L', LAUNCHER), walkPlus(5)] } },
+    },
+  },
+  'armor model|artificer|armorer|efa|3|efa': {
+    choose: {
+      label: 'Choose an armor model',
+      options: {
+        Dreadnaught: { changes: [armorWeapon('Force Demolisher', '1d10', 'O', { property: ['R'], attackNote: 'reach', ...better('2d6') })] },
+        Guardian: { changes: [armorWeapon('Thunder Pulse', '1d8', 'T', better('1d10'))] },
+        Infiltrator: { changes: [armorWeapon('Lightning Launcher', '1d6', 'L', { ...LAUNCHER, ...better('2d6') }), walkPlus(5)] },
+      },
+    },
+  },
   // Storm Soul options (picked through the feature's options)
   'desert|barbarian|storm herald|xge|6|xge': { entryData: { resist: ['fire'] } },
   'sea|barbarian|storm herald|xge|6|xge': { entryData: { resist: ['lightning'] }, changes: [{ key: 'system.attributes.movement.swim', mode: 'UPGRADE', value: 30 }] },
@@ -415,7 +508,7 @@ export function subclassOverrideKey(name: string, className: string, scShort: st
 export function withOverride(foundry: Any | undefined, ov: Override | undefined, name: string): Any | undefined {
   if (!ov) return foundry;
   const own = { transfer: true, changes: ov.changes ?? [] };
-  const more = { _choose: ov.choose, _bySpellOption: ov.bySpellOption, _later: ov.later };
+  const more = { _choose: ov.choose, _bySpellOption: ov.bySpellOption, _later: ov.later, _entryNeeds: ov.entryNeeds };
   if (ov.replace || !foundry) return { name: foundry?.name ?? name, entryData: ov.entryData, effects: [own], ...more };
   const entryData: Any = { ...(foundry.entryData ?? {}) };
   for (const [k, v] of Object.entries(ov.entryData ?? {})) entryData[k] = Array.isArray(v) ? mergeBlocks(entryData[k], v) : v;

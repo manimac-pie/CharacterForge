@@ -7,6 +7,7 @@ import type { PocketDesign } from '../../io/pocket';
 import { leftToChoose } from '../choiceProgress';
 import { useApp } from '../context';
 import { focusChoice } from '../focus';
+import { MoreLabel } from '../MoreLabel';
 import { PortraitArt } from '../Portrait';
 
 /** The pocket booklet download is hidden for now; set to true to bring it back. */
@@ -362,7 +363,7 @@ export function ReviewStep() {
           {s.applied.length > 0 && (
             <details className="more">
               <summary>
-                <b>Applied automatically</b> <span className="muted small">({s.applied.length} effects from the book data)</span>
+                <MoreLabel more="Applied automatically" less="Applied automatically" /> <span className="muted small">({s.applied.length} effects from the book data)</span>
               </summary>
               <ul className="small">
                 {s.applied.map((x, i) => (

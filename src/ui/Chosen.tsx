@@ -9,19 +9,21 @@ export interface Fact {
 
 /**
  * Anything the character has chosen (class, background, species, subclass), always in the same layout: the picture on the
- * left, and on the right the book, the name with Change beside it, the facts between two rules, then the text.
+ * left, and on the right the book, the name with "Change class" beside it, the facts between two rules, then the text.
  */
-export function Chosen({ pic, aside, eyebrow, name, tagline, onChange, facts = [], part, children }: {
+export function Chosen({ pic, control, eyebrow, name, noun, tagline, onChange, facts = [], part, children }: {
   /** Its picture; the layout does without when there is none or it can't be loaded. */
   pic?: SubclassPic;
-  /** Under the picture (the class's level). */
-  aside?: ReactNode;
+  /** Set beside the name, or above the picture on narrow screens (the class's level). */
+  control?: ReactNode;
   eyebrow?: ReactNode;
   name: string;
+  /** What it is, for its button: "Change class". */
+  noun: string;
   tagline?: string;
   onChange: () => void;
   facts?: Fact[];
-  /** Part of another page (the subclass): a smaller name. */
+  /** Part of another page (the subclass): a smaller name, and a smaller picture on the right that the text runs around. */
   part?: boolean;
   children?: ReactNode;
 }) {
@@ -29,23 +31,21 @@ export function Chosen({ pic, aside, eyebrow, name, tagline, onChange, facts = [
   const picture = pic && pic.art.url !== failed ? pic : undefined;
   return (
     <div className={`chz ${part ? 'part' : ''} ${picture ? '' : 'noart'}`}>
-      {(picture || aside) && (
+      {control && <div className="chz-ctl">{control}</div>}
+      {picture && (
         <div className="chz-l">
-          {picture && (
-            <div className="chz-pic">
-              <Pic pic={picture} onFail={() => setFailed(picture.art.url)} />
-            </div>
-          )}
-          {picture?.art.credit && <div className="chz-credit">Art: {picture.art.credit}</div>}
-          {aside}
+          <div className="chz-pic">
+            <Pic pic={picture} onFail={() => setFailed(picture.art.url)} />
+          </div>
+          {picture.art.credit && <div className="chz-credit">Art: {picture.art.credit}</div>}
         </div>
       )}
       <div className="chz-r">
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <div className="chz-hd">
           <h2>{name}</h2>
-          <button className="link" onClick={onChange}>
-            Change
+          <button className="btn secondary sm" onClick={onChange}>
+            Change {noun}
           </button>
         </div>
         {tagline && <p className="chz-tl">{tagline}</p>}

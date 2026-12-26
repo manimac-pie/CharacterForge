@@ -8,6 +8,7 @@ import { refEntity } from '../data/featureRefs';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
 import type { Any } from '../data/util';
+import { MoreLabel } from './MoreLabel';
 import { openTerm, termEntity } from './terms';
 
 /**
@@ -296,7 +297,7 @@ export function Lore({ fluff, view, max = 2 }: { fluff?: Any; view?: DataView; m
             <InlineText text={p} view={view} />
           </p>
         ))}
-        {(paras.length > max || fluff.entries.some((x: any) => x?.name)) && <span className="collapse-btn">Read more</span>}
+        {(paras.length > max || fluff.entries.some((x: any) => x?.name)) && <MoreLabel more="Read more" less="Read less" />}
       </summary>
       <div className="entries">
         {paras.slice(max).map((p, i) => (

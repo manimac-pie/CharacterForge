@@ -7,12 +7,12 @@ import { defaultSettings } from '../model/settings';
 import { carryLine } from '../rules/carry';
 import { type Sheet, featureLabel } from '../rules/derive';
 import { shortNames } from '../rules/speciesUnlocks';
-import { limitedLines } from '../rules/uses';
 import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
 import { pdfSafe } from './pdfText';
 import { addReferencePages } from './pdfReference';
+import { type Tracker, drawTrackers, trackersHeight, trackersOf } from './pdfTrackers';
 
 const ATTACHMENT_NAME = 'character.json';
 const INFO_KEY = 'CharacterForgeData';
@@ -21,22 +21,48 @@ export { pdfSafe };
 
 /** Largest font size (4.5–8pt) at which the wrapped text fits the box. */
 export function fitFontSize(font: PDFFont, text: string, width: number, height: number, max = 8, min = 4.5): number {
-  for (let size = max; size > min; size -= 0.5) {
-    let lines = 0;
-    for (const para of text.split('\n')) {
-      let line = '';
-      lines++;
-      for (const word of para.split(' ')) {
-        const next = line ? `${line} ${word}` : word;
-        if (font.widthOfTextAtSize(next, size) > width && line) {
-          lines++;
-          line = word;
-        } else line = next;
-      }
-    }
-    if (lines * size * 1.35 <= height) return size;
-  }
+  for (let size = max; size > min; size -= 0.5) if (textHeight(font, text, width, size) <= height) return size;
   return min;
+}
+
+/** How high the wrapped text is at this font size. */
+function textHeight(font: PDFFont, text: string, width: number, size: number, leading = 1.35): number {
+  let lines = 0;
+  for (const para of text.split('\n')) {
+    let line = '';
+    lines++;
+    for (const word of para.split(' ')) {
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) > width && line) {
+        lines++;
+        line = word;
+      } else line = next;
+    }
+  }
+  return lines * size * leading;
+}
+
+/**
+ * How the Features & Traits box is shared: what's counted in play on top, with empty lines for what's gained later, and the
+ * names under it. Everything gets the largest size at which it fits, with fewer empty lines when it's tight; what doesn't
+ * fit even at the smallest goes to the second page.
+ */
+export function shareBox(trackers: Tracker[], blocks: string[], width: number, height: number, bold: PDFFont, font: PDFFont) {
+  const list = [...trackers];
+  const text = [...blocks];
+  const later: string[] = [];
+  const rule = 6;
+  const top = (size: number, spare: number) => trackersHeight(list, spare, width, bold, font, size) + rule;
+  const room = (size: number, spare: number) => top(size, spare) + (text.length ? textHeight(font, pdfSafe(text.join('\n\n')), width - 4, size, 1.2) + 4 : 0) <= height;
+  for (;;) {
+    for (const [spare, least] of [[3, 7], [2, 7], [1, 6]]) for (let size = 8; size >= least; size -= 0.25) if (room(size, spare)) return { size, spare, trackers: list, text, later, below: top(size, spare) };
+    // The longest lists of names first: their full text is in the pages after the sheet anyway.
+    if (text.length > 1) later.unshift(text.pop()!);
+    else if (list.length) {
+      const t = list.pop()!;
+      later.unshift(`${t.name}: ${[t.boxes && `${t.boxes}x`, t.small].filter(Boolean).join(', ')}`);
+    } else return { size: 6, spare: 0, trackers: list, text, later, below: 0 };
+  }
 }
 
 async function fetchTemplate(): Promise<ArrayBuffer> {
@@ -54,7 +80,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   const doc = await PDFDocument.load(template ?? (await fetchTemplate()));
   const form = doc.getForm();
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const text = (name: string, v: string | number | undefined) => {
+  const text = (name: string, v: string | number | undefined, given?: number) => {
     try {
       const field = form.getTextField(name);
       const value = pdfSafe(String(v ?? ''));
@@ -63,7 +89,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
         const widgets = field.acroField.getWidgets();
         const rect = widgets[0]?.getRectangle();
         if (rect) {
-          const size = fitFontSize(font, value, rect.width - 4, rect.height - 4);
+          const size = given ?? fitFontSize(font, value, rect.width - 4, rect.height - 4);
           // The sheet's fields have no font size of their own (setFontSize() would throw), so write the DA directly.
           const da = `/Helv ${size} Tf 0 g`;
           field.acroField.setDefaultAppearance(da);
@@ -130,7 +156,6 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   const attackLines: string[] = [];
   for (const a of sheet.attacks.slice(3)) attackLines.push(`${a.name}: ${a.bonus}, ${a.damage}${a.notes ? ` (${a.notes})` : ''}`);
   for (const a of sheet.attacks.slice(0, 3)) if (a.notes) attackLines.push(`${a.name}: ${a.notes}`);
-  attackLines.push(...limitedLines(sheet.limited));
   if (sheet.pact) attackLines.push(`Pact Magic: ${sheet.pact.count} slot${sheet.pact.count > 1 ? 's' : ''} of level ${sheet.pact.level} (short rest)`);
   for (const sc of sheet.spellcasting) attackLines.push(`${sc.name} spells: DC ${sc.dc}, attack ${signed(sc.attack)} (${sc.ability.toUpperCase()})`);
   text(TEXT_BLOCKS.attacks, attackLines.join('\n'));
@@ -163,7 +188,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   text(TEXT_BLOCKS.bonds, d.bonds);
   text(TEXT_BLOCKS.flaws, d.flaws);
 
-  // Features: page 1 gets class & species features; page 2 gets feats and overflow
+  // Features & Traits: what's counted in play first (Lay on Hands, Channel Divinity, Luck Points), then every name
   const traitLines: string[] = [];
   const groups = new Map<string, string[]>();
   for (const f of sheet.features) {
@@ -171,19 +196,32 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     const key = /^\D+ \d+$/.test(f.source) ? f.source.replace(/ \d+$/, '') : f.source;
     groups.set(key, [...(groups.get(key) ?? []), featureLabel(sheet, f)]);
   }
+  traitLines.push([sheet.darkvision ? `Darkvision ${sheet.darkvision} ft.` : '', ...sheet.senses.map((x) => `${x}.`), `Size: ${sheet.size}.`, sheet.speed.includes(',') ? `Speed: ${sheet.speed}.` : ''].filter(Boolean).join(' '));
+  const { resist, immune, conditionImmune } = sheet.defenses;
+  const defenses = [resist.length && `Resistances: ${resist.join(', ')}`, immune.length && `Immunities: ${immune.join(', ')}`, conditionImmune.length && `Condition immunities: ${conditionImmune.join(', ')}`].filter(Boolean);
+  if (defenses.length) traitLines.push(defenses.join('\n'));
+  if (sheet.feats.length) traitLines.push(`Feats: ${sheet.feats.map((f) => f.name).join(', ')}`);
   for (const [k, names] of groups) {
     traitLines.push(`${k}: ${shortNames(names).join(', ')}`);
     // Species spells that come later, in short: "Fiendish Legacy (Infernal): Hellish Rebuke (once per Long Rest without a spell slot)"
     if (k === 'Species') for (const l of sheet.speciesNotes.spellLines) traitLines.push(`${l.trait}: ${l.text}`);
   }
-  traitLines.unshift([sheet.darkvision ? `Darkvision ${sheet.darkvision} ft.` : '', ...sheet.senses.map((x) => `${x}.`), `Size: ${sheet.size}.`, sheet.speed.includes(',') ? `Speed: ${sheet.speed}.` : ''].filter(Boolean).join(' '));
-  text(TEXT_BLOCKS.features, traitLines.join('\n\n'));
-
   const page2: string[] = [];
-  if (sheet.feats.length) page2.push(`Feats: ${sheet.feats.map((f) => f.name).join(', ')}`);
-  if (sheet.defenses.resist.length) page2.push(`Resistances: ${sheet.defenses.resist.join(', ')}`);
-  if (sheet.defenses.immune.length) page2.push(`Immunities: ${sheet.defenses.immune.join(', ')}`);
-  if (sheet.defenses.conditionImmune.length) page2.push(`Condition immunities: ${sheet.defenses.conditionImmune.join(', ')}`);
+  try {
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const widget = form.getTextField(TEXT_BLOCKS.features).acroField.getWidgets()[0];
+    const r = widget.getRectangle();
+    const box = shareBox(trackersOf(sheet), traitLines, r.width - 4, r.height - 2, bold, font);
+    if (box.below) {
+      const page = doc.getPage(0);
+      drawTrackers(page, form, box.trackers, box.spare, { x: r.x + 1, y: r.y + r.height - 1, width: r.width - 4 }, bold, font, box.size);
+      widget.setRectangle({ ...r, height: r.height - box.below });
+    }
+    text(TEXT_BLOCKS.features, box.text.join('\n\n'), box.size);
+    page2.push(...box.later);
+  } catch {
+    // A template without this box
+  }
 
   // Details page
   text(TEXT_BLOCKS.age, d.age);

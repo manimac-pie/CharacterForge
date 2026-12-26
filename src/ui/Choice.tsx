@@ -1,16 +1,17 @@
-import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import { beastLine } from '../data/beasts';
 import { masteryEntries, weaponLine } from '../data/itemText';
 import { stripTags } from '../data/tags';
+import type { DataView } from '../data/view';
 import { ABILITY_NAMES, type Ability, type Any, titleCase } from '../data/util';
 import { type ChoiceSpec, type Option, picksNeeded } from '../rules/types';
-import { assignAbility, increaseState, isIncrease, shownSpecs } from './choiceProgress';
+import { baseType, preferredSource } from '../rules/universe';
+import { assignAbility, increaseState, isIncrease, isLongList, isTabbed, shownSpecs } from './choiceProgress';
 import { useApp } from './context';
 import { Entries } from './Entries';
 import { MoreLabel } from './MoreLabel';
 import { useOpen } from './useOpen';
 
-const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item', 'beast']);
 const isPhone = () => window.matchMedia('(max-width: 820px)').matches;
 
 /** "2 to choose", or "✓ Close" once finished, at the end of an open choice's heading line. */
@@ -64,14 +65,16 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
   const over = Math.max(0, validCount - spec.count); // e.g. after lowering your level
   const wrong = spec.options.some((o) => o.problem && value.includes(o.value));
   const done = !over && !wrong && validCount >= picksNeeded(spec);
-  const [open, setOpen] = useOpen(done, [spec.id]);
-  const big = BIG_KINDS.has(spec.kind ?? '') || spec.options.length > 30;
+  const [open, setOpen, picked] = useOpen(done && !invalid.length && validCount > 0, [spec.id]);
+  const big = isLongList(spec);
+  const tabbed = isTabbed(spec);
   const chosenLabels = spec.options.filter((o) => value.includes(o.value)).map((o) => o.label);
 
-  if (embedded && !open && !invalid.length) return <ChosenSummary spec={spec} value={value} onChange={() => setOpen(true)} />;
-  if (!open && !invalid.length) return <ClosedChoice spec={spec} text={chosenLabels.join(', ')} onChange={() => setOpen(true)} />;
+  if (embedded && !open) return <ChosenSummary spec={spec} value={value} onChange={() => setOpen(true)} />;
+  if (!open) return <ClosedChoice spec={spec} text={chosenLabels.join(', ')} onChange={() => setOpen(true)} />;
 
   const toggle = (v: string) => {
+    picked();
     if (spec.count === 1) {
       setChoice(spec.id, value[0] === v ? [] : [v]);
       return;
@@ -81,13 +84,16 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
   };
 
   return (
-    <div className={`choice ${done ? '' : 'need'} ${embedded ? 'embedded' : ''}`} data-choice={spec.id}>
+    <div className={`choice ${done ? '' : 'need'} ${embedded ? 'embedded' : ''} ${tabbed ? 'tabbed' : ''}`} data-choice={spec.id}>
       <div className={embedded ? 'subq' : 'q'}>
         {spec.label}
-        <ChoiceCount done={done} left={picksNeeded(spec) - validCount} optional={spec.optional} onClose={() => setOpen(false)} />
+        {tabbed && <span className="mine">{chosenLabels.join(', ')}</span>}
+        {(validCount > 0 || !done) && <ChoiceCount done={done} left={picksNeeded(spec) - validCount} optional={spec.optional} onClose={() => setOpen(false)} />}
       </div>
-      <ChoiceProblems spec={spec} value={value} />
-      {big ? (
+      <ChoiceProblems spec={spec} value={value} onFix={picked} />
+      {tabbed ? (
+        <TabbedChoice spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
+      ) : big ? (
         <BigList spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
       ) : (
         <ChipChoice spec={spec} value={value} toggle={toggle} full={validCount >= spec.count} />
@@ -97,8 +103,12 @@ function ListChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }
 }
 
 /** Picks that no longer fit: not offered any more, or more than you can have. */
-export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: string[] }) {
+export function ChoiceProblems({ spec, value, onFix }: { spec: ChoiceSpec; value: string[]; onFix?: () => void }) {
   const { setChoice } = useApp();
+  const keep = (fits: (v: string) => boolean) => {
+    setChoice(spec.id, value.filter(fits));
+    onFix?.();
+  };
   const invalid = value.filter((v) => v && !spec.options.some((o) => o.value === v));
   const over = spec.weights ? 0 : Math.max(0, value.length - invalid.length - spec.count);
   const wrong = spec.options.filter((o) => o.problem && value.includes(o.value));
@@ -107,7 +117,7 @@ export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: strin
       {wrong.map((o) => (
         <div key={o.value} className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
           {o.problem}{' '}
-          <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => v !== o.value))}>
+          <button className="link" onClick={() => keep((v) => v !== o.value)}>
             Remove
           </button>
         </div>
@@ -115,7 +125,7 @@ export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: strin
       {invalid.length > 0 && (
         <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
           Not available any more at your level or with your settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
-          <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => !invalid.includes(v)))}>
+          <button className="link" onClick={() => keep((v) => !invalid.includes(v))}>
             Remove
           </button>
         </div>
@@ -189,13 +199,33 @@ function ChosenText({ text, ...frame }: { id: string; text: string; onChange: ()
   );
 }
 
+const TOOL_KINDS: Record<string, string> = { AT: "Artisan's Tools", T: 'Other Tools', GS: 'Gaming Sets', INS: 'Instruments' };
+
+/** A tool by name, as the edition's own book has it. */
+function findTool(view: DataView, name: string): Any | undefined {
+  const hits = view.data.items.filter((i) => TOOL_KINDS[baseType(i.type)] && i.name.toLowerCase() === name);
+  const pref = preferredSource(view);
+  return hits.find((i) => i.source === pref) ?? hits.find(view.allowed) ?? hits[0];
+}
+
+/** The 2024 books list a tool's ability first in its text ("Ability: Dexterity"); the rest is what it does. */
+function toolText(view: DataView, tool: Any): { ability?: string; entries?: Any[] } {
+  const [list, ...more] = tool.entries ?? [];
+  const ability = list?.items?.find?.((i: Any) => i?.name === 'Ability:')?.entries?.[0];
+  if (typeof ability === 'string') return { ability, entries: [{ ...list, items: list.items.filter((i: Any) => i.name !== 'Ability:') }, ...more] };
+  if (tool.entries) return { entries: tool.entries };
+  // Most 2014 tools have no text of their own, only their kind does.
+  const kind = view.data.itemTypes.find((t) => t.abbreviation === baseType(tool.type) && t.source === (tool.type.split('|')[1] ?? 'PHB'));
+  return { entries: kind?.entries?.flatMap((e: Any) => e.entries ?? e) };
+}
+
 const isSkillSpec = (spec: ChoiceSpec) => ['skill', 'expertise'].includes(spec.profCat ?? spec.kind ?? '');
 
 /** Book text for an option: its own entity, or a skill / language / tool looked up by name. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: string; entries?: any; e?: any } | undefined {
-  const { view, char } = useApp();
-  const pref = char.settings.edition === '2024' ? 'XPHB' : 'PHB';
+  const { view } = useApp();
+  const pref = preferredSource(view);
   return (o: Option) => {
     const e = o.entity;
     if (e?.weaponCategory) {
@@ -211,15 +241,16 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
     const cat = spec.profCat ?? spec.kind;
     if (cat === 'skill' || cat === 'expertise' || cat === 'mixed') {
       const sk = byName(view.data.skills ?? []);
-      if (sk) return { name: sk.name, meta: `Skill · ${String(sk.ability).toUpperCase()}`, entries: sk.entries };
+      if (sk) return { name: sk.name, meta: `Skill · ${ABILITY_NAMES[sk.ability as Ability]}`, entries: sk.entries };
     }
     if (cat === 'language' || cat === 'mixed') {
       const l = byName(view.languages);
       if (l) return { name: l.name, meta: [l.type && `${titleCase(l.type)} language`, l.typicalSpeakers?.length && `Typical speakers: ${stripTags(l.typicalSpeakers.join(', '))}`, l.script && `Script: ${l.script}`].filter(Boolean).join(' · '), entries: l.entries };
     }
     if (cat === 'tool' || cat === 'mixed') {
-      const t = byName(view.data.items ?? []);
-      if (t?.entries) return { name: t.name, meta: 'Tool', entries: t.entries };
+      const t = findTool(view, name);
+      const text = t && toolText(view, t);
+      if (t && text?.entries) return { name: t.name, meta: ['Tool', text.ability].filter(Boolean).join(' · '), entries: text.entries };
     }
     return undefined;
   };
@@ -244,17 +275,51 @@ function OptionInfo({ info, chosen, under }: { info: ReturnType<ReturnType<typeo
   );
 }
 
+/** The ability a skill or tool uses ("DEX"). */
+function abilityOf(view: DataView, spec: ChoiceSpec, o: Option): string | undefined {
+  const cat = spec.profCat ?? spec.kind;
+  const name = o.label.replace(/\s*\(.*\)$/, '').toLowerCase();
+  const skill = cat === 'language' || cat === 'tool' ? undefined : (view.data.skills ?? []).find((x: Any) => String(x.name).toLowerCase() === name);
+  if (skill) return String(skill.ability).toUpperCase();
+  const tool = cat === 'mixed' || cat === 'tool' ? findTool(view, name) : undefined;
+  return tool && toolText(view, tool).ability?.slice(0, 3).toUpperCase();
+}
+
+/** Is this something you already have from elsewhere? Then where it's from, if that's known ("already proficient · Paladin"). */
+function hadFrom(o: Option, on: boolean): { from?: string } | undefined {
+  const m = !on && o.disabled ? /^already (?:proficient|chosen)(?: · (.+))?$/.exec(o.detail ?? '') : null;
+  return m ? { from: m[1] } : undefined;
+}
+
+/** One option to tick. What you already have from elsewhere is ticked in gray, with where it's from. */
+function Chip({ o, on, full, looking, ability, note, onPick, onLook }: { o: Option; on: boolean; full: boolean; looking?: boolean; ability?: string; note?: boolean; onPick: () => void; onLook: () => void }) {
+  const off = !on && (o.disabled || full);
+  const had = hadFrom(o, on);
+  return (
+    <button
+      className={`chip ${on ? 'on' : ''} ${off ? 'off' : ''} ${had ? 'had' : ''} ${looking ? 'focus' : ''}`}
+      aria-disabled={off || undefined}
+      aria-pressed={on}
+      onFocus={onLook}
+      onClick={() => {
+        onLook();
+        if (!off) onPick();
+      }}
+      title={o.detail}
+    >
+      {o.label}
+      {had ? had.from && <i>{had.from}</i> : ability && <span className="ab">{ability}</span>}
+      {!had && note && o.detail && <small>{o.detail}</small>}
+    </button>
+  );
+}
+
 /** Short choices: chips pick; clicking (or tabbing to) a chip shows its book text in a card below (skills show their ability instead). */
 function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
   const { view } = useApp();
   const infoOf = useOptionInfo(spec);
   // Skills need no description: the chip shows the skill's ability instead (Intimidation CHA).
   const skills = isSkillSpec(spec);
-  const abilityOf = (o: Option) => {
-    const n = o.label.replace(/\s*\(.*\)$/, '').toLowerCase();
-    const sk = (view.data.skills ?? []).find((x: Any) => String(x.name).toLowerCase() === n);
-    return sk?.ability ? String(sk.ability).toUpperCase() : undefined;
-  };
   const hasInfo = useMemo(() => !skills && spec.options.some((o) => infoOf(o)), [spec.options]); // eslint-disable-line react-hooks/exhaustive-deps
   const [focus, setFocus] = useState<string | undefined>();
   const shown = spec.options.find((o) => o.value === (focus ?? value[value.length - 1]));
@@ -264,28 +329,19 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
   return (
     <>
       <div className={`chips ${spec.count === 1 ? 'one' : ''}`}>
-        {listed.map((o) => {
-          const on = value.includes(o.value);
-          const off = !on && (o.disabled || (spec.count > 1 && full));
-          return (
-            <button
-              key={o.value}
-              className={`chip ${on ? 'on' : ''} ${off ? 'off' : ''} ${hasInfo && shown?.value === o.value ? 'focus' : ''}`}
-              aria-disabled={off || undefined}
-              aria-pressed={on}
-              onFocus={() => hasInfo && setFocus(o.value)}
-              onClick={() => {
-                setFocus(o.value);
-                if (!off) toggle(o.value);
-              }}
-              title={o.detail}
-            >
-              {o.label}
-              {skills && abilityOf(o) ? <span className="ab">{abilityOf(o)}</span> : o.detail && <small>{o.detail}</small>}
-              {skills && spec.upgrade && o.detail && <small>{o.detail}</small>}
-            </button>
-          );
-        })}
+        {listed.map((o) => (
+          <Chip
+            key={o.value}
+            o={o}
+            on={value.includes(o.value)}
+            full={spec.count > 1 && full}
+            looking={hasInfo && shown?.value === o.value}
+            ability={skills ? abilityOf(view, spec, o) : undefined}
+            note={!skills || !!spec.upgrade}
+            onPick={() => toggle(o.value)}
+            onLook={() => setFocus(o.value)}
+          />
+        ))}
       </div>
       {hasInfo && info && (
         <div className="opt-info entries">
@@ -303,7 +359,7 @@ function ChipChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: st
 function AbilityChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolean }) {
   const { char, setChoice } = useApp();
   const { modes, chosen, mode, inc, picks, have, need, done } = increaseState(spec, char.choices);
-  const [open, setOpen] = useOpen(done, inc ? [spec.id, inc.id] : [spec.id]);
+  const [open, setOpen, picked] = useOpen(done, inc ? [spec.id, inc.id] : [spec.id]);
   const nameOf = (a: string) => ABILITY_NAMES[a as Ability] ?? a;
 
   if (!open) {
@@ -315,12 +371,14 @@ function AbilityChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
     setChoice(spec.id, [o.value]);
     // Keep the abilities already picked, as far as they fit the new amounts.
     const to = o.increase;
-    if (to && !to.all) setChoice(to.id, (char.choices[to.id] ?? []).filter((a) => to.from.includes(a)).slice(0, to.weights.length));
+    if (!to || to.all) picked();
+    else setChoice(to.id, (char.choices[to.id] ?? []).filter((a) => to.from.includes(a)).slice(0, to.weights.length));
   };
   const setPicks = (next: string[]) => {
     if (!inc) return;
     if (modes && !chosen && mode) setChoice(spec.id, [mode.value]);
     setChoice(inc.id, next);
+    picked();
   };
 
   return (
@@ -369,6 +427,112 @@ function AbilityChoice({ spec, embedded }: { spec: ChoiceSpec; embedded?: boolea
   );
 }
 
+/**
+ * A long list of skills, tools or languages: a tab per kind over a short grid, and the text of the one you're reading below.
+ * Every tab takes the room of the longest one, and the text that of the longest text, so nothing moves while you choose.
+ */
+function TabbedChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
+  const { view } = useApp();
+  const infoOf = useOptionInfo(spec);
+  const { tabs, longest, abilities } = useMemo(() => {
+    const kindOf = (o: Option) => {
+      const cat = spec.profCat === 'mixed' ? o.value.split(':')[0] : (spec.profCat ?? spec.kind);
+      if (cat === 'skill') return 'Skills';
+      if (cat !== 'tool') return 'Languages';
+      return TOOL_KINDS[baseType(findTool(view, o.label.toLowerCase())?.type)] ?? TOOL_KINDS.T;
+    };
+    const size = (o: Option) => JSON.stringify(infoOf(o)?.entries ?? '').length;
+    return {
+      tabs: ['Skills', ...Object.values(TOOL_KINDS), 'Languages'].map((name) => ({ name, options: spec.options.filter((o) => kindOf(o) === name) })).filter((t) => t.options.length),
+      longest: spec.options.reduce((a, b) => (size(b) > size(a) ? b : a)),
+      abilities: new Map(spec.options.map((o) => [o.value, abilityOf(view, spec, o)])),
+    };
+  }, [spec.options]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [q, setQ] = useState('');
+  const [look, setLook] = useState<string | undefined>();
+  const shown = spec.options.find((o) => o.value === (look ?? value.find((v) => spec.options.some((x) => x.value === v)))) ?? tabs[0].options[0];
+  const [tab, setTab] = useState(() => tabs.find((t) => t.options.includes(shown))?.name);
+  const current = tabs.find((t) => t.name === tab) ?? tabs[0];
+  const found = q.trim() ? spec.options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase())) : undefined;
+
+  const openTab = (t: (typeof tabs)[number]) => {
+    setTab(t.name);
+    setQ('');
+    setLook((t.options.find((o) => value.includes(o.value)) ?? t.options[0]).value);
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = (tabs.indexOf(current) + step + tabs.length) % tabs.length;
+    openTab(tabs[i]);
+    (e.currentTarget.children[i] as HTMLElement).focus();
+  };
+  const grid = (options: Option[]) => (
+    <div className={`chips cols ${spec.count === 1 ? 'one' : ''}`}>
+      {options.map((o) => (
+        <Chip
+          key={o.value}
+          o={o}
+          on={value.includes(o.value)}
+          full={spec.count > 1 && full}
+          looking={shown.value === o.value}
+          ability={abilities.get(o.value)}
+          onPick={() => toggle(o.value)}
+          onLook={() => setLook(o.value)}
+        />
+      ))}
+    </div>
+  );
+  const text = (o: Option) => {
+    const info = infoOf(o);
+    return (
+      <>
+        <div>
+          <h4>{info?.name ?? o.label}</h4>
+          <p className="xs muted">{[info?.meta, o.disabled && !value.includes(o.value) && o.detail].filter(Boolean).join(' · ')}</p>
+        </div>
+        <div>{info?.entries && <Entries entries={info.entries} view={view} />}</div>
+      </>
+    );
+  };
+  return (
+    <>
+      <div className="tb-bar">
+        {tabs.length > 1 && (
+          <div className="tabs" role="tablist" onKeyDown={onKey}>
+            {tabs.map((t) => {
+              const n = t.options.filter((o) => value.includes(o.value)).length;
+              const on = !found && t === current;
+              return (
+                <button key={t.name} role="tab" aria-selected={on} tabIndex={t === current ? 0 : -1} className={on ? 'on' : ''} onClick={() => openTab(t)}>
+                  {t.name}
+                  {n ? <b aria-label={`${n} chosen`}>{n}</b> : <small>{t.options.length}</small>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <input placeholder="Search…" aria-label={`Search: ${spec.label}`} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="tb-panes">
+        {tabs.map((t) => (
+          <div key={t.name} role={tabs.length > 1 ? 'tabpanel' : undefined} aria-label={t.name} className={`${found || t !== current ? 'away' : ''} ${t.options.length > 30 ? 'long' : ''}`}>
+            {grid(t.options)}
+          </div>
+        ))}
+        {found && <div className="found">{found.length ? grid(found) : <p className="muted">No matches</p>}</div>}
+      </div>
+      <div className="tb-info">
+        <div className="entries">{text(shown)}</div>
+        <div className="entries away" aria-hidden="true">
+          {text(longest)}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
   const infoOf = useOptionInfo(spec);
   const [q, setQ] = useState('');
@@ -404,14 +568,15 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
             {list.map((o) => {
               const on = value.includes(o.value);
               const warn = o.detail?.startsWith('Requires');
+              const had = hadFrom(o, on);
               return (
                 <Fragment key={o.value}>
                   <li
-                    className={`${on ? 'sel' : ''} ${shown?.value === o.value ? 'focus' : ''} ${warn ? 'warnopt' : ''}`}
+                    className={`${on ? 'sel' : ''} ${shown?.value === o.value ? 'focus' : ''} ${warn ? 'warnopt' : ''} ${had ? 'had' : ''}`}
                     onClick={() => setFocus(focus?.value === o.value && isPhone() ? undefined : o)}
                     onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setFocus(o))}
                     tabIndex={0}
-                    title="Show its description"
+                    title={had ? o.detail : 'Show its description'}
                   >
                     <input
                       type={spec.count === 1 ? 'radio' : 'checkbox'}
@@ -422,7 +587,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
                       aria-label={`Choose ${o.label}`}
                     />
                     <span className="nm">{o.label}</span>
-                    {o.detail && <span className="d">{o.detail}</span>}
+                    {o.detail && <span className="d">{had?.from ? <i>{had.from}</i> : o.detail}</span>}
                   </li>
                   {focus?.value === o.value && (
                     <li className="inline-desc entries" aria-live="polite">

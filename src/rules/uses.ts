@@ -9,7 +9,10 @@ import { ABILITY_NAMES, type Ability, type Any, escapeRegExp } from '../data/uti
 import { type ClassResource, resourceLine } from './resources';
 import type { FeatureEntry } from './types';
 
-export type LimitedUse = Pick<ClassResource, 'name' | 'count' | 'unit' | 'recovery' | 'note'>;
+export type LimitedUse = Pick<ClassResource, 'name' | 'count' | 'unit' | 'recovery' | 'note'> & {
+  /** For a spell you can cast for free: the feature or feat that lets you. */
+  from?: string;
+};
 
 export interface UsesEnv {
   mod: (a: Ability) => number;
@@ -59,6 +62,9 @@ const POOLS: Record<string, (e: UsesEnv) => Pool | undefined> = {
   'master of runes': () => undefined,
   'feat lucky|phb': () => ({ name: 'Luck Points', count: 3, unit: 'points', recovery: LONG }),
   'feat lucky|xphb': (e) => ({ name: 'Luck Points', count: e.pb, unit: 'points', recovery: LONG }),
+  // Battle Medic uses up a Healer's Kit, which has ten uses.
+  'feat healer|xphb': () => ({ name: 'Battle Medic', count: 10, recovery: "with a new Healer's Kit" }),
+  'feat healer|phb': () => ({ name: "Healer's Kit (Healer)", count: 10, recovery: "with a new Healer's Kit" }),
   'feat metamagic adept': () => ({ name: 'Sorcery Points (Metamagic Adept)', count: 2, unit: 'points', note: 'only for Metamagic', recovery: LONG }),
   'feat potent dragonmark': () => ({ count: 1, note: 'extra slot for dragonmark spells', recovery: EITHER }),
   'feat cartomancer': () => ({ name: 'Hidden Ace', count: 1, recovery: LONG }),
@@ -260,7 +266,7 @@ export function limitedUses(o: UsesOptions): LimitedUse[] {
       if (about.length && !about.some((t) => /\bcast/i.test(t))) return [];
       const text = about.flatMap((t) => t.split(/(?<=[.!?])\s+/)).find((s) => /\bcast\b/i.test(s) && orNote(s));
       const free = about.some((t) => /\bonce using a warlock spell slot\b/i.test(t)) ? 'with a spell slot' : FREE;
-      return [{ name: spells.join(' or '), count: c.count, unit: 'uses', recovery: c.rest === 'short' ? EITHER : LONG, note: [free, text && orNote(text)].filter(Boolean).join(', ') }];
+      return [{ name: spells.join(' or '), count: c.count, unit: 'uses', recovery: c.rest === 'short' ? EITHER : LONG, note: [free, text && orNote(text)].filter(Boolean).join(', '), from: c.from }];
     }),
   );
   return [...o.resources.filter((r) => !r.sharedWith), ...out, ...casts.filter((c, i) => casts.findIndex((x) => x.name === c.name) === i)];

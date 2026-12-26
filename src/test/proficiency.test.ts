@@ -27,6 +27,25 @@ describe.runIf(process.env.INTEGRATION)('proficiencies do not stack', () => {
     expect(s.analysis.specs.find((x) => x.id === id)!.options.filter((o) => o.problem).map((o) => o.value)).toEqual(['arcana']);
   });
 
+  it('offers the skills and tools of the books that are turned on, each once', async () => {
+    const data = await realData();
+    const listed = (sources: string[]) => {
+      const settings = { ...defaultSettings('2024'), sources };
+      const c = newCharacter(settings);
+      c.background = 'Charlatan|XPHB';
+      return derive(c, makeView(data, settings)).analysis.specs.find((s) => s.profCat === 'mixed')!.options;
+    };
+    const own = listed(['XPHB']).map((o) => o.label);
+    expect(own.length).toBe(18 + 37);
+    expect(own).toEqual(expect.arrayContaining(['Stealth', "Smith's Tools", 'Playing Cards', 'Lute']));
+    expect(own.filter((l) => /\(|Zulkoon|Playing Card Set/.test(l))).toEqual([]);
+    const both = listed(['XPHB', 'PHB', 'SCAG']).map((o) => o.label);
+    expect(both).toContain('Zulkoon');
+    expect(both).not.toContain('Playing Card Set');
+    expect(new Set(both).size).toBe(both.length);
+    expect(listed(['XPHB']).find((o) => o.label === 'Forgery Kit')?.detail).toBe('already proficient · Charlatan');
+  });
+
   it('Expertise only on proficient skills, once each', async () => {
     const data = await realData();
     const settings = defaultSettings('2024');

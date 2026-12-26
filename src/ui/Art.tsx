@@ -93,6 +93,46 @@ export function paintedPart(img: HTMLImageElement, url: string): PaintedPart {
   return part;
 }
 
+const framedCache = new Map<string, PaintedPart>();
+export const framedPartOf = (url: string) => framedCache.get(url);
+/**
+ * The same for a subclass picture, where a shield or cloak often reaches out of the frame: only what's between the
+ * frame's sides counts. A figure without a painted background is shown whole, with a little room above the head.
+ */
+export function framedPart(img: HTMLImageElement, url: string): PaintedPart {
+  let part: PaintedPart = [0, 0, 1, 1];
+  try {
+    const n = 100;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(img, 0, 0, n, n);
+    const px = x.getImageData(0, 0, n, n).data;
+    const share = (at: (k: number) => number, from: number, to: number) => {
+      let on = 0;
+      for (let k = from; k < to; k++) if (px[at(k) * 4 + 3] > 245) on++;
+      return on / (to - from);
+    };
+    const ends = (test: (i: number) => boolean) => {
+      let a = 0;
+      let b = n - 1;
+      while (a < 40 && !test(a)) a++;
+      while (b > 60 && !test(b)) b--;
+      return a < 40 && b > 60 ? [a, b + 1] : [0, n];
+    };
+    const [l, r] = ends((i) => share((k) => k * n + i, 30, 80) > 0.92);
+    const [t, b] = ends((i) => share((k) => i * n + k, l + 3, r - 3) > 0.92);
+    // A step further in where there is a frame, to leave its line out.
+    const inset = (v: number, by: number) => (v > 0 && v < n ? v + by : v) / n;
+    const painted = share((k) => Math.floor(k / (r - l)) * n + l + (k % (r - l)), t * (r - l), b * (r - l)) > 0.94;
+    part = painted && b - t > 75 ? [inset(l, 3), inset(t, 3), inset(r, -3), inset(b, -3)] : [0, share((k) => k, 0, n) < 0.5 ? -0.05 : 0, 1, 1];
+  } catch {
+    // Its host doesn't let pages read it: shown whole.
+  }
+  framedCache.set(url, part);
+  return part;
+}
+
 /** "solid": a rectangle that needs a painted edge; "half": straight along one side only; '' for a cut-out. */
 const edgeOf = (px: [number, number, number, number][]) => {
   const n = px.filter((p) => p[3] > 250).length;

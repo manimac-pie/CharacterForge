@@ -86,6 +86,8 @@ interface Ctx {
   late: (() => void)[];
   /** What was picked in choices that can't repeat each other, by group (a ranger's favored enemies). */
   taken: Map<string, string[]>;
+  /** The choices of weapons to use the mastery property of, with the class or feat each comes from. */
+  masterySpecs: { spec: ChoiceSpec; from: string }[];
   /** Feats a species or background gives outright. */
   fixedFeats: Any[];
   /** What you may take again only with another pick (Magic Initiate's spell list, Agonizing Blast's cantrip): each one taken, with its pick if fixed, or the choice of it. */
@@ -405,8 +407,8 @@ function mixedProfs(ctx: Ctx, id: string, step: StepId, section: string, label: 
   }
 }
 
-const mixedSkill = (o: Option): Option => ({ ...o, value: `skill:${o.value}`, label: `${o.label} (skill)` });
-const mixedTool = (t: string): Option => ({ value: `tool:${t}`, label: `${titleCase(t)} (tool)` });
+const mixedSkill = (o: Option): Option => ({ ...o, value: `skill:${o.value}` });
+const mixedTool = (t: string): Option => ({ value: `tool:${t}`, label: titleCase(t) });
 
 /** "Any combination of three skills or tools" (Skilled, Githyanki). */
 function skillToolChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined) {
@@ -416,7 +418,7 @@ function skillToolChoices(ctx: Ctx, id: string, step: StepId, section: string, b
   const opts: Option[] = [];
   if (ch.from?.includes('anySkill')) opts.push(...skillOptions().map(mixedSkill));
   if (ch.from?.includes('anyTool')) opts.push(...universe(ctx, 'tool', 'anyTool').map(mixedTool));
-  if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: `${l} (language)` })));
+  if (ch.from?.includes('anyLanguage')) opts.push(...languageNames(ctx.view).map((l) => ({ value: `lang:${l}`, label: l })));
   const kinds = [ch.from?.includes('anySkill') && 'skill', ch.from?.includes('anyTool') && 'tool', ch.from?.includes('anyLanguage') && 'language'].filter(Boolean) as string[];
   mixedProfs(ctx, id, step, section, `Choose ${count} ${kinds.map((k) => (count === 1 ? k : `${k}s`)).join(' or ')}`, count, opts);
 }
@@ -790,11 +792,35 @@ function masterableWeapons(ctx: Ctx, meleeOnly = false): Any[] {
 
 const masteryOf = (w: Any): string => parseRef(String(typeof w.mastery[0] === 'string' ? w.mastery[0] : w.mastery[0]?.uid)).name;
 
-function addMasteries(ctx: Ctx, refs: string[]) {
+/** The weapons themselves: the UI shows a weapon's stats plus its mastery property's text. */
+const masteryOptions = (ctx: Ctx, meleeOnly = false): Option[] => masterableWeapons(ctx, meleeOnly).map((w) => ({ value: refOf(w), label: w.name, detail: masteryOf(w), entity: w }));
+
+/** A choice of weapons to use the mastery property of. `from`: the class or feat that gives it. */
+function addMasteries(ctx: Ctx, spec: ChoiceSpec, from: string) {
+  const refs = addSpec(ctx, spec);
+  ctx.masterySpecs.push({ spec, from });
   for (const v of refs) {
     const w = ctx.view.findItem(v);
     if (w && !ctx.g.weaponMasteries.some((x) => x.weapon === v)) ctx.g.weaponMasteries.push({ weapon: v, weaponName: w.name, mastery: masteryOf(w) });
   }
+}
+
+/** A second class (or a feat) gains nothing from a weapon whose mastery you can use already: grey it out, and flag a pick made twice. */
+function finalizeMasteries(ctx: Ctx) {
+  const picked = ctx.masterySpecs.map(({ spec, from }) => ({ spec, from, names: new Set(spec.options.filter((o) => ctx.char.choices[spec.id]?.includes(o.value)).map((o) => o.label)) }));
+  picked.forEach(({ spec, names }, i) => {
+    for (const o of spec.options) {
+      const at = picked.findIndex((x, j) => j !== i && x.names.has(o.label));
+      if (at < 0) continue;
+      if (!names.has(o.label)) {
+        o.disabled = true;
+        o.detail = `already chosen · ${picked[at].from}`;
+      } else if (at < i) {
+        o.problem = `${o.label} is already chosen for ${picked[at].from}, choose a different weapon`;
+        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.problem}`, spec: spec.id });
+      }
+    }
+  });
 }
 
 /* -------------------------------------------------------------------- feats */
@@ -1084,12 +1110,7 @@ function addFeat(ctx: Ctx, ref: string, ctxId: string, step: StepId, parentSecti
   if (/use the mastery property of one kind/i.test(text))
     ctx.late.push(() => {
       const specId = `${id}:mastery`;
-      const mine = ctx.char.choices[specId] ?? [];
-      const options = masterableWeapons(ctx).map((w): Option => {
-        const have = ctx.g.weaponMasteries.some((x) => x.weaponName === w.name) && !mine.includes(refOf(w));
-        return { value: refOf(w), label: w.name, detail: have ? 'you already have this mastery' : masteryOf(w), entity: w, ...(have ? { disabled: true } : {}) };
-      });
-      addMasteries(ctx, addSpec(ctx, { id: specId, step, section, label: 'Choose a kind of weapon to use its mastery property', count: 1, kind: 'item', options }));
+      addMasteries(ctx, { id: specId, step, section, label: 'Choose a kind of weapon to use its mastery property', count: 1, kind: 'item', options: masteryOptions(ctx) }, f.name);
     });
   profChoices(ctx, `${id}:armor`, step, section, f.armorProficiencies, 'armor');
   if (/^resilient/i.test(f.name)) {
@@ -1487,7 +1508,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
       return ref ? scaleFromClass(view.findClass(ref), id, classLevel(char, ref)) : undefined;
     },
   };
-  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, hasStyle: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [], taken: new Map(), listFeats: [], fixedFeats: [] };
+  const ctx: Ctx = { char, view, specs: [], g, warnings: [], scores, totalLevel: char.levels.length, depth: 0, hasCasting: false, hasStyle: false, env, listSpells: new Set(), profSrc: [], insteadFrom: new Map(), late: [], taken: new Map(), listFeats: [], masterySpecs: [], fixedFeats: [] };
   const is2024 = char.settings.edition === '2024';
 
   // ---- Species
@@ -1735,17 +1756,16 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     if (masteryCount <= 0) continue;
     const wmFeat = (cls.classFeatures ?? []).map((cf: any) => parseClassFeatureRef(typeof cf === 'string' ? cf : cf.classFeature)).find((p: any) => p.name === 'Weapon Mastery');
     const wmLevel = wmFeat?.level ?? 1;
-    const vals = addSpec(ctx, {
+    const spec: ChoiceSpec = {
       id: `cls:${ref}:L${wmLevel}:Weapon Mastery:masteries`,
       step: 'class',
       section: `${cls.name} ${wmLevel}: Weapon Mastery`,
       label: `Choose ${masteryCount} kinds of weapons for Weapon Mastery`,
       count: masteryCount,
       kind: 'item',
-      // The weapon itself: the UI shows its stats plus the mastery property's text.
-      options: masterableWeapons(ctx, cls.name === 'Barbarian').map((w) => ({ value: refOf(w), label: w.name, detail: masteryOf(w), entity: w })),
-    });
-    addMasteries(ctx, vals);
+      options: masteryOptions(ctx, cls.name === 'Barbarian'),
+    };
+    addMasteries(ctx, spec, cls.name);
   }
 
   // Spell choices (after all classes, so scores/mods are known)
@@ -1850,6 +1870,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
 
   ctx.late.forEach((run) => run());
   finalizeProficiencies(ctx);
+  finalizeMasteries(ctx);
   finalizeListFeats(ctx);
   finalizeOptions(ctx);
   finalizeOnce(ctx);

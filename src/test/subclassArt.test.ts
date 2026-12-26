@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
 import { defaultSettings } from '../model/settings';
 import { fluffArt } from '../ui/Art';
-import { subclassPic } from '../ui/subclassArt';
+import { knownFace, subclassPic } from '../ui/subclassArt';
 import { realData } from './realData';
 
 describe.runIf(process.env.INTEGRATION)('subclass art', () => {
@@ -22,9 +22,25 @@ describe.runIf(process.env.INTEGRATION)('subclass art', () => {
     };
     // Xanathar's group picture, then the 2024 reprint's picture (under its new name), then the class's.
     expect(pic('Fighter', 'Samurai', 'XGE')?.art.url).toMatch(/classes\/XGE\/Fighter\.webp$/);
-    expect(pic('Fighter', 'Samurai', 'XGE')?.pos).not.toBe(pic('Fighter', 'Cavalier', 'XGE')?.pos);
+    expect(pic('Fighter', 'Samurai', 'XGE')?.face).not.toEqual(pic('Fighter', 'Cavalier', 'XGE')?.face);
+    expect(pic('Fighter', 'Samurai', 'XGE')?.part).toHaveLength(4);
     expect(pic('Wizard', 'Abjuration', 'PHB')?.art.url).toMatch(/classes\/XPHB\/Abjurer Wizard\.webp$/);
     expect(pic('Wizard', 'Abjuration', 'PHB')?.generic).toBeUndefined();
     expect(pic('Cleric', 'Tempest', 'PHB')?.generic).toBe(true);
+  });
+
+  it('knows where the face is in every picture the books have', async () => {
+    const data = await realData();
+    const missing: string[] = [];
+    for (const [ed, more] of [['2024', ['EFA', 'FRHoF', 'AU']], ['2014', ['XGE', 'TCE', 'SCAG', 'FTD', 'VRGR', 'EGW', 'BGG', 'DSotDQ', 'DMG']]] as const) {
+      const settings = defaultSettings(ed);
+      const view = makeView(data, { ...settings, sources: [...settings.sources, ...more] });
+      for (const c of view.classes)
+        for (const s of view.subclassesOf(c)) {
+          const pic = subclassPic(view, c, s);
+          if (pic && !pic.generic && !/classes\/XGE\/\w+\.webp$/.test(pic.art.url) && !knownFace(pic.art.url)) missing.push(`${s.name} ${s.source}`);
+        }
+    }
+    expect([...new Set(missing)]).toEqual([]);
   });
 });

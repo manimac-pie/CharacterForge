@@ -34,6 +34,39 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     expect(c.levels.length).toBe(1);
   });
 
+  it('a weapon chosen for one class is greyed out for the other and for Weapon Master; one chosen twice is flagged', async () => {
+    const data = await realData();
+    const settings = defaultSettings('2024');
+    const view = makeView(data, settings);
+    const c = newCharacter(settings);
+    c.classes = [{ ref: 'Fighter|XPHB' }, { ref: 'Paladin|XPHB' }];
+    c.levels = [...Array.from({ length: 4 }, () => ({ cls: 'Fighter|XPHB' })), { cls: 'Paladin|XPHB' }];
+    c.abilities.base = { str: 15, dex: 13, con: 14, int: 8, wis: 12, cha: 14 };
+    const fighter = 'cls:Fighter|XPHB:L1:Weapon Mastery:masteries';
+    const paladin = 'cls:Paladin|XPHB:L1:Weapon Mastery:masteries';
+    const option = (id: string, label: string) => derive(c, view).analysis.specs.find((s) => s.id === id)!.options.find((o) => o.label === label)!;
+    c.choices[fighter] = ['Longsword|XPHB', 'Longbow|XPHB'];
+    c.choices[paladin] = ['Flail|XPHB'];
+    expect(option(paladin, 'Longsword')).toMatchObject({ disabled: true, detail: 'already chosen · Fighter' });
+    expect(option(fighter, 'Flail')).toMatchObject({ disabled: true, detail: 'already chosen · Paladin' });
+    expect(option(paladin, 'Javelin').disabled).toBeFalsy();
+    // Your own picks stay as they are.
+    expect(option(fighter, 'Longsword')).toMatchObject({ detail: 'Sap' });
+    expect(option(fighter, 'Longsword').disabled).toBeFalsy();
+
+    const asi = derive(c, view).analysis.specs.find((s) => s.options.some((o) => o.value === 'Weapon Master|XPHB'))!;
+    c.choices[asi.id] = ['Weapon Master|XPHB'];
+    const feat = derive(c, view).analysis.specs.find((s) => /Weapon Master.*:mastery$/.test(s.id))!;
+    expect(feat.options.find((o) => o.label === 'Longsword')).toMatchObject({ disabled: true, detail: 'already chosen · Fighter' });
+    c.choices[feat.id] = ['Greataxe|XPHB'];
+    expect(option(paladin, 'Greataxe').detail).toBe('already chosen · Weapon Master');
+
+    c.choices[paladin] = ['Longsword|XPHB', 'Flail|XPHB'];
+    const s = derive(c, view);
+    expect(s.warnings.filter((w) => /already chosen for/.test(w.text)).map((w) => [w.spec, w.text])).toEqual([[paladin, 'Paladin 1: Weapon Mastery: Longsword is already chosen for Fighter, choose a different weapon']]);
+    expect(s.masteries.map((m) => m.weaponName)).toEqual(['Longsword', 'Longbow', 'Flail', 'Greataxe']);
+  });
+
   it('Barbarian masteries are melee weapons only; Wizards get none', async () => {
     const data = await realData();
     const settings = defaultSettings('2024');

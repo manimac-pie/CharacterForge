@@ -4,7 +4,7 @@ import { type Any, titleCase } from '../../data/util';
 import type { ChoiceSpec } from '../../rules/types';
 import { fluffArt } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
-import { shownSpecs } from '../choiceProgress';
+import { isTabbed, shownSpecs } from '../choiceProgress';
 import { useApp } from '../context';
 import { Chosen } from '../Chosen';
 import { Entries, InlineText, Lore } from '../Entries';
@@ -103,15 +103,16 @@ function BackgroundText({ bg, specs = [] }: { bg: Any; specs?: ChoiceSpec[] }) {
     const own = specs.filter((s) => left.has(s) && ids.some((id) => s.id.startsWith(id)));
     own.forEach((s) => left.delete(s));
     if (short.has(f.name) && !own.length) return null;
+    const wide = own.some(isTabbed);
+    const choices = shownSpecs(own).map((s) => <Choice key={s.id} spec={s} embedded />);
     return (
       <Fragment key={f.name}>
         <dt>{String(f.name).replace(/:$/, '')}</dt>
         <dd>
-          {!short.has(f.name) && (f.entry ? <InlineText text={f.entry} view={view} /> : <Entries entries={f.entries} view={view} />)}
-          {shownSpecs(own).map((s) => (
-            <Choice key={s.id} spec={s} embedded />
-          ))}
+          {(!short.has(f.name) || wide) && (f.entry ? <InlineText text={f.entry} view={view} /> : <Entries entries={f.entries} view={view} />)}
+          {!wide && choices}
         </dd>
+        {wide && <dd className="wide">{choices}</dd>}
       </Fragment>
     );
   });

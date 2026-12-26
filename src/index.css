@@ -558,13 +558,17 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .chz-r > :is(.lead, .lore, .entries, .choice, .choices-block, .train, .applied) { max-width: 80ch; }
 .chz .train { grid-template-columns: 124px minmax(0, 1fr); gap: 7px 12px; }
 .chz .train .choice { margin: 6px 0 10px; }
-.chz .cols { columns: auto; }
-.chz .cols > * { max-width: 80ch; }
+/* a choice with tabs gets the page's whole width */
+.chz-r > :is(.train:has(> .wide), .choices-block:has(.tabbed)) { max-width: none; }
+.chz .train > .wide { grid-column: 1 / -1; }
+.chz .train:has(> .wide) > dd:not(.wide) { max-width: calc(80ch - 136px); }
+.chz-r .choices-block .choice:not(.tabbed) { max-width: 80ch; }
 /* the subclass is part of a level's page: an illustration in the text, which runs around it; what needs the full width starts below it */
-.chz.part { display: flow-root; max-width: 1040px; }
-.chz.part > .chz-l { position: static; float: right; width: 236px; margin: 6px 0 14px 34px; }
-.chz.part .cols > * { max-width: none; }
-.chz.part :is(.biglist, .etable) { clear: right; }
+.chz.part { display: flow-root; }
+.chz.part > .chz-l { position: static; float: right; width: 264px; margin: 6px 0 16px 44px; }
+.chz.part .run { display: block; }
+.chz.part .run .feat > .more > .entries { columns: auto; }
+.chz.part :is(.biglist, .tabbed, .etable) { clear: right; }
 
 /* phones: the backgrounds as a contents page; a row opens in place */
 .contents { list-style: none; margin: 6px calc(-1 * var(--pad)) 0; padding: 0; }
@@ -652,15 +656,20 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .mc-note b { font-weight: 400; }
 .mc-note .ok { color: var(--ok); }
 .mc-note .no { color: var(--warn); }
-/* a level's features run in two columns, as in the book */
-.cols { columns: 2; column-gap: 48px; }
-.cols > * { break-inside: avoid; margin: 0 0 24px; }
-.cols > :is(:has(.biglist), :has(.scp)) { column-span: all; }
-/* the space under the columns above it is dropped at the break */
-.cols > :is(:has(.biglist), :has(.scp)):not(:first-child) { margin-top: 24px; }
-.cols > .choice { margin: 0 0 24px; }
-.cols:has(> :only-child) { columns: auto; }
-.cols > :only-child:not(:has(.biglist, .scp)) { max-width: 78ch; }
+/* a level's features run in two columns, as in the book; one with a long list to choose from takes the whole width, open or closed */
+.run { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+.run:is(.one, .wide) { display: block; }
+.run > div > * { margin: 0 0 24px; }
+/* on its own it uses the width too: what's under More runs in two columns */
+.run:is(.one, .wide) .feat > .more > .entries { columns: 2; column-gap: 48px; }
+.run:is(.one, .wide) .feat > .more > .entries :is(li, table, .etable) { break-inside: avoid; }
+.run:is(.one, .wide) .amount { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+.run:is(.one, .wide) .amount::after { content: ''; flex: 1; align-self: center; height: 1px; background: var(--line); }
+.run:is(.one, .wide) .amount .subq { margin: 0; }
+.run:is(.one, .wide) .amount .subq::after { content: none; }
+.run:is(.one, .wide) .amount-more { margin-left: 8px; }
+.run.wide .chosen .picks:has(> :nth-child(2)) { columns: 2; column-gap: 48px; }
+.run.wide .chosen-pick { break-inside: avoid; margin: 0 0 6px; }
 .fhead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 3px; }
 .fhead h4 { font-size: 21px; }
 .fhead .tag { margin-left: auto; }
@@ -697,6 +706,8 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 /* the painted part of the picture fills its place: --l --t --w --h say where it is in the picture, --x --y which side of it to keep */
 .scp-pic { position: relative; display: block; min-height: 0; overflow: hidden; container-type: size; }
 :is(.scp-pic, .art.torn.full) img { --iw: max(100cqw / var(--w), 100cqh * var(--ratio) / var(--h)); --ih: calc(var(--iw) / var(--ratio)); position: absolute; width: var(--iw); height: var(--ih); max-width: none; left: calc(-1 * var(--l) * var(--iw) - var(--x) * (var(--w) * var(--iw) - 100cqw)); top: calc(-1 * var(--t) * var(--ih) - var(--y) * (var(--h) * var(--ih) - 100cqh)); transition: scale .5s, filter .3s; }
+/* where the face is known (--x --y of the whole picture) it goes to the middle, a little above the centre, as far as the painting reaches (.aimed three times: the rule above counts as three classes) */
+.scp-pic.aimed.aimed.aimed img { left: clamp(100cqw - (var(--l) + var(--w)) * var(--iw), 50cqw - var(--x) * var(--iw), -1 * var(--l) * var(--iw)); top: clamp(100cqh - (var(--t) + var(--h)) * var(--ih), 36cqh - var(--y) * var(--ih), -1 * var(--t) * var(--ih)); }
 :is(.scp-panel, .chz-pic) .scp-pic { position: absolute; inset: 0; }
 :is(.scp-panel, .chz-pic) img { scale: 1.04; }
 .scp-panel:hover img { scale: 1.08; }
@@ -762,19 +773,19 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .choice-section > .choice { margin-top: 12px; }
 .choice { margin: 16px 0 0; scroll-margin: calc(var(--topbar-h) + 30px) 0 120px; }
 .choice .q { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; font: 21px/1.2 var(--font-head); color: var(--head); }
-.choice .cnt { margin-left: auto; flex: none; min-width: 86px; text-align: right; font: 700 16px/1.2 var(--ui); color: var(--warn); }
+.choice .cnt { margin-left: auto; flex: none; min-width: 86px; text-align: right; font: 700 16px/21px var(--ui); color: var(--warn); }
 .choice .link { font-size: 16px; font-weight: 400; }
+.choice .cnt .link { line-height: inherit; }
 .choice .cnt.done { color: var(--ok); }
 .choice .cnt.opt { font-weight: 400; color: var(--muted); }
 .subq { display: flex; align-items: center; gap: 12px; margin: 10px 0 7px; font: 16px/1.25 var(--ui); color: var(--muted); }
 .subq::after { content: ''; order: 1; flex: 1; height: 1px; background: var(--line); }
 .subq .cnt { order: 2; margin: 0; }
-.choice.collapsed .q { flex-wrap: wrap; gap: 4px 16px; margin: 0; font: 16.5px/1.4 var(--body); color: var(--ink); }
+.choice.collapsed .q { gap: 16px; margin: 0; font: 16.5px/1.4 var(--body); color: var(--ink); }
 .choice.collapsed .val { font-weight: 700; font-style: italic; color: var(--head); }
-.choice.collapsed .cnt { margin-left: 0; min-width: 0; }
-.choice.chosen { display: flex; align-items: baseline; gap: 18px; margin-top: 9px; }
-.chosen .picks { min-width: 0; }
-.chosen .picks:has(.more) { flex: 1; }
+.choice.collapsed .cnt { min-width: 0; }
+.choice.chosen { display: flex; align-items: baseline; gap: 18px; margin-top: 15px; }
+.chosen .picks { flex: 1; min-width: 0; }
 .chosen .link { flex: none; }
 .chosen-pick + .chosen-pick { margin-top: 6px; }
 .chosen-pick .run-in { color: var(--head); }
@@ -792,8 +803,61 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .choice .chip:hover, .choice .chip.focus { color: var(--accent-tx); }
 .choice .chip.on { color: var(--head); }
 .choice .chip.off { color: var(--muted); opacity: .7; cursor: not-allowed; }
+.choice .chip.had { opacity: 1; }
+.choice .chip.had::before { background: var(--tick) 50% / contain no-repeat, var(--muted); mask: var(--m) 0 0 / 100% 100%; opacity: .6; }
+.choice .chip i { margin-left: 7px; font: italic 14px/1 var(--ui); }
 .opt-info { margin-top: 10px; padding: 11px 0 10px; background: var(--rules); }
 .pk { margin-left: 10px; font: 14px/1 var(--ui); color: var(--ok); }
+/* long lists of skills, tools and languages: a tab per kind over as many columns as fit, and the text of the one you're reading below */
+.choice.tabbed { container-type: inline-size; }
+.tabbed > :is(.q, .subq) { flex-wrap: wrap; row-gap: 0; }
+.tabbed .mine { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 16px/1.3 var(--ui); color: var(--ink); }
+.tabbed .mine:empty { display: none; }
+.tb-bar { display: flex; align-items: flex-end; gap: 26px; border-bottom: 1px solid var(--gold); }
+.tb-bar .tabs { display: flex; flex-wrap: wrap; gap: 0 25px; }
+.tb-bar .tabs button { font-size: 21px; }
+.tb-bar small, .tb-bar b { display: inline-block; min-width: 20px; margin: 0 0 0 7px; font: 14px/1 var(--ui); text-align: left; }
+.tb-bar small { color: var(--muted); }
+.tb-bar b { height: 20px; margin-block: -3px; border-radius: 10px; background: var(--accent); color: #fff6e6; font: 700 13px/20px var(--ui); text-align: center; vertical-align: 1px; }
+.tb-bar input { flex: 1; min-width: 0; height: 34px; padding: 0 2px; border: 0; background: none; color: var(--ink); font: 16px/1.2 var(--ui); text-align: right; outline: 0; }
+.tb-bar input:only-child { text-align: left; }
+.tb-bar input::placeholder { color: var(--muted); }
+.tb-bar:has(input:focus-visible) { border-color: var(--accent-tx); box-shadow: 0 1px var(--accent-tx); }
+.tb-panes { position: relative; display: grid; margin-top: 11px; }
+.tb-panes > div { grid-area: 1 / 1; min-width: 0; }
+.tb-panes > .long { max-height: 380px; }
+.tb-panes > .found { position: absolute; inset: 0; }
+.tb-panes > :is(.long, .found) { overflow: hidden auto; scrollbar-width: thin; }
+.away { visibility: hidden; }
+.choice .chips.cols { display: block; columns: 212px; column-gap: 18px; }
+.choice .chips.cols .chip { width: 100%; break-inside: avoid; }
+.choice .chips.cols .chip .ab { float: none; }
+.tb-info { display: grid; margin-top: 12px; background: var(--rules); }
+.tb-info > div { grid-area: 1 / 1; min-width: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr); align-content: start; gap: 2px 18px; padding: 13px 0 12px; }
+.tb-info > div > div { min-width: 0; }
+.tb-info p.xs { margin: 2px 0 0; }
+.tb-info :is(ul, p):last-child { margin-bottom: 0; }
+@container (max-width: 880px) {
+  .tb-bar { gap: 14px; }
+  .tb-bar .tabs { column-gap: 17px; }
+  .tb-bar .tabs button { font-size: 19px; }
+  .tb-bar small, .tb-bar b { margin-left: 5px; }
+}
+@container (max-width: 780px) {
+  .tb-bar:has(.tabs) { flex-direction: column-reverse; align-items: stretch; gap: 0; }
+  .tb-bar .tabs + input { flex: none; border-bottom: 1px solid var(--line); text-align: left; }
+  .tb-info > div { grid-template-columns: minmax(0, 1fr); }
+  .tb-info > div > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+}
+@container (max-width: 560px) {
+  .tabbed .mine { order: 3; flex-basis: 100%; min-height: 21px; }
+  .tabbed .mine:empty { display: block; }
+  .choice .chips.cols { columns: 2; column-gap: 14px; }
+  .tb-bar .tabs button { position: relative; }
+  .tb-bar small { display: none; }
+  .tb-bar b { position: absolute; left: 100%; top: 0; margin: 0; min-width: 15px; height: 15px; font-size: 11px; line-height: 15px; }
+}
+@container (max-width: 420px) { .chips.cols .ab { display: none; } }
 /* long lists: the list, and the text of the one you're reading beside it */
 .biglist { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 34px; }
 .biglist .tools { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; }
@@ -802,6 +866,9 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .biglist .nm { flex: 1; min-width: 0; font: 21px/1.15 var(--font-head); }
 .biglist .d { font: 14px/1.2 var(--ui); color: var(--muted); text-align: right; max-width: 48%; }
 .biglist .warnopt .d { color: var(--warn); }
+.biglist li.had .nm { color: var(--muted); }
+.app .biglist li.had input { background: var(--tick) 50% / contain no-repeat, var(--muted); opacity: .6; }
+.app .biglist li.had input::before { content: none; }
 .biglist li:is(:hover, .focus) .nm { color: var(--accent-tx); }
 .biglist li.sel .nm { color: var(--head); }
 .biglist .lst > ul > li.inline-desc { display: none; cursor: default; }
@@ -1355,9 +1422,7 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
   .home h1 { font-size: 72px; }
   .home-in { padding-left: 40px; }
   .chz { grid-template-columns: 270px minmax(0, 1fr); gap: 0 32px; }
-  .cols { columns: 1; }
-  .cols > * { max-width: 78ch; }
-  .cols > :is(:has(.biglist), :has(.scp)) { max-width: none; }
+  .run { column-gap: 34px; }
   .scp-under { grid-template-columns: 236px minmax(0, 1fr); gap: 36px; }
   .ab-page.two { grid-template-columns: minmax(0, 1fr); gap: 34px; }
   .csheet { gap: 36px; }
@@ -1367,6 +1432,8 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
   .ib-grid { grid-template-columns: 170px minmax(0, 1fr) 330px; column-gap: 20px; }
 }
 @media (max-width: 900px) {
+  .run { display: block; }
+  .run .feat > .more > .entries, .run .chosen .picks { columns: auto !important; }
   .scp-row:not(.noart) { --min: 74px; gap: 6px; height: 330px; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
   .scp-row:not(:has(> :nth-child(6))) { --open: 300px; }
   .det { grid-template-columns: 150px minmax(0, 1fr); gap: 32px; }

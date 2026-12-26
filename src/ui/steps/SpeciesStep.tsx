@@ -65,7 +65,7 @@ function LineageChoice({ base }: { base: Any }) {
   const { view, char, setChar } = useApp();
   const variants = variantOptions(base);
   const chosen = variants.find((v) => v.value === char.speciesVariant);
-  const [open, setOpen] = useOpen(!!chosen, [LINEAGE]);
+  const [open, setOpen, picked] = useOpen(!!chosen, [LINEAGE]);
   // A subrace adds its traits to the text above, which would push the options away from under your finger.
   const steady = useSteady();
   const label = base.edition === 'one' ? 'Lineage / variant' : 'Subrace / variant';
@@ -85,6 +85,7 @@ function LineageChoice({ base }: { base: Any }) {
             onClick={(e) => {
               steady(e.currentTarget);
               setChar((c) => ({ ...c, speciesVariant: c.speciesVariant === v.value ? undefined : v.value }));
+              picked();
             }}
           >
             {v.label}

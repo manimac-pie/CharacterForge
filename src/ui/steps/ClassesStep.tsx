@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { parseClassFeatureRef } from '../../data/loader';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, signed } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
@@ -9,6 +9,7 @@ import { type SpeciesUnlock, speciesUnlocks } from '../../rules/speciesUnlocks';
 import type { ChoiceSpec } from '../../rules/types';
 import { Art, fluffArt, initials } from '../Art';
 import { Choice, ChoiceList } from '../Choice';
+import { isLongList } from '../choiceProgress';
 import { picksLeft, shownProgress, shownSpecs } from '../choiceProgress';
 import { Chosen } from '../Chosen';
 import { AppliedList, sourceAbbr, sourceName, useEntityFilter } from './common';
@@ -432,6 +433,57 @@ function isOptionList(entries: any): boolean {
   return refs && !other;
 }
 
+interface Block {
+  key: string;
+  node: ReactNode;
+  /** Takes the whole width: it has a long list to choose from, and keeps its place when that's closed. */
+  wide: boolean;
+  /** Roughly how much text it shows, to share the blocks out over two columns. */
+  size: number;
+}
+
+/** The folded text describes the options (Primal Order: Magician, Warden), so it starts open. */
+const describesOptions = (specs: ChoiceSpec[]) => specs.some((s) => /:opt\d+$/.test(s.id));
+
+/** A choice's options, two to a row, counted in letters of text of the same height. */
+const optionsSize = (s: ChoiceSpec) => 80 + 42 * s.options.length;
+
+const textSize = (n: any): number => (typeof n === 'string' ? n.length : Array.isArray(n) ? n.reduce((sum, x) => sum + textSize(x), 0) : n && typeof n === 'object' ? textSize([n.name, n.entries, n.items, n.entry, n.rows]) : 0);
+
+/**
+ * A level's features in two columns, as in the book. Which column a feature is in depends only on what it says,
+ * so opening or closing one never moves the others across the page (balanced CSS columns do).
+ */
+function Columns({ blocks }: { blocks: Block[] }) {
+  const runs: Block[][] = [];
+  for (const b of blocks) {
+    const last = runs[runs.length - 1];
+    if (last && !b.wide && !last[0].wide) last.push(b);
+    else runs.push([b]);
+  }
+  return (
+    <div className="cols">
+      {runs.map((run) => {
+        const sum = (list: Block[]) => list.reduce((n, b) => n + b.size, 0);
+        const uneven = (i: number) => Math.abs(sum(run.slice(0, i)) - sum(run.slice(i)));
+        let cut = Math.min(1, run.length);
+        for (let i = 2; i < run.length; i++) if (uneven(i) < uneven(cut)) cut = i;
+        return (
+          <div key={run[0].key} className={`run ${run[0].wide ? 'wide' : run.length === 1 ? 'one' : ''}`}>
+            {[run.slice(0, cut), run.slice(cut)].filter((col) => col.length).map((col, i) => (
+              <div key={i}>
+                {col.map((b) => (
+                  <Fragment key={b.key}>{b.node}</Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** A level's feature: title, the book's first paragraph, the rest folded under "More", then its choices. */
 function FeatureBlock({ name, entries, specs: all, resource, full, children }: { name: string; entries: any; specs: ChoiceSpec[]; resource?: ClassResource; full?: boolean; children?: ReactNode }) {
   const { view, char } = useApp();
@@ -441,8 +493,6 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
   const prog = specs.map((s) => shownProgress(s, char.choices));
   const left = specs.reduce((n, s) => n + picksLeft(s, char.choices), 0);
   const done = prog.every((p) => p.done);
-  // The folded text describes the options (Primal Order: Magician, Warden), so it starts open.
-  const describesOptions = all.some((s) => /:opt\d+$/.test(s.id));
   return (
     <div className="feat">
       <div className="fhead">
@@ -460,7 +510,7 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
       )}
       {resource && <FeatureAmount r={resource} />}
       {rest.length > 0 && (
-        <details className="more" open={describesOptions}>
+        <details className="more" open={describesOptions(all)}>
           <summary>
             <MoreLabel />
           </summary>
@@ -747,26 +797,33 @@ function ClassPane({
               const body = (
                 <>
                   {subHere && !subHost && !beside && picker}
-                  <div className="cols">
-                    {shownSpecs(loose).map((sp) => (
-                      <Choice key={sp.id} spec={sp} />
-                    ))}
-                    {blocks.map((f, j) => (
-                      <FeatureBlock
-                        key={j}
-                        full={beside}
-                        name={f.name}
-                        entries={f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries}
-                        specs={rs.filter((sp) => owner(sp) === f.name)}
-                        resource={blocks.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
-                      >
-                        {f === subHost && picker}
-                      </FeatureBlock>
-                    ))}
-                    {fromSpecies.map((u) => (
-                      <SpeciesUnlockBlock key={u.trait} unlock={u} />
-                    ))}
-                  </div>
+                  <Columns
+                    blocks={[
+                      ...shownSpecs(loose).map((sp) => ({ key: sp.id, wide: isLongList(sp), size: optionsSize(sp), node: <Choice spec={sp} /> })),
+                      ...blocks.map((f, j) => {
+                        const mine = rs.filter((sp) => owner(sp) === f.name);
+                        const entries = f === host ? (f.entries as any[]).filter((e) => typeof e === 'string') : f.entries;
+                        const seen = typeof entries?.[0] === 'string' && !describesOptions(mine) ? entries[0] : entries;
+                        return {
+                          key: `${j}:${f.name}`,
+                          wide: f === subHost || shownSpecs(mine).some(isLongList),
+                          size: 80 + textSize(seen) + shownSpecs(mine).reduce((n, sp) => n + optionsSize(sp), 0),
+                          node: (
+                            <FeatureBlock
+                              full={beside}
+                              name={f.name}
+                              entries={entries}
+                              specs={mine}
+                              resource={blocks.findIndex((x) => x.name === f.name) === j ? resourceFor(sheet.resources, cls.name, k, f.name) : undefined}
+                            >
+                              {f === subHost && picker}
+                            </FeatureBlock>
+                          ),
+                        };
+                      }),
+                      ...fromSpecies.map((u) => ({ key: `species:${u.trait}`, wide: false, size: 200, node: <SpeciesUnlockBlock unlock={u} /> })),
+                    ]}
+                  />
                   {!shown.length && !rs.length && !fromSpecies.length && <p className="small muted">No new features at this level.</p>}
                 </>
               );

@@ -3,9 +3,6 @@ import type { WizardStep } from '../model/steps';
 import type { Sheet } from '../rules/derive';
 import { type AbilityIncrease, type ChoiceSpec, picksNeeded } from '../rules/types';
 
-/** Finished choices you closed yourself, so they are still closed when you come back to the page. */
-export const closedChoices = new Set<string>();
-
 /** How many of a choice's picks are made, and whether it's complete. */
 export function choiceProgress(spec: ChoiceSpec, value: string[]) {
   const have = value.filter((v) => spec.options.some((o) => o.value === v)).length;
@@ -22,6 +19,14 @@ export function shownSpecs(specs: ChoiceSpec[]): ChoiceSpec[] {
 
 /** Is this an ability score increase, shown as a list per amount? */
 export const isIncrease = (spec: ChoiceSpec) => (spec.kind === 'ability' && !!spec.weights) || spec.options.some((o) => o.increase);
+
+const LONG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item', 'beast']);
+/** Is this chosen from a list with descriptions beside it, which needs the whole width? */
+export const isLongList = (spec: ChoiceSpec) => !isIncrease(spec) && (LONG_KINDS.has(spec.kind ?? '') || spec.options.length > 30);
+
+const TAB_CATS = new Set(['skill', 'tool', 'language', 'mixed']);
+/** A long list of skills, tools or languages: a tab per kind over a short grid. */
+export const isTabbed = (spec: ChoiceSpec) => isLongList(spec) && TAB_CATS.has(spec.profCat ?? spec.kind ?? '');
 
 /**
  * Where an ability score increase stands. `mode`: the way to increase that's in use (the first one until you pick);

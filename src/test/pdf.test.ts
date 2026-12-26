@@ -1,9 +1,10 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { PDFDocument, type PDFHexString, PDFName } from 'pdf-lib';
+import { PDFCheckBox, PDFDocument, type PDFHexString, PDFName, PDFTextField } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
 import { TEXT_BLOCKS } from '../io/fieldMap';
 import { exportPdf, importPdf, pdfSafe } from '../io/pdf';
+import { trackersOf } from '../io/pdfTrackers';
 import { newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
 import { derive } from '../rules/derive';
@@ -95,19 +96,93 @@ describe.runIf(process.env.INTEGRATION)('pdf hit points and wizard prepare-yours
   });
 });
 
-describe.runIf(process.env.INTEGRATION)('pdf class resources', () => {
-  it("lists a Paladin's Lay on Hands pool in Attacks & Spellcasting", async () => {
-    const settings = defaultSettings('2024');
+describe.runIf(process.env.INTEGRATION)('pdf features & traits', () => {
+  type Ed = '2014' | '2024';
+  const make = async (ed: Ed, classes: [string, number, string?][], o: { species?: string; feats?: string[]; name?: string; pick?: string[] } = {}) => {
+    const settings = { ...defaultSettings(ed), sources: [...defaultSettings(ed).sources, ...(ed === '2014' ? ['XGE', 'TCE'] : ['EFA'])] };
     const view = makeView(await realData(), settings);
     const c = newCharacter(settings);
-    c.classes = [{ ref: 'Paladin|XPHB', subclass: 'Oath of Devotion|XPHB' }];
-    c.levels = Array.from({ length: 5 }, () => ({ cls: 'Paladin|XPHB' }));
+    c.details.name = o.name ?? classes[0][0].split('|')[0];
+    c.species = o.species;
+    c.classes = classes.map(([ref, , sub]) => ({ ref, subclass: sub }));
+    c.levels = classes.flatMap(([cls, n]) => Array.from({ length: n }, () => ({ cls })));
+    c.abilities.base = { str: 14, dex: 14, con: 14, int: 16, wis: 14, cha: 16 };
+    let sheet = derive(c, view);
+    for (let i = 0; i < 4; i++) {
+      const feats = [...(o.feats ?? [])].filter((f) => !sheet.feats.some((x) => x.name === f));
+      for (const x of sheet.analysis.specs) {
+        if ((c.choices[x.id] ?? []).length) continue;
+        const want = x.options.filter((y) => feats.includes(y.label) || o.pick?.includes(y.label)).map((y) => y.value).slice(0, x.count);
+        if (!want.length) continue;
+        c.choices[x.id] = want;
+        for (const w of want) feats.splice(feats.findIndex((f) => w.startsWith(f)), 1);
+      }
+      sheet = derive(c, view);
+    }
     const t = readFileSync('public/character-sheet.pdf');
-    const bytes = await exportPdf(c, derive(c, view), t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
-    const { PDFDocument } = await import('pdf-lib');
-    const text = (await PDFDocument.load(bytes)).getForm().getTextField(TEXT_BLOCKS.attacks).getText();
-    expect(text).toContain('Lay on Hands: 25 HP pool (Long Rest)');
-    expect(text).toContain('Channel Divinity: 2 uses');
+    const bytes = await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
+    mkdirSync('.cache/out', { recursive: true });
+    writeFileSync(`.cache/out/features-${c.details.name}.pdf`, bytes);
+    const form = (await PDFDocument.load(bytes)).getForm();
+    const made = form.getFields().filter((f) => /^(Use|Pool|Roll|Note|New feature) \d+$/.test(f.getName()));
+    const rects = made.map((f) => f.acroField.getWidgets()[0].getRectangle());
+    const box = form.getTextField(TEXT_BLOCKS.features).acroField.getWidgets()[0].getRectangle();
+    return { sheet, form, box, rects, ticks: made.filter((f) => f instanceof PDFCheckBox).length, count: (kind: string) => made.filter((f) => f instanceof PDFTextField && f.getName().startsWith(kind)).length, text: form.getTextField(TEXT_BLOCKS.features).getText() ?? '', later: form.getTextField(TEXT_BLOCKS.moreFeatures).getText() ?? '' };
+  };
+
+  it('gives a Paladin a pool to write down, a box to tick for every use, and room for more', async () => {
+    const r = await make('2024', [['Paladin|XPHB', 5, 'Oath of Devotion|XPHB']], { species: 'Human|XPHB', feats: ['Lucky', 'Healer'] });
+    expect(trackersOf(r.sheet).map((t) => [t.name, t.boxes ?? (t.pool ? '__/__' : t.rolls), t.small])).toEqual([
+      ['Lay on Hands', '__/__', 'Long Rest'],
+      ['Channel Divinity', 2, 'Long Rest; 1 back on a Short Rest'],
+      ['Battle Medic', 10, "with a new Healer's Kit"],
+      ["Paladin's Smite", 1, 'Long Rest'],
+      ['Luck Points', 3, 'Long Rest'],
+      ['Faithful Steed', 1, 'Long Rest'],
+    ]);
+    expect(r.ticks).toBe(17);
+    // How much you have now and at most are both left to write down: they change with the level. And there's room for new features.
+    expect([r.count('Pool'), r.count('New feature')]).toEqual([2, 3]);
+    expect(r.form.getTextField('Pool 2').getText() ?? '').toBe('');
+    // Every row of boxes leaves space for more after it.
+    for (const b of r.rects.filter((x) => Math.abs(x.width - x.height) < 0.1)) expect(b.x + b.width).toBeLessThan(412 + 165 - 40);
+    expect(r.text).toContain('Feats: ');
+    expect(r.text).toContain('Paladin: Lay on Hands');
+    // They're here now, not in the attacks box.
+    expect(r.form.getTextField(TEXT_BLOCKS.attacks).getText()).not.toContain('Lay on Hands');
+  });
+
+  it("leaves room for a Diviner's rolls and boxes for Sorcery Points", async () => {
+    const wizard = await make('2024', [['Wizard|XPHB', 14, 'Diviner|XPHB']], { species: 'Elf|XPHB' });
+    expect(trackersOf(wizard.sheet).find((t) => t.name === 'Portent')).toMatchObject({ rolls: 3 });
+    expect(wizard.count('Roll')).toBe(3);
+    const sorcerer = await make('2024', [['Sorcerer|XPHB', 20, 'Draconic Sorcery|XPHB']]);
+    expect(trackersOf(sorcerer.sheet).find((t) => t.name === 'Sorcery Points')).toMatchObject({ boxes: 20 });
+    // "Short or Long Rest; d8" becomes d10 later, so it can be typed over.
+    const bard = await make('2024', [['Bard|XPHB', 5, 'College of Lore|XPHB']]);
+    expect(bard.form.getTextField('Note 1').getText()).toBe('Short or Long Rest; d8');
+  });
+
+  it('keeps everything inside the box, however much there is', async () => {
+    const all: Awaited<ReturnType<typeof make>>[] = [
+      await make('2014', [['Fighter|PHB', 20, 'Battle Master|PHB']], { name: 'BattleMaster', feats: ['Lucky', 'Healer', 'Martial Adept'] }),
+      await make('2024', [['Artificer|EFA', 20, 'Alchemist|EFA']], { name: 'Artificer' }),
+      await make('2024', [['Cleric|XPHB', 6, 'Life Domain|XPHB'], ['Bard|XPHB', 5, 'College of Lore|XPHB'], ['Druid|XPHB', 5, 'Circle of the Land|XPHB'], ['Monk|XPHB', 4, 'Warrior of Mercy|XPHB']], { name: 'Many', species: 'Tiefling|XPHB', feats: ['Lucky', 'Healer'] }),
+      await make('2014', [['Paladin|PHB', 6, 'Oath of Devotion|PHB'], ['Sorcerer|PHB', 8, 'Draconic Bloodline|PHB'], ['Warlock|PHB', 6, 'The Fiend|PHB']], { name: 'Sorcadin' }),
+    ];
+    for (const r of all) {
+      const top = 405.5;
+      expect(r.box.y).toBeCloseTo(35.88, 1);
+      for (const b of r.rects) {
+        expect(b.y).toBeGreaterThanOrEqual(r.box.y + (r.text ? r.box.height : 0));
+        expect(b.y + b.height).toBeLessThanOrEqual(top);
+        expect(b.x).toBeGreaterThanOrEqual(412);
+        expect(b.x + b.width).toBeLessThanOrEqual(578);
+      }
+      expect(r.count('New feature')).toBeGreaterThan(0);
+      // Nothing is lost: each class's features are here or on the second page.
+      for (const c of r.sheet.analysis.classes) expect(`${r.text}\n${r.later}`).toContain(`${c.cls.name}: `);
+    }
   });
 });
 

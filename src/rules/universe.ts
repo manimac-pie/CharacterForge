@@ -3,7 +3,8 @@ import type { DataView } from '../data/view';
 import { type Any, SKILL_NAMES, refOf, titleCase, uniq } from '../data/util';
 import type { Option } from './types';
 
-const baseType = (t?: string) => (t || '').split('|')[0];
+/** An item's type without its book: "AT|XPHB" is "AT", artisan's tools. */
+export const baseType = (t?: string) => (t || '').split('|')[0];
 
 function uniqByName(list: Any[], preferSource?: string): Any[] {
   const m = new Map<string, Any>();
@@ -19,8 +20,9 @@ export function preferredSource(view: DataView): string {
   return view.settings.edition === '2024' ? 'XPHB' : 'PHB';
 }
 
+/** The names of the tools in the books that are turned on, without older versions of a reprinted one (2014's Playing Card Set). */
 export function toolsOfType(view: DataView, types: string[]): string[] {
-  const items = view.data.items.filter((i) => types.includes(baseType(i.type)));
+  const items = view.data.items.filter((i) => types.includes(baseType(i.type)) && view.allowed(i));
   return uniq(items.map((i) => i.name.toLowerCase())).sort();
 }
 

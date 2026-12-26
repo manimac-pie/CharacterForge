@@ -7,7 +7,7 @@ import { type Character, newCharacter, withAbilityMethod } from './model/charact
 import { type Edition, type Settings, defaultSettings, switchEdition } from './model/settings';
 import { type WizardStep, firstStep } from './model/steps';
 import { derive } from './rules/derive';
-import { closedChoices, leftToChoose } from './ui/choiceProgress';
+import { leftToChoose } from './ui/choiceProgress';
 import { Ctx, type UiPrefs } from './ui/context';
 import { Home } from './ui/Home';
 import { Icon } from './ui/Icon';
@@ -100,7 +100,6 @@ export default function App() {
 
   // Home: Start goes straight into the builder with the home page's settings; Customize opens Settings first.
   const startNew = () => {
-    closedChoices.clear();
     setCharState(newCharacter(draftSettings));
     setStep(firstStep(draftSettings.edition));
     setScreen('wizard');
@@ -152,7 +151,6 @@ export default function App() {
       } else {
         next = importJsonText(await file.text());
       }
-      closedChoices.clear();
       setCharState(next);
       setBanner({ kind: notes.length ? 'warn' : 'ok', text: `Loaded ${next.details.name || 'your character'} from ${file.name}.`, notes });
       setStep('review');

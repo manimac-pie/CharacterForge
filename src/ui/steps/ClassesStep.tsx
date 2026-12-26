@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { parseClassFeatureRef } from '../../data/loader';
 import { ABILITY_NAMES, type Ability, type Any, refOf, rollDice, signed } from '../../data/util';
 import { addClass, autoOrder, classLevel, classOrder, levelIndexInfo, moveLevel, removeClass, replaceClass, setClassLevel } from '../../model/levels';
@@ -16,7 +16,9 @@ import { SearchHead } from './EntityPicker';
 import { useApp } from '../context';
 import { Entries, InlineText } from '../Entries';
 import { focusChoice } from '../focus';
+import { MoreLabel } from '../MoreLabel';
 import { NumberField } from '../NumberField';
+import { useSteady } from '../useSteady';
 import { ClassInfoBody, ClassTraining, Sheet, classFacts, useIsPhone } from './ClassSheet';
 import { Pic } from '../Pic';
 import { SubclassPicker, SubclassSide } from './SubclassPicker';
@@ -27,7 +29,7 @@ function scoresOf(sheet: ReturnType<typeof useApp>['sheet']): Record<Ability, nu
 }
 
 function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => void; onAdded?: (ref: string) => void; inline?: boolean; replace?: string }) {
-  const { view, char, setChar, sheet, ui } = useApp();
+  const { view, char, setChar, sheet, ui, goStep } = useApp();
   const scores = scoresOf(sheet);
   const isMulti = replace ? char.classes.length > 1 : char.levels.length > 0;
   const current = char.classes.map((c) => c.ref);
@@ -36,6 +38,36 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   const cls = focus ? view.findClass(focus) : undefined;
   const f = useEntityFilter(view.classes);
   const search = <SearchHead f={f} total={view.classes.length} noun="classes" />;
+
+  // What keeps every class from being added: level 20, or a class you have that doesn't meet its own requirement.
+  const adding = isMulti && !replace;
+  const full = adding && char.levels.length >= 20;
+  const unmet = adding ? sheet.analysis.classes.flatMap((c) => ({ ref: c.ref, name: c.cls.name, needs: multiclassProblem(c.cls, scores) })).filter((c) => c.needs) : [];
+  const yours = (needs: string) => [...new Set(needs.match(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g) ?? [])].map((a) => `${a} ${scores[a.toLowerCase() as Ability]}`).join(', ');
+  const blocked = full
+    ? 'Your character is already level 20, the highest level.'
+    : unmet.length
+      ? `You can't add another class yet: ${unmet.map((c) => `${c.name} needs ${c.needs} (you have ${yours(c.needs!)})`).join(' and ')}.`
+      : adding && !view.classes.some((c) => !current.includes(refOf(c)) && !multiclassProblem(c, scores))
+        ? 'Every other class needs 13 or more in its main ability, and none of yours is high enough for one.'
+        : undefined;
+  /** Why this class can't be added, for its card. */
+  const reason = (c: Any) => {
+    if (!isMulti) return null;
+    if (full) return 'already level 20';
+    const needs = multiclassProblem(c, scores);
+    return needs ? `needs ${needs}` : unmet.length ? `${unmet[0].name} needs ${unmet[0].needs}` : null;
+  };
+  const notice = blocked && (
+    <div className="warnbox">
+      {blocked}{' '}
+      {!full && (
+        <button className="link" onClick={() => goStep('abilities')}>
+          Set your scores in Abilities →
+        </button>
+      )}
+    </div>
+  );
 
   const phone = useIsPhone();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -54,7 +86,8 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
       {f.filtered.map((c) => {
         const ref = refOf(c);
         const have = current.includes(ref);
-        const problem = isMulti ? multiclassProblem(c, scores) : null;
+        const problem = have ? null : reason(c);
+        const low = unmet.find((u) => u.ref === ref);
         return (
           <button key={ref} className={`pick ${have ? 'have' : ''} ${problem ? 'no' : ''} ${focus === ref ? 'on' : ''}`} aria-pressed={focus === ref} onClick={() => show(ref)}>
             <Art art={fluffArt(view, 'class', c)} show={ui.showArt} mono={initials(c.name)} />
@@ -63,11 +96,13 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
               <small>
                 {sourceAbbr(view, c.source)} · d{c.hd?.faces ?? '?'}
               </small>
-              {have ? (
+              {low ? (
+                <div className="req no">✗ needs {low.needs}</div>
+              ) : have ? (
                 <div className="req ok">{ref === replace ? 'current class' : `✓ already taken (${classLevel(char, ref)})`}</div>
               ) : isMulti ? (
                 problem ? (
-                  <div className="req no">✗ needs {problem}</div>
+                  <div className="req no">✗ {problem}</div>
                 ) : (
                   <div className="req ok">✓ meets requirements</div>
                 )
@@ -85,13 +120,19 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
   );
 
   const have = !!focus && current.includes(focus);
-  const problem = cls && isMulti && !have ? multiclassProblem(cls, scores) : null;
+  const problem = cls && !have ? reason(cls) : null;
   const button = cls && (
-    <button className="btn" disabled={have || !!problem || (!replace && char.levels.length >= 20)} onClick={() => choose(focus!)}>
+    <button className="btn" disabled={have || !!problem} onClick={() => choose(focus!)}>
       {focus === replace ? `Your current class` : have ? `${cls.name} already taken` : replace ? `Switch to ${cls.name}` : isMulti ? `Add ${cls.name}` : `Choose ${cls.name}`}
     </button>
   );
-  const warn = problem && <div className="warnbox">Multiclassing into {cls!.name} needs {problem}.</div>;
+  const lacks = cls && !have && isMulti && !full ? multiclassProblem(cls, scores) : null;
+  const warn = (
+    <>
+      {lacks && <div className="warnbox">Multiclassing into {cls!.name} needs {lacks}.</div>}
+      {!have && (full || unmet.length > 0) && notice}
+    </>
+  );
   const list = f.filtered.map(refOf);
   const at = focus ? list.indexOf(focus) : -1;
   // Click a class to read it: a popup on laptops/PCs, a slide-up sheet on phones.
@@ -164,55 +205,10 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
             Close
           </button>
         </div>
+        {notice}
         <div className="sp-head">{search}</div>
         {grid}
         {classSheet}
-      </div>
-    </div>
-  );
-}
-
-/** Why another class can't be added: opens under "＋ Add class" when it's greyed out; closes on Escape or a click elsewhere. */
-function MultiBlockWhy({ id, lines, scores, onClose }: { id: string; lines: string[]; scores?: boolean; onClose: () => void }) {
-  const { goStep } = useApp();
-  const ref = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState(0);
-  useLayoutEffect(() => {
-    const btn = document.querySelector('[data-why-toggle]');
-    const box = ref.current;
-    const host = box?.offsetParent;
-    if (!btn || !box || !host) return;
-    const x = btn.getBoundingClientRect().left - host.getBoundingClientRect().left;
-    setLeft(Math.max(0, Math.min(x, host.clientWidth - box.offsetWidth)));
-  }, []);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    const down = (e: PointerEvent) => {
-      const t = e.target as HTMLElement;
-      if (!ref.current?.contains(t) && !t.closest('[data-why-toggle]')) onClose();
-    };
-    window.addEventListener('keydown', key);
-    window.addEventListener('pointerdown', down);
-    return () => {
-      window.removeEventListener('keydown', key);
-      window.removeEventListener('pointerdown', down);
-    };
-  }, [onClose]);
-  return (
-    <div className="why-host">
-      <div className="why-pop" id={id} role="dialog" aria-label="Why you can't add a class" ref={ref} style={{ left }}>
-        <b>You can't add another class yet</b>
-        {scores && <p>To take a level in a new class, your current class and the new one each need 13 or more in their main ability.</p>}
-        <ul>
-          {lines.map((l) => (
-            <li key={l}>{l}</li>
-          ))}
-        </ul>
-        {scores && (
-          <button className="btn sm" onClick={() => goStep('abilities')}>
-            Set your scores in Abilities →
-          </button>
-        )}
       </div>
     </div>
   );
@@ -226,6 +222,17 @@ export function ClassesStep() {
   const [reorder, setReorder] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  // Each new line of the level order would push the level buttons away from the pointer (and a line less pull them up).
+  // The page scrolls along to keep them in place; near its top it can't scroll up any further, so there the lines stay.
+  const steady = useSteady();
+  const strip = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(0);
+  const setLevel = (ref: string, n: number, button: HTMLElement) => {
+    const lines = strip.current?.offsetHeight ?? 0;
+    if (n < classLevel(char, ref)) setHeld(window.scrollY < lines ? lines : 0);
+    steady(button);
+    setChar((c) => setClassLevel(c, ref, n));
+  };
   const specs = sheet.analysis.specs.filter((s) => s.step === 'class');
   const order = classOrder(char);
   const info = levelIndexInfo(char);
@@ -267,18 +274,6 @@ export function ClassesStep() {
     return shownSpecs(levelSpecs(ref, lvl)).reduce((n, s) => n + (picksLeft(s, char.choices) || (sheet.warnings.some((w) => w.spec === s.id) ? 1 : 0)), 0) + (st?.subclassLevel === lvl && needsSub(ref) ? 1 : 0);
   };
   const pendingClass = (ref: string) => Array.from({ length: classLevel(char, ref) }, (_, k) => pendingAt(ref, k + 1)).reduce((a, b) => a + b, 0);
-  // Why another class can't be added: your current classes and at least one new one must meet their multiclass requirements.
-  const multiBlock = ((): { lines: string[]; scores?: boolean } | null => {
-    if (char.levels.length >= 20) return { lines: ['Your character is already level 20, the highest level.'] };
-    const scores = scoresOf(sheet);
-    const unmet = sheet.analysis.classes.map((c) => ({ name: c.cls.name, problem: multiclassProblem(c.cls, scores) })).filter((c) => c.problem);
-    const yours = (need: string) => [...new Set(need.match(/\b(STR|DEX|CON|INT|WIS|CHA)\b/g) ?? [])].map((a) => `${a} ${scores[a.toLowerCase() as Ability]}`).join(', ');
-    if (unmet.length) return { scores: true, lines: unmet.map((c) => `${c.name} needs ${c.problem} (you have ${yours(c.problem!)}).`) };
-    if (!view.classes.some((c) => !order.includes(refOf(c)) && !multiclassProblem(c, scores)))
-      return { scores: true, lines: ['Every other class needs 13 or more in its main ability, and none of yours is high enough for one.'] };
-    return null;
-  })();
-  const [whyOpen, setWhyOpen] = useState(false);
 
   const goTo = (ref: string, lvl?: number) => {
     setTab(ref);
@@ -331,7 +326,7 @@ export function ClassesStep() {
           )}
         </div>
         {order.length > 1 && reorder && <p className="small muted">Use ‹ › (or drag) to change the order you took your levels in. Your 1st level sets saving throws and starting proficiencies.</p>}
-        <div className="lo-chips">
+        <div className="lo-chips" ref={strip} style={held ? { minHeight: held } : undefined}>
           {info.map((li, i) => {
             const cls = view.findClass(li.cls);
             const p = pendingAt(li.cls, li.clsLevel);
@@ -382,22 +377,14 @@ export function ClassesStep() {
               <span>
                 {cls?.name ?? ref} <b>{classLevel(char, ref)}</b>
               </span>
-              {p > 0 && <span className="tag warn">{p}</span>}
+              <span className="left">{p > 0 && <span className="tag warn">{p}</span>}</span>
             </button>
           );
         })}
-        <button
-          className={`ctab add ${multiBlock ? 'blocked' : ''}`}
-          onClick={() => (multiBlock ? setWhyOpen((o) => !o) : setPicker(true))}
-          aria-disabled={!!multiBlock || undefined}
-          aria-expanded={multiBlock ? whyOpen : undefined}
-          aria-controls={multiBlock ? 'multi-why' : undefined}
-          data-why-toggle
-        >
+        <button className="ctab add" onClick={() => setPicker(true)}>
           ＋ Add class
         </button>
       </div>
-      {multiBlock && whyOpen && <MultiBlockWhy id="multi-why" lines={multiBlock.lines} scores={multiBlock.scores} onClose={() => setWhyOpen(false)} />}
 
       {looseSpecs.length > 0 && (
         <div className="cls-options">
@@ -407,7 +394,18 @@ export function ClassesStep() {
       )}
 
       {active && (
-        <ClassPane key={active} refStr={active} levelSpecs={levelSpecs} pendingAt={pendingAt} multi={order.length > 1} onReplace={() => setReplacing(active)} />
+        <ClassPane
+          key={active}
+          refStr={active}
+          levelSpecs={levelSpecs}
+          pendingAt={pendingAt}
+          multi={order.length > 1}
+          onLevel={(n, button) => setLevel(active, n, button)}
+          onReplace={() => {
+            setReplacing(active);
+            window.scrollTo(0, 0);
+          }}
+        />
       )}
       {picker && <ClassPicker onClose={() => setPicker(false)} onAdded={(ref) => setTab(ref)} />}
     </>
@@ -463,7 +461,9 @@ function FeatureBlock({ name, entries, specs: all, resource, full, children }: {
       {resource && <FeatureAmount r={resource} />}
       {rest.length > 0 && (
         <details className="more" open={describesOptions}>
-          <summary>More</summary>
+          <summary>
+            <MoreLabel />
+          </summary>
           <div className="entries">
             <Entries entries={rest} view={view} optionTables />
           </div>
@@ -505,7 +505,7 @@ function FeatureAmount({ r }: { r: ClassResource }) {
   );
 }
 
-/** The class card's subclass line: the options' art fading in from the right, and what to do about it. */
+/** The class card's subclass line: the options' art fading in from the right, and what to do about it. Always the same height, so a new level moves nothing. */
 function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr: string; sub?: Any; due: boolean; subLevel: number }) {
   const { view, ui } = useApp();
   const title = cls.subclassTitle ?? 'Subclass';
@@ -529,18 +529,24 @@ function SubclassBanner({ cls, refStr, sub, due, subLevel }: { cls: Any; refStr:
         </div>
       )}
       <div className="t">
-        <div className="top">
-          <b>
-            {!sub && due && <span className="lead-in">Choose your </span>}
-            {sub ? sub.name : title}
-          </b>
-          {(sub || due) && (
-            <button className="link small" onClick={sub ? () => document.getElementById(`lv-${refStr}-${subLevel}`)?.scrollIntoView({ behavior: 'smooth' }) : go}>
-              {sub ? `See ${cls.name} ${subLevel} ↓` : 'Choose ↓'}
+        <b>{sub ? sub.name : title}</b>
+        <span className="small">
+          {sub ? (
+            <>
+              {title} · chosen at{' '}
+              <button className="link small" onClick={() => document.getElementById(`lv-${refStr}-${subLevel}`)?.scrollIntoView({ behavior: 'smooth' })}>
+                {cls.name} {subLevel} ↓
+              </button>
+            </>
+          ) : due ? (
+            <button className="link small" onClick={go}>
+              Choose one ↓
             </button>
+          ) : (
+            `At ${cls.name} ${subLevel}`
           )}
-        </div>
-        <span className="small">{sub ? `${title} · chosen at ${cls.name} ${subLevel}` : [...(due ? [] : [`At ${cls.name} ${subLevel}`]), ...names].join(' · ')}</span>
+          {!sub && names.map((n) => ` · ${n}`)}
+        </span>
       </div>
     </div>
   );
@@ -552,12 +558,15 @@ function ClassPane({
   levelSpecs,
   pendingAt,
   multi,
+  onLevel,
   onReplace,
 }: {
   refStr: string;
   levelSpecs: (ref: string, lvl: number) => ChoiceSpec[];
   pendingAt: (ref: string, lvl: number) => number;
   multi: boolean;
+  /** Sets the class's level; `button` is the one that was pressed. */
+  onLevel: (n: number, button: HTMLElement) => void;
   onReplace: () => void;
 }) {
   const { view, char, setChar, sheet, ui } = useApp();
@@ -596,21 +605,22 @@ function ClassPane({
         pic={ui.showArt && art ? { art, pos: '50% 12%' } : undefined}
         eyebrow={sourceName(view, cls.source)}
         name={cls.name}
+        noun="class"
         onChange={onReplace}
         facts={[
           { value: `d${facts.hd}`, label: 'hit die' },
           ...(facts.primary ? [{ value: ABILITY_NAMES[facts.primary.toLowerCase() as Ability] ?? facts.primary.replace(/\//g, ' or '), label: 'main ability' }] : []),
           { value: facts.saves.split(' · ').join(', '), label: 'saves' },
         ]}
-        aside={
-          <div className="ch-lvl">
-            <b>Levels</b>
+        control={
+          <div className="ch-lvl" role="group" aria-label={`${cls.name} level`}>
+            <b>Level</b>
             <div className="lvl-stepper">
-              <button onClick={() => setChar((c) => setClassLevel(c, refStr, lvl - 1))} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
+              <button onClick={(e) => onLevel(lvl - 1, e.currentTarget)} disabled={lvl <= 1} aria-label={`Lower ${cls.name} level`}>
                 −
               </button>
-              <span>{lvl}</span>
-              <button onClick={() => setChar((c) => setClassLevel(c, refStr, lvl + 1))} disabled={char.levels.length >= 20} aria-label={`Raise ${cls.name} level`}>
+              <span className="d20">{lvl}</span>
+              <button onClick={(e) => onLevel(lvl + 1, e.currentTarget)} disabled={char.levels.length >= 20} aria-label={`Raise ${cls.name} level`}>
                 +
               </button>
             </div>
@@ -656,7 +666,7 @@ function ClassPane({
               {p ? <span className="tag warn">{p} to choose</span> : <span className="tag ok" title="Nothing left to choose">✓</span>}
             </div>
             {char.settings.hpMethod === 'manual' && (
-              <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
+              <label className="small muted row" style={{ gap: 6, margin: '-6px 0 18px' }}>
                 Hit points (d{cls.hd?.faces})
                 <NumberField
                   className="input hp-input"
@@ -671,7 +681,7 @@ function ClassPane({
               </label>
             )}
             {char.settings.hpMethod === 'roll' && idx > 0 && (
-              <label className="small muted row" style={{ gap: 6, marginTop: 6 }}>
+              <label className="small muted row" style={{ gap: 6, margin: '-6px 0 18px' }}>
                 HP roll (d{cls.hd?.faces})
                 <NumberField
                   className="input hp-input"
@@ -798,7 +808,9 @@ function SpeciesUnlockBlock({ unlock: u }: { unlock: SpeciesUnlock }) {
       {showSentence && <p className="unlock-sentence">{u.sentence}</p>}
       {u.entries.length > 0 && (
         <details className="more">
-          <summary>Full Trait</summary>
+          <summary>
+            <MoreLabel more="Full Trait" />
+          </summary>
           <div className="entries">
             <Entries entries={u.entries} view={view} optionTables />
           </div>

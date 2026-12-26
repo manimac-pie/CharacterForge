@@ -52,7 +52,11 @@ export function BackgroundStep() {
       pic={ui.showArt && art ? { art, pos: '50% 35%' } : undefined}
       eyebrow={sourceName(view, bg.source)}
       name={bg.name}
-      onChange={() => setChanging(true)}
+      noun="background"
+      onChange={() => {
+        setChanging(true);
+        window.scrollTo(0, 0);
+      }}
       facts={shortFacts(bg, specs).map((f) => ({ value: <InlineText text={f.entry} view={view} />, label: f.label }))}
     >
       <BackgroundText bg={bg} specs={specs} />

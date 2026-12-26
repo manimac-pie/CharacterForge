@@ -16,11 +16,32 @@ import { sourceName } from './common';
 
 const keyOf = (x: Any) => `${x.name}|${x.source}`;
 
-/** Lets the picture glide between the row and its place under the name, where the browser can. */
-function morph(update: () => void) {
-  if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
-  document.startViewTransition(() => flushSync(update));
+/**
+ * Swaps the row for the chosen subclass, or back. Where the browser can, the painting glides to its new place
+ * while the text around it changes (`.sub-morph` in index.css says what moves). Everything that shifts the page happens
+ * inside the swap, so it's one movement.
+ */
+function morph(classRef: string, update: () => void) {
+  const swap = () => {
+    flushSync(update);
+    // The page may get shorter; don't leave the reader further down than the level they were on.
+    const level = document.querySelector(`[data-choice="${CSS.escape(`subclass:${classRef}`)}"]`)?.closest('.clv');
+    if (level && level.getBoundingClientRect().top < 0) level.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+  if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return swap();
+  const root = document.documentElement;
+  root.classList.add('sub-morph');
+  const change = document.startViewTransition(async () => {
+    swap();
+    // The painting is already loaded, but a new copy of it may need a moment before it can be drawn.
+    const img = document.querySelector<HTMLImageElement>('.chz.part .chz-pic img, .scp-panel.cur img');
+    await Promise.race([img?.decode().catch(() => undefined), new Promise((r) => setTimeout(r, 200))]);
+  });
+  // A second change can start before the first is done; only the last one clears up.
+  latest = change;
+  void change.finished.finally(() => latest === change && root.classList.remove('sub-morph'));
 }
+let latest: ViewTransition | undefined;
 
 export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone: () => void }) {
   const { view, char, setChar, ui } = useApp();
@@ -53,17 +74,11 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
   if (!cls) return null;
 
   const title = cls.subclassTitle ?? 'Subclass';
-  const choose = (v: string | undefined) => {
-    morph(() => {
+  const choose = (v: string | undefined) =>
+    morph(classRef, () => {
       setChar((c) => ({ ...c, classes: c.classes.map((p) => (p.ref === classRef ? { ...p, subclass: v } : p)) }));
       onDone();
     });
-    // The page gets shorter; don't leave the reader further down than the level they were on.
-    requestAnimationFrame(() => {
-      const level = document.querySelector(`[data-choice="${CSS.escape(`subclass:${classRef}`)}"]`)?.closest('.clv');
-      if (level && level.getBoundingClientRect().top < 0) level.scrollIntoView({ block: 'start' });
-    });
-  };
   const o = options.find((x) => x.key === open);
 
   return (
@@ -71,7 +86,7 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
       {current && (
         <div className="scp-head">
           <h4>{title}</h4>
-          <button className="link" onClick={() => morph(onDone)}>
+          <button className="link" onClick={() => morph(classRef, onDone)}>
             Cancel
           </button>
           <button className="link" onClick={() => choose(undefined)}>
@@ -85,7 +100,6 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
           <button
             key={x.key}
             className={`scp-panel ${x.key === open ? 'cur' : ''}`}
-            style={x.key === open ? { viewTransitionName: 'subclass-pic' } : undefined}
             aria-expanded={x.key === open}
             aria-label={x.sub.name}
             onClick={() => setOpen(x.key === open ? undefined : x.key)}
@@ -104,7 +118,7 @@ export function SubclassPicker({ classRef, onDone }: { classRef: string; onDone:
             <div className="eyebrow">{sourceName(view, o.sub.source)}</div>
             <h2>{o.sub.name}</h2>
             {o.tagline && <div className="tl">{o.tagline}</div>}
-            <button className="btn" onClick={() => (o.key === current ? morph(onDone) : choose(o.key))}>
+            <button className="btn" onClick={() => (o.key === current ? morph(classRef, onDone) : choose(o.key))}>
               {o.key === current ? 'Keep' : 'Choose'} {o.short}
             </button>
           </div>
@@ -124,7 +138,7 @@ export function SubclassSide({ classRef, sub, onChange, children }: { classRef: 
   const { tagline } = subclassParts(view, sub);
   return (
     <div data-choice={`subclass:${classRef}`}>
-      <Chosen part pic={pic} eyebrow={[sourceName(view, sub.source), cls.subclassTitle ?? 'Subclass'].join(' · ')} name={sub.name} tagline={tagline} onChange={() => morph(onChange)}>
+      <Chosen part pic={pic} eyebrow={[sourceName(view, sub.source), cls.subclassTitle ?? 'Subclass'].join(' · ')} name={sub.name} noun="subclass" tagline={tagline} onChange={() => morph(classRef, onChange)}>
         {children}
       </Chosen>
     </div>

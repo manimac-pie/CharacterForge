@@ -41,7 +41,11 @@ export function SpeciesStep() {
       pic={ui.showArt && art ? { art, pos: '50% 30%' } : undefined}
       eyebrow={[sourceName(view, base.source), ...(sp.creatureTypes ?? [])].join(' · ')}
       name={base.name}
-      onChange={() => setChanging(true)}
+      noun="species"
+      onChange={() => {
+        setChanging(true);
+        window.scrollTo(0, 0);
+      }}
       facts={[{ value: f.size, label: 'size' }, { value: f.speed, label: 'speed' }, ...(f.darkvision ? [{ value: `${f.darkvision} ft`, label: 'darkvision' }] : [])]}
     >
       <Lore fluff={fluff} view={view} max={1} />

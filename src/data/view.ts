@@ -24,6 +24,8 @@ export interface DataView {
   items: Any[];
   magicItems: Any[];
   magicVariants: Any[];
+  /** Beasts to choose from. 2014: the Monster Manual's; 2024: the Player's Handbook's, and all of the Monster Manual's once it's turned on. */
+  beasts: Any[];
   languages: Any[];
   findRace: (ref?: string) => Any | undefined;
   findBackground: (ref?: string) => Any | undefined;
@@ -31,6 +33,7 @@ export interface DataView {
   findFeat: (ref?: string) => Any | undefined;
   findOptionalFeature: (ref?: string) => Any | undefined;
   findSpell: (ref?: string) => Any | undefined;
+  findBeast: (ref?: string) => Any | undefined;
   /** Ordinary and magic items, including ones a variant makes ("+1 Longsword|XDMG"). */
   findItem: (ref?: string) => Any | undefined;
   /** The ordinary items a variant ("+1 Weapon") can be made from. */
@@ -65,6 +68,7 @@ export function makeView(data: GameData, settings: Settings): DataView {
   const featIdx = indexBy(data.feats);
   const optIdx = indexBy(data.optionalFeatures);
   const spellIdx = indexBy(data.spells);
+  const beastIdx = indexBy(data.beasts);
   const itemIdx = indexBy([...data.magicItems, ...data.items]);
 
   const finder = (idx: Map<string, Any>, defaultSource: string) => (ref?: string) => {
@@ -121,6 +125,9 @@ export function makeView(data: GameData, settings: Settings): DataView {
     items: data.items.filter((i) => enabled.has(String(i.source).toUpperCase())).sort(byName),
     magicItems: data.magicItems.filter(allowed).sort(byName),
     magicVariants: data.magicVariants.filter((v) => allowed({ ...v, reprintedAs: v.inherits.reprintedAs })).sort(byName),
+    beasts: data.beasts
+      .filter((b) => b.cr && (settings.edition === '2014' ? b.edition !== 'one' : b.edition === 'one' && [b, ...(b.otherSources ?? [])].some((x) => enabled.has(String(x.source).toUpperCase()))))
+      .sort(byName),
     languages: data.languages.filter(allowed).sort(byName),
     findRace: finder(raceIdx, defSrc),
     findBackground: finder(bgIdx, defSrc),
@@ -128,6 +135,7 @@ export function makeView(data: GameData, settings: Settings): DataView {
     findFeat: finder(featIdx, 'PHB'),
     findOptionalFeature: finder(optIdx, 'PHB'),
     findSpell: finder(spellIdx, 'PHB'),
+    findBeast: finder(beastIdx, 'MM'),
     findItem,
     variantBases: (v) => {
       const seen = new Map<string, Any>();
@@ -144,7 +152,7 @@ export function makeView(data: GameData, settings: Settings): DataView {
       if (hit) return hit;
       // Not in the book named (or the 2014 Player's Handbook when none is): this edition's version, else any.
       const all = [...g.entries()].filter(([k]) => k.startsWith(`${tag}|${name.toLowerCase()}|`)).map(([, e]) => e);
-      return all.find((e) => e.source === defSrc) ?? all[0];
+      return all.find((e) => e.source === defSrc) ?? all.find((e) => e.beast && (e.edition === 'one') === (settings.edition === '2024')) ?? all[0];
     },
     subclassesOf: (cls: Any) => (cls?.subclasses ?? []).filter(allowed).sort(byName),
     fluffOf: (kind, e) => {

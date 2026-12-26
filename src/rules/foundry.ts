@@ -167,6 +167,20 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       add(`${name}: ${dice} ${types.join(', ')} damage with unarmed strikes`);
       continue;
     }
+    if (key === 'custom.weapon') {
+      // Its numbers get better at later class levels.
+      const { later, ...weapon } = raw as Any;
+      const level = env.classLevels[opts.cls?.split('|')[0].toLowerCase() ?? ''] ?? 0;
+      const w = Object.assign({ source: 'Feature', weaponCategory: 'simple', made: true }, weapon, ...((later ?? []) as [number, Any][]).filter(([at]) => at <= level).map(([, x]) => x));
+      g.madeWeapons.push(w);
+      add(`Attack: ${w.name}`);
+      continue;
+    }
+    if (key === 'custom.attack.bonus') {
+      g.attackBonus += Number(raw) || 0;
+      add(`All attack rolls +${raw}`);
+      continue;
+    }
     if (key === 'custom.ac.natural' && raw && typeof raw === 'object') {
       const abilities = (raw.abilities ?? []) as Ability[];
       g.naturalArmor.push({ base: Number(raw.base) || 10, abilities, noArmor: false, from: 'Natural Armor' });

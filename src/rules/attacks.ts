@@ -27,6 +27,10 @@ export interface Fighter {
   kindOf: (w: Any) => string;
   proficient: (w: Any) => boolean;
   masteryOf: (w: Any) => string | undefined;
+  /** Sneak Attack's dice ("3d6"). */
+  sneak?: string;
+  /** Why a Heavy weapon is too much for you, if it is. */
+  tooHeavy: (ranged: boolean) => string | undefined;
   /** What magic items add to unarmed strikes. */
   unarmedBonus: number;
 }
@@ -68,13 +72,14 @@ export function weaponAttacks(f: Fighter, weapons: Any[]): Attack[] {
 
     // A pact weapon: one you conjure, or any magic weapon you bond with.
     const conjured = (!ranged && !!w.weaponCategory) || (improved && ['shortbow', 'longbow', 'light crossbow', 'heavy crossbow'].includes(kind));
-    const pact = (pact14 || pact24) && (conjured || magic);
+    const pact = !w.made && (pact14 || pact24) && (conjured || magic);
     const proficient = f.proficient(w) || pact;
 
     const abilities: Ability[] = ranged && !has('F') ? ['dex'] : has('F') ? ['str', 'dex'] : ['str'];
     const monkWeapon = !!monk && (g.monkWeapons.has(kind) || (!ranged && (monk.modern ? simple || has('L') : kind === 'shortsword' || (simple && !has('2H') && !has('H')))));
     if (monkWeapon) abilities.push('dex');
     if (ready && magic) abilities.push('int');
+    if (w.useAbility) abilities.push(w.useAbility);
     let ability = abilities.reduce((best, x) => (mod(x) > mod(best) ? x : best));
     const asPact = pact && (pact24 || hex);
     if ((asPact || (hex && f.proficient(w) && !has('2H'))) && mod('cha') > mod(ability)) {
@@ -84,7 +89,7 @@ export function weaponAttacks(f: Fighter, weapons: Any[]): Attack[] {
 
     let bonus = plus(w, 'bonusWeapon');
     if (improved && pact && !bonus && !plus(w, 'bonusWeaponAttack') && !plus(w, 'bonusWeaponDamage')) bonus = 1;
-    const hit = mod(ability) + (proficient ? f.pb : 0) + (ranged && archery ? 2 : 0) + bonus + plus(w, 'bonusWeaponAttack');
+    const hit = mod(ability) + (proficient ? f.pb : 0) + (ranged && archery ? 2 : 0) + bonus + plus(w, 'bonusWeaponAttack') + g.attackBonus;
     // Everything but the +2 of a fighting style that needs a free hand.
     const dmg = mod(ability) + bonus + plus(w, 'bonusWeaponDamage') + (ranged && has('T') && throwing ? 2 : 0);
     const oneHanded = dueling && !ranged && !has('2H') ? 2 : 0;
@@ -93,14 +98,19 @@ export function weaponAttacks(f: Fighter, weapons: Any[]): Attack[] {
     if (monkWeapon && dice && monk!.die / 2 + 0.5 > average(dice)) dice = `1d${monk!.die}`;
     const versatile = has('V') && w.dmg2 && average(w.dmg2) > average(dice);
     const mastery = f.masteryOf(w);
+    const heavy = has('H') ? f.tooHeavy(ranged) : undefined;
     return {
       name: w.name,
+      ...(heavy ? { disadvantage: true } : {}),
       bonus: signed(hit),
       damage: dice ? `${dice}${plusText(dmg + oneHanded)} ${DMG_TYPES[w.dmgType] ?? ''}`.trim() : '',
       notes: [
+        heavy ? `Disadvantage: ${heavy}` : '',
         w.range ? `range ${w.range}` : '',
+        w.attackNote ?? '',
         versatile ? `versatile ${w.dmg2}${oneHanded ? plusText(dmg) : ''}` : '',
         !ranged && has('T') && throwing ? '+2 damage when thrown' : '',
+        f.sneak && (ranged || has('F')) ? `Sneak Attack +${f.sneak}` : '',
         lifedrinker && pact ? `+${Math.max(1, mod('cha'))} necrotic` : '',
         mastery ? `mastery: ${mastery}` : '',
         ...notes,
@@ -121,7 +131,7 @@ export function unarmedAttacks(f: Fighter): { special: Attack[]; plain: Attack[]
   const hit = best(allowed);
   const row = (name: string, attack: Ability, dice: string, damage: Ability, types: string[], notes?: string): Attack => ({
     name,
-    bonus: signed(mod(attack) + f.pb + f.unarmedBonus),
+    bonus: signed(mod(attack) + f.pb + f.unarmedBonus + g.attackBonus),
     // 1 plus the modifier is just a number.
     damage: `${dice === '1' ? Math.max(0, 1 + mod(damage) + f.unarmedBonus) : `${dice}${plusText(mod(damage) + f.unarmedBonus)}`} ${types.join(' or ')}`,
     notes,

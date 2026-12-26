@@ -1,5 +1,7 @@
+import { carryLine } from '../../rules/carry';
+import { featureLabel, type Sheet } from '../../rules/derive';
 import { resourceAmount } from '../../rules/resources';
-import { traitLabel } from '../../rules/speciesUnlocks';
+import { shortNames } from '../../rules/speciesUnlocks';
 import { useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
@@ -13,6 +15,10 @@ import { PortraitArt } from '../Portrait';
 /** The pocket booklet download is hidden for now; set to true to bring it back. */
 const SHOW_POCKET: boolean = false;
 
+type SpellClass = Sheet['spellcasting'][number];
+/** Headings for the spells a class gives you. */
+const GIVEN: Record<string, string> = { 'always prepared': 'Always prepared', known: 'Also known', innate: 'Innate', '1/long rest': 'Mystic Arcanum' };
+
 export function ReviewStep() {
   const { char, sheet, goStep } = useApp();
   const [busy, setBusy] = useState<'sheet' | 'pocket' | null>(null);
@@ -21,6 +27,10 @@ export function ReviewStep() {
   const [design, setDesign] = useState<PocketDesign>('classic');
   const [err, setErr] = useState<string | null>(null);
   const s = sheet;
+  // Spells you have without choosing them: a class's go with its own, the rest by where they come from (species traits have their own lines).
+  const given = (sc: SpellClass, cantrips: boolean) => s.alwaysSpells.filter((x) => x.cls === sc.ref && (x.spell.level === 0) === cantrips && ![...sc.cantrips, ...sc.spells].includes(x.spell));
+  const others = s.alwaysSpells.filter((x) => !s.spellcasting.some((sc) => sc.ref === x.cls) && !s.speciesNotes.spellLines.some((l) => l.text.includes(x.spell.name)));
+  const names = (list: Sheet['alwaysSpells']) => [...list].sort((x, y) => x.spell.level - y.spell.level || x.spell.name.localeCompare(y.spell.name)).map((x) => x.spell.name).join(' · ');
   const ordinal = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
   const pdf = async (kind: 'sheet' | 'pocket') => {
@@ -233,7 +243,10 @@ export function ReviewStep() {
                 <tbody>
                   {s.attacks.map((a, i) => (
                     <tr key={i}>
-                      <td>{a.name}</td>
+                      <td>
+                        {a.name}
+                        {a.notes && <div className="xs muted">{a.notes}</div>}
+                      </td>
                       <td>{a.bonus}</td>
                       <td>{a.damage}</td>
                     </tr>
@@ -242,9 +255,9 @@ export function ReviewStep() {
               </table>
             </section>
           )}
-          {s.resources.length > 0 && (
+          {s.limited.length > 0 && (
             <section>
-              <h3>Class resources</h3>
+              <h3>Limited uses</h3>
               <table className="etable atk">
                 <thead>
                   <tr>
@@ -254,8 +267,8 @@ export function ReviewStep() {
                   </tr>
                 </thead>
                 <tbody>
-                  {s.resources.map((r) => (
-                    <tr key={`${r.cls}|${r.name}`}>
+                  {s.limited.map((r, i) => (
+                    <tr key={i}>
                       <td>
                         {r.name}
                         {r.note && <div className="xs muted">{r.note}</div>}
@@ -270,7 +283,7 @@ export function ReviewStep() {
           )}
           <section>
             <h3>Features &amp; feats</h3>
-            <div className="small">{[...new Set(s.features.map((f) => (f.source === 'Species' ? traitLabel(f.name, s.speciesNotes) : f.name)))].join(' · ') || '—'}</div>
+            <div className="small">{shortNames(s.features.map((f) => featureLabel(s, f))).join(' · ') || '—'}</div>
             {s.speciesNotes.spellLines.map((l) => (
               <div key={l.trait} className="small" style={{ marginTop: 4 }}>
                 <b>{l.trait}:</b> {l.text}
@@ -283,10 +296,10 @@ export function ReviewStep() {
               <div className="small muted">
                 Save DC {sc.dc} · Attack {signed(sc.attack)} · {ABILITY_NAMES[sc.ability]}
               </div>
-              {sc.cantrips.length > 0 && (
+              {sc.cantrips.length + given(sc, true).length > 0 && (
                 <>
                   <div className="spl">Cantrips</div>
-                  <div className="small">{sc.cantrips.map((x) => x.name).join(' · ')}</div>
+                  <div className="small">{[...sc.cantrips, ...given(sc, true).map((x) => x.spell)].map((x) => x.name).join(' · ')}</div>
                 </>
               )}
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
@@ -301,8 +314,25 @@ export function ReviewStep() {
                   </div>
                 );
               })}
+              {[...new Set(given(sc, false).map((x) => x.note ?? ''))].map((note) => (
+                <div key={note}>
+                  <div className="spl">{GIVEN[note] ?? note}</div>
+                  <div className="small">{names(given(sc, false).filter((x) => (x.note ?? '') === note))}</div>
+                </div>
+              ))}
             </section>
           ))}
+          {others.length > 0 && (
+            <section>
+              <h3>{s.spellcasting.length ? 'Other spells' : 'Spells'}</h3>
+              {[...new Set(others.map((x) => x.from))].map((from) => (
+                <div key={from}>
+                  <div className="spl">{from}</div>
+                  <div className="small">{names(others.filter((x) => x.from === from))}</div>
+                </div>
+              ))}
+            </section>
+          )}
           {(s.slots.some(Boolean) || s.pact) && (
             <section>
               <h3>Spell slots</h3>
@@ -334,20 +364,19 @@ export function ReviewStep() {
               {s.profs.languages.length > 0 && <div>Languages: {s.profs.languages.join(', ')}</div>}
             </div>
           </section>
-          {s.inventory.length > 0 && (
-            <section>
-              <h3>Equipment</h3>
-              <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ')}</div>
-              {s.inventory.map(
-                (i, at) =>
-                  i.custom?.text && (
-                    <p key={at} className="small" style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>
-                      <b>{i.name}.</b> {i.custom.text}
-                    </p>
-                  ),
-              )}
-            </section>
-          )}
+          <section>
+            <h3>Equipment</h3>
+            <div className="small">{s.inventory.map((i) => (i.qty > 1 ? `${i.name} ×${i.qty}` : i.name)).join(', ') || '—'}</div>
+            <div className="small muted">Carrying {carryLine(s.carry)}</div>
+            {s.inventory.map(
+              (i, at) =>
+                i.custom?.text && (
+                  <p key={at} className="small" style={{ margin: '8px 0 0', whiteSpace: 'pre-line' }}>
+                    <b>{i.name}.</b> {i.custom.text}
+                  </p>
+                ),
+            )}
+          </section>
           {(s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
             <section>
               <h3>Senses &amp; defenses</h3>

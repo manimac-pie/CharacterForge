@@ -124,7 +124,7 @@ export function Sheet({
               if (dx > 40) onPrev?.();
             }}
           >
-            <Art art={art} show mono={initials(title)} />
+            <Art torn={kind === 'class' ? '50% 18%' : undefined} art={art} show mono={initials(title)} />
             <div className="grab" />
             <button className="ibtn x" onClick={onClose} aria-label="Close">
               ✕
@@ -194,20 +194,24 @@ export function ClassStatline({ cls }: { cls: Any }) {
   const f = classFacts(view, cls);
   return (
     <div className="statline">
-      <div>
-        <b>d{f.hd}</b>
-        <small>Hit die</small>
-      </div>
+      {f.hd && (
+        <div>
+          <b>d{f.hd}</b>
+          <small>Hit die</small>
+        </div>
+      )}
       {f.primary && (
         <div>
           <b>{f.primary}</b>
           <small>Main</small>
         </div>
       )}
-      <div>
-        <b>{f.saves}</b>
-        <small>Saves</small>
-      </div>
+      {f.saves && (
+        <div>
+          <b>{f.saves}</b>
+          <small>Saves</small>
+        </div>
+      )}
     </div>
   );
 }

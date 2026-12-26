@@ -99,6 +99,38 @@ const edgeOf = (px: [number, number, number, number][]) => {
   return n > 2 ? 'solid' : n === 2 ? 'half' : '';
 };
 
+/** How a class picture is torn: "full" is painted from edge to edge, inside its frame if it has one; "part" is cut off straight on some side; '' is a cut-out figure. */
+interface Torn {
+  kind: 'full' | 'part' | '';
+  ratio: number;
+}
+const tornCache = new Map<string, Torn>();
+function tornOf(img: HTMLImageElement, url: string): Torn {
+  const known = tornCache.get(url);
+  if (known) return known;
+  const out: Torn = { kind: 'full', ratio: img.naturalWidth / img.naturalHeight };
+  const [l, t, r, b] = paintedPart(img, url);
+  try {
+    const n = 100;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    x.drawImage(img, 0, 0, n, n);
+    const px = x.getImageData(0, 0, n, n).data;
+    const share = (x0: number, y0: number, x1: number, y1: number) => {
+      let on = 0;
+      for (let v = y0; v < y1; v++) for (let u = x0; u < x1; u++) if (px[(v * n + u) * 4 + 3] > 245) on++;
+      return on / ((x1 - x0) * (y1 - y0));
+    };
+    const straight = Math.max(share(1, 0, 2, n), share(n - 2, 0, n - 1, n), share(0, 1, n, 2), share(0, n - 2, n, n - 1));
+    if (share(Math.round(l * n), Math.round(t * n), Math.round(r * n), Math.round(b * n)) < 0.94) out.kind = straight > 0.25 ? 'part' : '';
+  } catch {
+    // Its host doesn't let pages read it: torn as it is.
+  }
+  tornCache.set(url, out);
+  return out;
+}
+
 interface Props {
   art?: ArtRef;
   show: boolean;
@@ -106,18 +138,25 @@ interface Props {
   className?: string;
   fade?: boolean;
   credit?: boolean;
+  /** A class picture, torn all round; the place to keep in view, as for object-position. */
+  torn?: string;
   style?: CSSProperties;
   children?: React.ReactNode;
 }
 
-export function Art({ art, show, mono, className = '', fade, credit, style, children }: Props) {
+export function Art({ art, show, mono, className = '', fade, credit, torn, style, children }: Props) {
   const [broken, setBroken] = useState<string | null>(null);
   const [seen, setSeen] = useState<{ url: string; edge: string }>();
   const ok = show && art?.url && broken !== art.url;
   const known = art && cornerCache.get(art.url);
-  const edge = !ok ? '' : known ? edgeOf(known) : seen?.url === art!.url ? seen.edge : '';
+  const [, setTornSeen] = useState<string>();
+  const tear = ok && torn ? tornCache.get(art!.url) : undefined;
+  const [l, t, r, b] = (tear && paintedPartOf(art!.url)) || [0, 0, 1, 1];
+  const [tx, ty] = (torn ?? '').split(' ').map((v) => parseFloat(v) / 100);
+  const place = tear?.kind === 'full' ? ({ '--l': l, '--t': t, '--w': r - l, '--h': b - t, '--x': tx, '--y': ty, '--ratio': tear.ratio } as CSSProperties) : undefined;
+  const edge = !ok || torn ? '' : known ? edgeOf(known) : seen?.url === art!.url ? seen.edge : '';
   return (
-    <div className={`art ${fade ? 'fade' : ''} ${ok ? edge : 'noimg'} ${className}`} style={style}>
+    <div className={`art ${fade ? 'fade' : ''} ${ok ? edge : 'noimg'} ${ok && torn ? 'torn' : ''} ${tear ? `known ${tear.kind} ${tear.ratio > 1.2 ? 'broad' : ''}` : ''} ${className}`} style={{ ...place, ...style }}>
       {ok ? (
         <img
           key={art!.url}
@@ -126,6 +165,11 @@ export function Art({ art, show, mono, className = '', fade, credit, style, chil
           loading="lazy"
           crossOrigin={readable(art!.url) ? 'anonymous' : undefined}
           onLoad={(e) => {
+            if (torn) {
+              tornOf(e.currentTarget, art!.url);
+              setTornSeen(art!.url);
+              return;
+            }
             const found = readable(art!.url) ? edgeOf(corners(e.currentTarget, art!.url)) : 'solid';
             if (found !== edge) setSeen({ url: art!.url, edge: found });
           }}

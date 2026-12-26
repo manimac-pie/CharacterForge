@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import { beastLine } from '../data/beasts';
 import { masteryEntries, weaponLine } from '../data/itemText';
 import { stripTags } from '../data/tags';
 import { ABILITY_NAMES, type Ability, type Any, titleCase } from '../data/util';
@@ -6,9 +7,10 @@ import { type ChoiceSpec, type Option, picksNeeded } from '../rules/types';
 import { assignAbility, increaseState, isIncrease, shownSpecs } from './choiceProgress';
 import { useApp } from './context';
 import { Entries } from './Entries';
+import { MoreLabel } from './MoreLabel';
 import { useOpen } from './useOpen';
 
-const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item']);
+const BIG_KINDS = new Set(['spell', 'feat', 'optfeature', 'item', 'beast']);
 const isPhone = () => window.matchMedia('(max-width: 820px)').matches;
 
 /** "2 to choose", or "✓ Close" once finished, at the end of an open choice's heading line. */
@@ -112,7 +114,7 @@ export function ChoiceProblems({ spec, value }: { spec: ChoiceSpec; value: strin
       ))}
       {invalid.length > 0 && (
         <div className="warnbox" style={{ marginTop: 0, marginBottom: 8 }}>
-          No longer available with your current settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
+          Not available any more at your level or with your settings: {invalid.map((v) => v.split('|')[0]).join(', ')}{' '}
           <button className="link" onClick={() => setChoice(spec.id, value.filter((v) => !invalid.includes(v)))}>
             Remove
           </button>
@@ -141,12 +143,28 @@ function ChosenSummary({ spec, value, onChange }: { spec: ChoiceSpec; value: str
         return (
           <div key={o.value} className="chosen-pick entries">
             <span className="ename run-in">{info?.name ?? o.label}. </span>
-            {info?.entries && <Entries entries={info.entries} view={view} />}
+            {spec.kind === 'beast' ? <StatBlock beast={o.entity!} /> : info?.entries && <Entries entries={info.entries} view={view} />}
             {info?.meta && <div className="meta">{info.meta}</div>}
           </div>
         );
       })}
     </ChosenFrame>
+  );
+}
+
+/** A chosen beast: its numbers on one line, its stat block folded away. */
+function StatBlock({ beast }: { beast: Any }) {
+  const { view } = useApp();
+  return (
+    <>
+      <p>{beastLine(beast)}</p>
+      <details className="more">
+        <summary>
+          <MoreLabel more="Stat block" less="Less" />
+        </summary>
+        <Entries entries={beast.entries} view={view} />
+      </details>
+    </>
   );
 }
 
@@ -207,16 +225,19 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
   };
 }
 
-function OptionInfo({ info, chosen }: { info: ReturnType<ReturnType<typeof useOptionInfo>>; chosen: boolean }) {
+/** `under`: the row it opens beneath, whose name and book needn't be said again. */
+function OptionInfo({ info, chosen, under }: { info: ReturnType<ReturnType<typeof useOptionInfo>>; chosen: boolean; under?: Option }) {
   const { view } = useApp();
   if (!info) return null;
   return (
     <>
-      <h4>
-        {info.name}
-        {chosen && <span className="pk">✓ chosen</span>}
-      </h4>
-      {info.e ? <OptionMeta e={info.e} /> : info.meta && <p className="xs muted">{info.meta}</p>}
+      {info.name !== under?.label && (
+        <h4>
+          {info.name}
+          {chosen && !under && <span className="pk">✓ chosen</span>}
+        </h4>
+      )}
+      {info.e ? (!under || info.e.level !== undefined || under.detail !== info.e.source) && <OptionMeta e={info.e} /> : info.meta && <p className="xs muted">{info.meta}</p>}
       <Entries entries={info.entries} view={view} />
       {info.e?.entriesHigherLevel && <Entries entries={info.e.entriesHigherLevel} view={view} />}
     </>
@@ -367,9 +388,9 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
         <div className="lst">
           <div className="tools">
             <input className="input" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-            {spec.kind === 'spell' && levels.length > 1 && levels.length < 12 && (
+            {(spec.kind === 'spell' || spec.kind === 'beast') && levels.length > 1 && levels.length < 12 && (
               <select className="input" style={{ flex: '0 0 auto', width: 'auto' }} value={level} onChange={(e) => setLevel(e.target.value)}>
-                <option value="">All levels</option>
+                <option value="">{spec.kind === 'beast' ? 'Any CR' : 'All levels'}</option>
                 {levels.map((l) => (
                   <option key={l}>{l}</option>
                 ))}
@@ -405,7 +426,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
                   </li>
                   {focus?.value === o.value && (
                     <li className="inline-desc entries" aria-live="polite">
-                      <OptionInfo info={infoOf(o)} chosen={on} />
+                      <OptionInfo info={infoOf(o)} chosen={on} under={o} />
                     </li>
                   )}
                 </Fragment>
@@ -438,7 +459,8 @@ export function OptionMeta({ e }: { e: any }) {
       </p>
     );
   }
-  if (e.prerequisite) return <p className="xs muted">Source: {e.source}</p>;
+  // A paragraph of the feature itself has no book of its own.
+  if (!e.source) return null;
   return <p className="xs muted">Source: {e.source}</p>;
 }
 

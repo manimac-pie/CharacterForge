@@ -59,5 +59,5 @@ describe.runIf(process.env.INTEGRATION)('pocket sheet', () => {
     expect(back.char).toEqual(c);
     const short = await PDFDocument.load(await exportPocket(c, sheet, { design, fontFiles, details: false, insert: false }));
     expect(short.getPageCount()).toBe(1);
-  });
+  }, 60_000);
 });

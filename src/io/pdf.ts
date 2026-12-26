@@ -4,9 +4,10 @@ import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILLS, refOf, signed, titleCase } from '../data/util';
 import type { Character } from '../model/character';
 import { defaultSettings } from '../model/settings';
-import type { Sheet } from '../rules/derive';
-import { resourceLine } from '../rules/resources';
-import { traitLabel } from '../rules/speciesUnlocks';
+import { carryLine } from '../rules/carry';
+import { type Sheet, featureLabel } from '../rules/derive';
+import { shortNames } from '../rules/speciesUnlocks';
+import { limitedLines } from '../rules/uses';
 import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
@@ -129,7 +130,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   const attackLines: string[] = [];
   for (const a of sheet.attacks.slice(3)) attackLines.push(`${a.name}: ${a.bonus}, ${a.damage}${a.notes ? ` (${a.notes})` : ''}`);
   for (const a of sheet.attacks.slice(0, 3)) if (a.notes) attackLines.push(`${a.name}: ${a.notes}`);
-  for (const r of sheet.resources) attackLines.push(resourceLine(r));
+  attackLines.push(...limitedLines(sheet.limited));
   if (sheet.pact) attackLines.push(`Pact Magic: ${sheet.pact.count} slot${sheet.pact.count > 1 ? 's' : ''} of level ${sheet.pact.level} (short rest)`);
   for (const sc of sheet.spellcasting) attackLines.push(`${sc.name} spells: DC ${sc.dc}, attack ${signed(sc.attack)} (${sc.ability.toUpperCase()})`);
   text(TEXT_BLOCKS.attacks, attackLines.join('\n'));
@@ -150,7 +151,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   );
 
   // Equipment & coins
-  text(TEXT_BLOCKS.equipment, sheet.inventory.map((i) => (i.qty > 1 ? `${i.name} (${i.qty})` : i.name)).join('\n'));
+  text(TEXT_BLOCKS.equipment, sheet.inventory.map((i) => (i.qty > 1 ? `${i.name} (${i.qty})` : i.name)).concat(`Carrying ${carryLine(sheet.carry)}`).join('\n'));
   for (const [k, f] of Object.entries(COINS)) {
     const v = sheet.coins[k as keyof typeof COINS];
     if (v) text(f, v);
@@ -168,11 +169,10 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   for (const f of sheet.features) {
     if (f.source === 'Feat') continue;
     const key = /^\D+ \d+$/.test(f.source) ? f.source.replace(/ \d+$/, '') : f.source;
-    groups.set(key, [...(groups.get(key) ?? []), f.name]);
+    groups.set(key, [...(groups.get(key) ?? []), featureLabel(sheet, f)]);
   }
   for (const [k, names] of groups) {
-    const list = [...new Set(names)].map((n) => (k === 'Species' ? traitLabel(n, sheet.speciesNotes) : n));
-    traitLines.push(`${k}: ${list.join(', ')}`);
+    traitLines.push(`${k}: ${shortNames(names).join(', ')}`);
     // Species spells that come later, in short: "Fiendish Legacy (Infernal): Hellish Rebuke (once per Long Rest without a spell slot)"
     if (k === 'Species') for (const l of sheet.speciesNotes.spellLines) traitLines.push(`${l.trait}: ${l.text}`);
   }

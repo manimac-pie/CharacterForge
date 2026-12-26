@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { BEAST_FILES, beastsFrom } from './beasts';
 import { correctBackground, correctFeat, correctRace, correctSubclass, correctSubrace } from './corrections';
 import { expandItemStatblocks } from './itemText';
 import { isMundane, withItemText } from './magicItems';
@@ -110,6 +111,8 @@ export interface GameData {
   magicItems: Any[];
   /** "+1 Weapon", "Flame Tongue"…: magic items made from an ordinary one (see magicItems.ts). */
   magicVariants: Any[];
+  /** For Wild Shape and the ranger's companions; their stat block is their `entries`. */
+  beasts: Any[];
   /** What weapon properties and kinds of tools do, as book text. */
   itemProperties: Any[];
   itemTypes: Any[];
@@ -253,6 +256,7 @@ export async function loadGameData(dataUrl: string, onProgress: Progress = () =>
     'conditionsdiseases.json',
     'actions.json',
     'senses.json',
+    ...BEAST_FILES,
     ...Object.keys(classIndex as Record<string, string>).map((k) => `class/fluff-class-${k}.json`),
   ]);
   files.push(...optional);
@@ -467,6 +471,8 @@ export function processRaw(raw: Record<string, any>): GameData {
   for (const f of get('foundry-optionalfeatures.json', 'optionalfeature')) foundry.optionalFeature.set(lcKey(f.name, f.source), f);
   for (const f of get('foundry-races.json', 'raceFeature')) if (f.raceName) foundry.raceFeature.set(`${f.name}|${f.raceName}|${f.raceSource}`.toLowerCase(), f);
 
+  const beasts = beastsFrom(BEAST_FILES.flatMap((f) => get(f, 'monster')));
+
   const glossary = new Map<string, Any>();
   const gloss = (tag: string, list: Any[]) => list.forEach((e) => glossary.set(`${tag}|${lcKey(e.name, e.source)}`, e));
   gloss('variantrule', get('variantrules.json', 'variantrule'));
@@ -478,6 +484,7 @@ export function processRaw(raw: Record<string, any>): GameData {
   gloss('skill', get('skills.json', 'skill'));
   gloss('itemMastery', get('items-base.json', 'itemMastery'));
   gloss('language', get('languages.json', 'language'));
+  gloss('creature', beasts);
 
   return {
     sources,
@@ -495,6 +502,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     items,
     magicItems: allItems.filter((i) => !isMundane(i)),
     magicVariants,
+    beasts,
     itemProperties: get('items-base.json', 'itemProperty'),
     itemTypes: get('items-base.json', 'itemType'),
     languages: get('languages.json', 'language'),

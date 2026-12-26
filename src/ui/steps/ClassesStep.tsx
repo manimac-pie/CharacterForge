@@ -90,11 +90,11 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
         const low = unmet.find((u) => u.ref === ref);
         return (
           <button key={ref} className={`pick ${have ? 'have' : ''} ${problem ? 'no' : ''} ${focus === ref ? 'on' : ''}`} aria-pressed={focus === ref} onClick={() => show(ref)}>
-            <Art art={fluffArt(view, 'class', c)} show={ui.showArt} mono={initials(c.name)} />
+            <Art torn="50% 18%" art={fluffArt(view, 'class', c)} show={ui.showArt} mono={initials(c.name)} />
             <div className="b">
               <b>{c.name}</b>
               <small>
-                {sourceAbbr(view, c.source)} · d{c.hd?.faces ?? '?'}
+                {[sourceAbbr(view, c.source), c.hd && `d${c.hd.faces}`].filter(Boolean).join(' · ')}
               </small>
               {low ? (
                 <div className="req no">✗ needs {low.needs}</div>
@@ -154,7 +154,7 @@ function ClassPicker({ onClose, onAdded, inline, replace }: { onClose?: () => vo
           <>
             <div className="mini">
               <b>{cls.name}</b>
-              d{cls.hd?.faces} · {classFacts(view, cls).primary}
+              {[cls.hd && `d${cls.hd.faces}`, classFacts(view, cls).primary].filter(Boolean).join(' · ')}
             </div>
             {button}
           </>
@@ -608,9 +608,10 @@ function ClassPane({
         noun="class"
         onChange={onReplace}
         facts={[
-          { value: `d${facts.hd}`, label: 'hit die' },
+          // A sidekick's are its creature's own.
+          ...(facts.hd ? [{ value: `d${facts.hd}`, label: 'hit die' }] : []),
           ...(facts.primary ? [{ value: ABILITY_NAMES[facts.primary.toLowerCase() as Ability] ?? facts.primary.replace(/\//g, ' or '), label: 'main ability' }] : []),
-          { value: facts.saves.split(' · ').join(', '), label: 'saves' },
+          ...(facts.saves ? [{ value: facts.saves.split(' · ').join(', '), label: 'saves' }] : []),
         ]}
         control={
           <div className="ch-lvl" role="group" aria-label={`${cls.name} level`}>
@@ -649,6 +650,8 @@ function ClassPane({
         const rs = levelSpecs(refStr, k);
         const p = pendingAt(refStr, k);
         const isMcRow = idx > 0 && k === 1;
+        const saves = (cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a]).join(' and ');
+        const startingNotes = [saves && `saving throws in ${saves}`, char.settings.hpMethod !== 'manual' && 'maximum hit points at 1st level'].filter(Boolean);
         const fromSpecies = unlocks.filter((u) => u.level === li.charLevel);
         return (
           <section key={k} id={`lv-${refStr}-${k}`} className={`clv ${p ? 'need' : ''}`}>
@@ -667,7 +670,7 @@ function ClassPane({
             </div>
             {char.settings.hpMethod === 'manual' && (
               <label className="small muted row" style={{ gap: 6, margin: '-6px 0 18px' }}>
-                Hit points (d{cls.hd?.faces})
+                Hit points (d{cls.hd?.faces ?? 8})
                 <NumberField
                   className="input hp-input"
                   min={1}
@@ -682,11 +685,11 @@ function ClassPane({
             )}
             {char.settings.hpMethod === 'roll' && idx > 0 && (
               <label className="small muted row" style={{ gap: 6, margin: '-6px 0 18px' }}>
-                HP roll (d{cls.hd?.faces})
+                HP roll (d{cls.hd?.faces ?? 8})
                 <NumberField
                   className="input hp-input"
                   min={1}
-                  max={cls.hd?.faces ?? 12}
+                  max={cls.hd?.faces ?? 8}
                   allowEmpty
                   value={char.levels[idx].hp}
                   onChange={(v) => setChar((c) => ({ ...c, levels: c.levels.map((l, j) => (j === idx ? { ...l, hp: v } : l)) }))}
@@ -696,10 +699,9 @@ function ClassPane({
                 </button>
               </label>
             )}
-            {idx === 0 && (
+            {idx === 0 && startingNotes.length > 0 && (
               <div className="mc-note">
-                Starting class: saving throws in {(cls.proficiency ?? []).map((a: Ability) => ABILITY_NAMES[a]).join(' and ')}
-                {char.settings.hpMethod === 'manual' ? '.' : '; maximum hit points at 1st level.'}
+                Starting class: {startingNotes.join('; ')}.
               </div>
             )}
             {isMcRow && (
@@ -725,7 +727,7 @@ function ClassPane({
                 return n && [n, ...n.split(' or ')].find((x) => named.has(x));
               };
               // A picked option's own entry ("Divine Order: Protector") shows inside its choice instead.
-              const own = feats.filter((f) => ![...named].some((n) => f.name.startsWith(`${n}: `)));
+              const own = feats.filter((f) => !f.pick && ![...named].some((n) => f.name.startsWith(`${n}: `)));
               // A bare option list ("Maneuver Options") hosts an option choice that has no feature of its own; otherwise it's hidden.
               const unhomed = rs.filter((sp) => sp.kind === 'optfeature' && !byName(sp));
               const lists = own.filter((f) => isOptionList(f.entries));

@@ -79,7 +79,7 @@
   --m-corner: url('./assets/handbook/brush-corner.webp') 0 0 / 100% 100%;
   --m-frame: url('./assets/handbook/brush-frame.webp') 0 0 / 100% 100%;
   --m-foot: url('./assets/handbook/brush-foot.webp') 0 0 / 100% 100%;
-  --m-hang: url('./assets/handbook/brush-hanging.webp') 0 0 / 100% 100%;
+  --m-tall: url('./assets/handbook/brush-tall.webp') 0 0 / 100% 100%;
 }
 
 * { box-sizing: border-box; }
@@ -433,12 +433,18 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .of-species > .class-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 30px; }
 .of-background > .class-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
 .pick { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 0; border: 0; background: none; text-align: center; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 260px; }
-.pick .art { aspect-ratio: 17 / 22; }
+.pick .art { aspect-ratio: 17 / 22; min-height: 0; }
 .pick .art img { object-fit: contain; transition: scale .25s; }
 .pick:hover .art img { scale: 1.04; }
-.pick .art.solid { mask: var(--m-hang); }
-.pick .art.solid img { object-fit: cover; object-position: 50% 14%; }
-.of-species .pick .art { aspect-ratio: 17 / 11.4; }
+.pick .art.solid img { object-fit: cover; }
+/* class pictures: the painting itself (the 2024 ones stand in a gold frame) with torn edges all round */
+.art.torn img { opacity: 0; transition: scale .25s, opacity .25s; }
+.art.torn.known img { opacity: 1; }
+.art.torn.full { mask: var(--m-tall); overflow: hidden; container-type: size; }
+/* older ones run out into paint on one side: only what's cut off straight gets torn */
+.art.torn.part img { position: absolute; inset: 0; margin: auto; width: auto; height: auto; max-width: 100%; max-height: 100%; mask: var(--m-tall); }
+.art.torn.part.broad img { mask: var(--m-frame); }
+.of-species .pick .art { aspect-ratio: 17 / 11.4; min-height: auto; }
 .of-species .pick .art:is(.solid, .half) { mask: var(--m-frame); }
 .of-species .pick .art.solid img { object-position: 50% 20%; }
 .of-background .pick { contain-intrinsic-size: auto 190px; }
@@ -474,8 +480,7 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .sh-content { padding: 0 22px 22px; }
 .of-class .sh-hero > .art { width: 62%; margin: 22px auto 10px; aspect-ratio: 17 / 21; }
 .of-class .sh-hero > .art img { object-fit: contain; }
-.of-class .sh-hero > .art.solid { mask: var(--m-hang); }
-.of-class .sh-hero > .art.solid img { object-fit: cover; object-position: 50% 14%; }
+.of-class .sh-hero > .art.solid img { object-fit: cover; }
 .of-species .sh-hero > .art { height: min(300px, 38vh); margin-top: 8px; }
 .of-species .sh-hero > .art img { object-fit: contain; }
 .of-species .sh-hero > .art:is(.solid, .half) { height: min(270px, 34vh); margin-top: 0; mask: var(--m-foot); }
@@ -567,20 +572,23 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .ct { border-top: 1px solid var(--hair); overflow-anchor: none; }
 .ct:last-child { border-bottom: 1px solid var(--hair); }
 .ct-hd { position: relative; height: 70px; overflow: hidden; transition: height .34s var(--ease); }
-.ct-art { position: absolute; right: -7%; top: 1px; bottom: 1px; width: 57%; transition: width .34s var(--ease); }
+.ct-art { position: absolute; right: -5%; top: 1px; bottom: 1px; width: 37%; }
 .ct-art:is(.solid, .half) { mask: var(--m-frame); }
 .ct-art img { object-position: 50% 35%; }
 .ct-art:not(.solid, .half) img { object-fit: contain; }
 .ct-art.noimg { display: none; }
 .ct-nm { position: absolute; inset: 0; width: 100%; padding: 0 0 0 var(--pad); display: grid; align-content: center; justify-items: start; border: 0; background: none; text-align: left; cursor: pointer; transition: translate .34s var(--ease); }
-.ct-nm b { font: 27px/1.02 var(--font-head); color: var(--head); transform-origin: 0 100%; transition: scale .34s var(--ease); }
+/* the name keeps to its side: the picture starts at 68% */
+.ct-nm > * { max-width: calc(68% - 4px); }
+.ct-art.noimg + .ct-nm > * { max-width: calc(100% - var(--pad)); }
+.ct-nm b { font: 23px/1.02 var(--font-head); text-wrap: balance; color: var(--head); }
+@media (max-width: 350px) { .ct-nm b { font-size: 19.5px; } }
 .ct.have .ct-nm b::after { width: 16px; height: 17px; }
-.ct-nm small { max-width: calc(50% - 14px); margin-top: 2px; font: 14px/1.2 var(--ui); color: var(--muted); }
+.ct-nm small { margin-top: 2px; font: 14px/1.2 var(--ui); color: var(--muted); }
 .ct-nm:focus-visible { outline-offset: -3px; }
 .ct-hd .btn { position: absolute; left: var(--pad); bottom: 15px; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .34s; }
 .ct.open .ct-hd { height: 168px; }
 .ct.open .ct-nm { translate: 0 -30px; }
-.ct.open .ct-nm b { scale: 1.2; }
 .ct.open .ct-hd .btn { opacity: 1; visibility: visible; transition: opacity .28s .1s, visibility 0s; }
 .fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .32s var(--ease); }
 .fold > * { min-width: 0; min-height: 0; overflow: hidden; visibility: hidden; transition: visibility .32s; }
@@ -688,7 +696,7 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .scp-panel:focus-visible { outline: 2px solid #fff3df; outline-offset: -4px; }
 /* the painted part of the picture fills its place: --l --t --w --h say where it is in the picture, --x --y which side of it to keep */
 .scp-pic { position: relative; display: block; min-height: 0; overflow: hidden; container-type: size; }
-.scp-pic img { --iw: max(100cqw / var(--w), 100cqh * var(--ratio) / var(--h)); --ih: calc(var(--iw) / var(--ratio)); position: absolute; width: var(--iw); height: var(--ih); max-width: none; left: calc(-1 * var(--l) * var(--iw) - var(--x) * (var(--w) * var(--iw) - 100cqw)); top: calc(-1 * var(--t) * var(--ih) - var(--y) * (var(--h) * var(--ih) - 100cqh)); transition: scale .5s, filter .3s; }
+:is(.scp-pic, .art.torn.full) img { --iw: max(100cqw / var(--w), 100cqh * var(--ratio) / var(--h)); --ih: calc(var(--iw) / var(--ratio)); position: absolute; width: var(--iw); height: var(--ih); max-width: none; left: calc(-1 * var(--l) * var(--iw) - var(--x) * (var(--w) * var(--iw) - 100cqw)); top: calc(-1 * var(--t) * var(--ih) - var(--y) * (var(--h) * var(--ih) - 100cqh)); transition: scale .5s, filter .3s; }
 :is(.scp-panel, .chz-pic) .scp-pic { position: absolute; inset: 0; }
 :is(.scp-panel, .chz-pic) img { scale: 1.04; }
 .scp-panel:hover img { scale: 1.08; }
@@ -766,6 +774,7 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .choice.collapsed .cnt { margin-left: 0; min-width: 0; }
 .choice.chosen { display: flex; align-items: baseline; gap: 18px; margin-top: 9px; }
 .chosen .picks { min-width: 0; }
+.chosen .picks:has(.more) { flex: 1; }
 .chosen .link { flex: none; }
 .chosen-pick + .chosen-pick { margin-top: 6px; }
 .chosen-pick .run-in { color: var(--head); }

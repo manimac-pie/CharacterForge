@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { type SpeciesSheetNotes, type SpeciesUnlock, speciesSheetNotes, speciesUnlocks } from './speciesUnlocks';
+import { type SpeciesSheetNotes, type SpeciesUnlock, speciesSheetNotes, speciesUnlocks, traitLabel } from './speciesUnlocks';
 import { customEntity } from '../data/customItem';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
-import { ABILITIES, type Ability, type Any, SKILLS, escapeRegExp, mod, parseRef, plusText, refOf, signed, titleCase, uniq } from '../data/util';
+import { refEntity } from '../data/featureRefs';
+import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILLS, escapeRegExp, mod, parseRef, plusText, refOf, signed, titleCase, uniq } from '../data/util';
 import type { Character, InventoryItem } from '../model/character';
 import { byStepOrder } from '../model/steps';
 import { levelIndexInfo } from '../model/levels';
@@ -12,6 +13,8 @@ import { type Fighter, unarmedAttacks, weaponAttacks } from './attacks';
 import { AC_CALCS } from './foundry';
 import { type ItemEffects, canAttune, itemEffects } from './itemEffects';
 import { type ClassResource, classResources } from './resources';
+import { type LimitedUse, limitedUses, resolved } from './uses';
+import { type Carry, carrying, pounds } from './carry';
 import { computeSlots, maxSpellLevel } from './spellcasting';
 import type { AcWhile, FeatureEntry, StepId } from './types';
 import { isWeaponProficient, weaponProfLabel } from './weapons';
@@ -36,6 +39,8 @@ export interface Attack {
   bonus: string;
   damage: string;
   notes?: string;
+  /** Always attacks with Disadvantage (a Heavy weapon in the wrong hands); the notes say why. */
+  disadvantage?: boolean;
   /** A cantrip, not a weapon. */
   cantrip?: boolean;
   /** Fists, claws, a bite. */
@@ -90,11 +95,17 @@ export interface Sheet {
   speciesNotes: SpeciesSheetNotes;
   feats: Any[];
   spellcasting: SpellClassSheet[];
-  alwaysSpells: { spell: Any; from: string; note?: string }[];
+  /** Spells you have without preparing or learning them; `cls`: the class they belong to. */
+  alwaysSpells: { spell: Any; from: string; note?: string; cls?: string }[];
   slots: number[];
   pact?: { count: number; level: number };
   /** Limited-use class features (Lay on Hands, Rage…) at the current levels. */
   resources: ClassResource[];
+  /** Those and everything else you can use only so often: subclass features, species traits, feats. */
+  limited: LimitedUse[];
+  /** "3d6" */
+  sneakAttack?: string;
+  carry: Carry;
   inventory: InventoryItem[];
   coins: { cp: number; sp: number; ep: number; gp: number; pp: number };
   classLine: string;
@@ -373,7 +384,20 @@ export function derive(char: Character, view: DataView): Sheet {
     .join(', ');
   const size = SIZE_NAMES[g.size ?? char.choices['species:size']?.[0] ?? sp?.size?.[0] ?? 'M'] ?? 'Medium';
 
+  const unlocks = speciesUnlocks(view, char);
+  const speciesNotes = speciesSheetNotes(unlocks, totalLevel);
+  const carry = carrying({ str: abilities.str.score, size, features: g.features.filter((f) => !(f.source === 'Species' && speciesNotes.locked.has(f.name))), items: inventory.map((i) => ({ qty: i.qty, item: i.ref ? view.findItem(i.ref) : undefined, own: !!i.custom })), coins });
+  if (carry.weight > carry.capacity) gearNotes.push(`You carry ${pounds(carry.weight)}, but you can carry only ${pounds(carry.capacity)}.`);
+
   // Attacks
+  const rogue = has('Sneak Attack') ? a.classes.find((c) => c.cls.name === 'Rogue')?.level : undefined;
+  const sneakAttack = rogue ? `${Math.ceil(rogue / 2)}d6` : undefined;
+  /** 2014: heavy weapons are too large for Small creatures. 2024: they need Strength 13, or Dexterity 13 if they're ranged. */
+  const tooHeavyFor = (ranged: boolean): string | undefined => {
+    if (char.settings.edition === '2014') return ['Small', 'Tiny'].includes(size) ? `too heavy for a ${size} creature` : undefined;
+    const need: Ability = ranged ? 'dex' : 'str';
+    return abilities[need].score < 13 ? `heavy, needs ${ABILITY_NAMES[need]} 13` : undefined;
+  };
   const plus = (i: Any, k: string) => Number(i[k]) || 0;
   // A magic weapon counts as the weapon it's made from (a "+1 Longsword" is a longsword).
   const kindOf = (w: Any): string => (w._base || w.baseItem ? (view.findItem(w._base ?? w.baseItem)?.name ?? w.name) : w.name);
@@ -391,10 +415,12 @@ export function derive(char: Character, view: DataView): Sheet {
     kindOf,
     proficient: weaponProf,
     masteryOf,
+    sneak: sneakAttack,
+    tooHeavy: tooHeavyFor,
     unarmedBonus: Math.max(0, ...magic.map((x) => x.fx.unarmed)),
   };
   const { special: naturalAttacks, plain: fists } = unarmedAttacks(fighter);
-  const attacks: Attack[] = [...weaponAttacks(fighter, uniq(invItems).filter((i) => i.weaponCategory)), ...naturalAttacks];
+  const attacks: Attack[] = [...weaponAttacks(fighter, [...g.madeWeapons, ...uniq(invItems).filter((i) => i.weaponCategory)]), ...naturalAttacks];
 
   // Spellcasting
   const spellcasting: SpellClassSheet[] = [];
@@ -406,7 +432,14 @@ export function derive(char: Character, view: DataView): Sheet {
   for (const st of a.classes) {
     if (!st.caster?.ability) continue;
     const ab = st.caster.ability as Ability;
-    const pick = (suffix: string) => (char.choices[`spells:${st.ref}:${suffix}`] ?? []).map((r) => view.findSpell(r)).filter(Boolean) as Any[];
+    // Only what you can still have: picks of a level you've gone back from stay in the character, not on the sheet.
+    const pick = (suffix: string) => {
+      const spec = a.specs.find((s) => s.id === `spells:${st.ref}:${suffix}`);
+      return uniq(char.choices[spec?.id ?? ''] ?? [])
+        .filter((r) => spec!.options.some((o) => o.value === r))
+        .map((r) => view.findSpell(r))
+        .filter(Boolean) as Any[];
+    };
     const cantrips = pick('cantrips');
     const book = [...pick('book'), ...(g.bookSpells.filter((x) => x.cls === st.ref).map((x) => view.findSpell(x.ref)).filter(Boolean) as Any[])];
     const known = pick('known');
@@ -420,7 +453,7 @@ export function derive(char: Character, view: DataView): Sheet {
       name: st.sub && !st.cls.casterProgression ? `${st.cls.name} (${st.sub.shortName ?? st.sub.name})` : st.cls.name,
       ability: ab,
       dc: 8 + pb + m(ab) + from.dc,
-      attack: pb + m(ab) + from.attack,
+      attack: pb + m(ab) + from.attack + g.attackBonus,
       cantrips,
       spells: list,
       // Known casters (2014 Bard, Sorcerer, Ranger, Warlock) don't prepare spells, so nothing is marked prepared.
@@ -432,7 +465,7 @@ export function derive(char: Character, view: DataView): Sheet {
   const alwaysSpells = uniq(g.alwaysSpells.map((s) => s.ref))
     .map((r) => {
       const s = g.alwaysSpells.find((x) => x.ref === r)!;
-      return { spell: view.findSpell(r), from: s.from, note: s.note };
+      return { spell: view.findSpell(r), from: s.from, note: s.note, cls: s.cls };
     })
     .filter((s) => s.spell) as Sheet['alwaysSpells'];
 
@@ -453,7 +486,7 @@ export function derive(char: Character, view: DataView): Sheet {
         const mastery = masteryOf(w);
         attacks.push({
           name: `Shillelagh (${w.name})`,
-          bonus: signed(hit + (weaponProf(w) ? pb : 0) + plus(w, 'bonusWeaponAttack')),
+          bonus: signed(hit + (weaponProf(w) ? pb : 0) + plus(w, 'bonusWeaponAttack') + g.attackBonus),
           damage: `${cantripDice(c, totalLevel)?.dice ?? '1d8'}${plusText(dmg)} ${['bludgeoning', ...(c.damageInflict ?? [])].join(' or ')}`,
           notes: mastery ? `mastery: ${mastery}` : undefined,
           cantrip: true,
@@ -476,7 +509,7 @@ export function derive(char: Character, view: DataView): Sheet {
     const items = itemSpells(cls);
     attacks.push({
       name: beams ? `${c.name} ×${dice.beams}` : c.name,
-      bonus: c.spellAttack ? signed(pb + m(ability) + items.attack) : `DC ${8 + pb + m(ability) + items.dc}`,
+      bonus: c.spellAttack ? signed(pb + m(ability) + items.attack + g.attackBonus) : `DC ${8 + pb + m(ability) + items.dc}`,
       damage: `${dice.dice}${more} ${(c.damageInflict ?? []).join('/')}`.trim(),
       notes: [save, dice.wounded && `${dice.wounded}${more} if it's missing Hit Points`, beams, beams && once ? `${signed(once)} damage with one of them` : ''].filter(Boolean).join(', ') || undefined,
       cantrip: true,
@@ -492,7 +525,40 @@ export function derive(char: Character, view: DataView): Sheet {
   const feats = g.feats.map((f) => view.findFeat(f.ref)).filter(Boolean) as Any[];
 
   const languages = uniq([...g.languages].map(titleCase)).sort();
-  const unlocks = speciesUnlocks(view, char);
+  // Limited uses
+  const resources = classResources(a.classes, Object.fromEntries(ABILITIES.map((ab) => [ab, m(ab)])) as Record<Ability, number>);
+  const picked = (id: string) => char.choices[id] ?? [];
+  const inMyBooks = (ref: Any) => {
+    const e = refEntity(ref, view);
+    return e && view.allowed(e) ? e : undefined;
+  };
+  const limited = limitedUses({
+    features: g.features.map((f) => ({ ...f, entries: resolved(f.entries, inMyBooks) })),
+    resources,
+    env: (f) => {
+      const st = a.classes.find((c) => [c.cls.name, c.sub?.name, c.sub?.shortName].some((n) => n && new RegExp(`^${escapeRegExp(n)}( \\d|:|$)`).test(f.source)));
+      const own = st && !f.source.startsWith(st.cls.name) ? st.sub : st?.cls;
+      const feat = f.source === 'Feat' ? g.feats.map((x) => parseRef(x.ref)).find((x) => x.name.toLowerCase() === f.name.toLowerCase()) : undefined;
+      return { mod: m, pb, level: st?.level ?? totalLevel, cls: st?.cls.name, source: feat?.source ?? own?.source, has };
+    },
+    // A trait that comes at a later level, and what a chosen beast can do, aren't yours to count.
+    counts: (f) => !(f.source === 'Species' && speciesNotes.locked.has(f.name)) && !a.specs.some((x) => x.kind === 'beast' && x.options.some((x2) => f.name.endsWith(`: ${x2.label}`))),
+    casts: g.freeCasts.map((c) => ({
+      names: c.refs.map((r) => String(view.findSpell(r)?.name ?? parseRef(r).name)),
+      each: c.each,
+      count: c.count === 'pb' ? pb : ABILITIES.includes(c.count as Ability) ? Math.max(1, m(c.count as Ability)) : Number(c.count) || 1,
+      rest: c.rest,
+      from: c.from,
+    })),
+    without: (f, heading) => {
+      const about = a.specs.filter((x) => x.options.length <= 12 && x.options.some((o) => o.label === heading));
+      if (!about.length) return false;
+      // What was picked is a feature of its own ("Armor Model: Guardian"), unless a later feature builds on it (Perfected Armor).
+      const mine = about.some((x) => x.options.some((o) => o.label === heading && picked(x.id).includes(o.value)));
+      return !mine || g.features.some((x) => x.name === `${f.name}: ${heading}`);
+    },
+  });
+
   const immune = [...g.immune, ...magic.flatMap((x) => x.fx.immune)];
   return {
     analysis: a,
@@ -536,13 +602,16 @@ export function derive(char: Character, view: DataView): Sheet {
     },
     features: g.features,
     speciesUnlocks: unlocks,
-    speciesNotes: speciesSheetNotes(unlocks, Math.max(1, char.levels.length)),
+    speciesNotes,
     feats,
     spellcasting,
     alwaysSpells,
     slots: slotRes.slots,
     pact: slotRes.pact && slotRes.pact.count ? slotRes.pact : undefined,
-    resources: classResources(a.classes, Object.fromEntries(ABILITIES.map((ab) => [ab, m(ab)])) as Record<Ability, number>),
+    resources,
+    limited,
+    sneakAttack,
+    carry,
     inventory,
     coins,
     classLine,
@@ -551,3 +620,7 @@ export function derive(char: Character, view: DataView): Sheet {
     warnings: byStepOrder(a.warnings, char.settings.edition),
   };
 }
+
+/** A feature's name on a sheet: "Sneak Attack (3d6)", "Large Form (level 5)" until the character gets it. */
+export const featureLabel = (sheet: Pick<Sheet, 'speciesNotes' | 'sneakAttack'>, f: FeatureEntry): string =>
+  f.source === 'Species' ? traitLabel(f.name, sheet.speciesNotes) : f.name === 'Sneak Attack' && sheet.sneakAttack ? `${f.name} (${sheet.sneakAttack})` : f.name;

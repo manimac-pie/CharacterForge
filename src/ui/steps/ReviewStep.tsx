@@ -2,7 +2,7 @@ import { carryLine } from '../../rules/carry';
 import { featureLabel, type Sheet } from '../../rules/derive';
 import { resourceAmount } from '../../rules/resources';
 import { shortNames } from '../../rules/speciesUnlocks';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ABILITIES, ABILITY_NAMES, signed, titleCase } from '../../data/util';
 import { characterToJson, downloadBlob, fileBaseName } from '../../io/json';
 import type { PocketDesign } from '../../io/pocket';
@@ -19,9 +19,21 @@ type SpellClass = Sheet['spellcasting'][number];
 /** Headings for the spells a class gives you. */
 const GIVEN: Record<string, string> = { 'always prepared': 'Always prepared', known: 'Also known', innate: 'Innate', '1/long rest': 'Mystic Arcanum' };
 
+type Pdf = 'sheet' | 'details' | 'pocket';
+
+/** A download button's words. It stays as wide as it was while the PDF is being made, so the buttons next to it don't move. */
+function PdfLabel({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <span className={`busy-lb${busy ? ' busy' : ''}`}>
+      <span>{children}</span>
+      <span>Building PDF…</span>
+    </span>
+  );
+}
+
 export function ReviewStep() {
   const { char, sheet, goStep } = useApp();
-  const [busy, setBusy] = useState<'sheet' | 'pocket' | null>(null);
+  const [busy, setBusy] = useState<Pdf | null>(null);
   const [details, setDetails] = useState(true);
   const [insert, setInsert] = useState(true);
   const [design, setDesign] = useState<PocketDesign>('classic');
@@ -33,15 +45,16 @@ export function ReviewStep() {
   const names = (list: Sheet['alwaysSpells']) => [...list].sort((x, y) => x.spell.level - y.spell.level || x.spell.name.localeCompare(y.spell.name)).map((x) => x.spell.name).join(' · ');
   const ordinal = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
 
-  const pdf = async (kind: 'sheet' | 'pocket') => {
+  const pdf = async (kind: Pdf) => {
     setBusy(kind);
     setErr(null);
     try {
       const bytes =
         kind === 'pocket'
           ? await (await import('../../io/pocket')).exportPocket(char, sheet, { design, details, insert })
-          : await (await import('../../io/pdf')).exportPdf(char, sheet, undefined, { details });
-      downloadBlob(bytes as BlobPart, `${fileBaseName(char)}${kind === 'sheet' ? '' : design === 'field' ? '-field-notes' : '-pocket'}.pdf`, 'application/pdf');
+          : await (await import('../../io/pdf'))[kind === 'details' ? 'exportDetailsPdf' : 'exportPdf'](char, sheet);
+      const ending = { sheet: '', details: '-features-and-spells', pocket: design === 'field' ? '-field-notes' : '-pocket' }[kind];
+      downloadBlob(bytes as BlobPart, `${fileBaseName(char)}${ending}.pdf`, 'application/pdf');
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -56,46 +69,47 @@ export function ReviewStep() {
           <h3>{s.warnings.length ? 'Almost there' : 'Ready to download'}</h3>
           <div className="muted small">
             {SHOW_POCKET
-              ? 'Get a full-size sheet, or a pocket booklet to print and fold. Both have your full character inside, so you can upload them again.'
-              : 'Your full character is saved inside the PDF and the JSON, so you can upload either one again.'}
+              ? 'Get a full-size sheet, or a pocket booklet to print and fold. Every file has your full character inside, so you can upload any of them again.'
+              : 'Every file has your full character inside, so you can upload any of them again.'}
           </div>
         </div>
         <div className="spacer" />
         <div className="export-opts">
           <div className="row wrap">
+            {SHOW_POCKET && (
+              <button className="btn secondary" onClick={() => pdf('pocket')} disabled={!!busy}>
+                <PdfLabel busy={busy === 'pocket'}>Pocket booklet</PdfLabel>
+              </button>
+            )}
+            <button className="btn secondary" onClick={() => pdf('details')} disabled={!!busy}>
+              <PdfLabel busy={busy === 'details'}>PDF features &amp; spells</PdfLabel>
+            </button>
             <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
               JSON
             </button>
-            {SHOW_POCKET && (
-              <button className="btn secondary" onClick={() => pdf('pocket')} disabled={!!busy}>
-                {busy === 'pocket' ? 'Building PDF…' : 'Pocket booklet'}
-              </button>
-            )}
             <button className="btn" onClick={() => pdf('sheet')} disabled={!!busy}>
-              {busy === 'sheet' ? 'Building PDF…' : 'PDF character sheet'}
+              <PdfLabel busy={busy === 'sheet'}>PDF character sheet</PdfLabel>
             </button>
           </div>
-          <div className="row wrap">
-            <label className="check xs">
-              <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
-              Include feature &amp; spell details
-            </label>
-            {SHOW_POCKET && (
-              <>
-                <label className="check xs">
-                  <input type="checkbox" checked={insert} onChange={(e) => setInsert(e.target.checked)} />
-                  Pocket booklet: notes insert
-                </label>
-                <label className="check xs">
-                  Pocket style
-                  <select value={design} onChange={(e) => setDesign(e.target.value as PocketDesign)}>
-                    <option value="classic">Classic</option>
-                    <option value="field">Field notes</option>
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
+          {SHOW_POCKET && (
+            <div className="row wrap">
+              <label className="check xs">
+                <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
+                Pocket booklet: feature &amp; spell details
+              </label>
+              <label className="check xs">
+                <input type="checkbox" checked={insert} onChange={(e) => setInsert(e.target.checked)} />
+                Pocket booklet: notes insert
+              </label>
+              <label className="check xs">
+                Pocket style
+                <select value={design} onChange={(e) => setDesign(e.target.value as PocketDesign)}>
+                  <option value="classic">Classic</option>
+                  <option value="field">Field notes</option>
+                </select>
+              </label>
+            </div>
+          )}
         </div>
       </div>
       {SHOW_POCKET && (

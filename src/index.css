@@ -919,8 +919,12 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .export > div:first-child { max-width: 560px; }
 .export .btn { order: 1; }
 .export .btn:not(.secondary) { order: 0; }
+.busy-lb { display: inline-grid; justify-items: center; }
+.busy-lb > * { grid-area: 1 / 1; }
+.busy-lb:not(.busy) > :last-child, .busy-lb.busy > :first-child { visibility: hidden; }
 .export-opts { display: grid; gap: 10px; justify-items: end; }
 .export-opts .row { justify-content: flex-end; gap: 10px 14px; }
+@media (min-width: 1150px) { .export-opts { flex: none; } }
 .export-opts .check { font-size: 16px; }
 .export-opts .check select { min-width: 110px; font-size: 16px; }
 .fold-help { margin-bottom: 14px; font: 16px/1.5 var(--ui); }

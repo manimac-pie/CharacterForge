@@ -14,6 +14,7 @@ import { AC_CALCS } from './foundry';
 import { type ItemEffects, canAttune, itemEffects } from './itemEffects';
 import { type ClassResource, classResources } from './resources';
 import { type LimitedUse, limitedUses, resolved } from './uses';
+import type { RelevantFor } from './relevant';
 import { type Carry, carrying, pounds } from './carry';
 import { computeSlots, maxSpellLevel } from './spellcasting';
 import type { AcWhile, FeatureEntry, StepId } from './types';
@@ -90,6 +91,8 @@ export interface Sheet {
   attacks: Attack[];
   profs: { armor: string[]; weapons: string[]; tools: string[]; languages: string[] };
   features: FeatureEntry[];
+  /** How to read a feature's book text for this character: its level, what it refers to, which of its options weren't picked. */
+  reading: (f: FeatureEntry) => RelevantFor;
   /** Species traits that unlock at later character levels, and what the sheets say about them at this level. */
   speciesUnlocks: SpeciesUnlock[];
   speciesNotes: SpeciesSheetNotes;
@@ -537,11 +540,20 @@ export function derive(char: Character, view: DataView): Sheet {
     const e = refEntity(ref, view);
     return e && view.allowed(e) ? e : undefined;
   };
+  /** The class a feature belongs to, by where it says it's from. */
+  const classOf = (f: FeatureEntry) => a.classes.find((c) => [c.cls.name, c.sub?.name, c.sub?.shortName].some((n) => n && new RegExp(`^${escapeRegExp(n)}( \\d|:|$)`).test(f.source)));
+  const without = (f: FeatureEntry, heading: string) => {
+    const about = a.specs.filter((x) => x.options.length <= 12 && x.options.some((o) => o.label === heading));
+    if (!about.length) return false;
+    // What was picked is a feature of its own ("Armor Model: Guardian"), unless a later feature builds on it (Perfected Armor).
+    const mine = about.some((x) => x.options.some((o) => o.label === heading && picked(x.id).includes(o.value)));
+    return !mine || g.features.some((x) => x.name === `${f.name}: ${heading}`);
+  };
   const limited = limitedUses({
     features: g.features.map((f) => ({ ...f, entries: resolved(f.entries, inMyBooks) })),
     resources,
     env: (f) => {
-      const st = a.classes.find((c) => [c.cls.name, c.sub?.name, c.sub?.shortName].some((n) => n && new RegExp(`^${escapeRegExp(n)}( \\d|:|$)`).test(f.source)));
+      const st = classOf(f);
       const own = st && !f.source.startsWith(st.cls.name) ? st.sub : st?.cls;
       const feat = f.source === 'Feat' ? g.feats.map((x) => parseRef(x.ref)).find((x) => x.name.toLowerCase() === f.name.toLowerCase()) : undefined;
       return { mod: m, pb, level: st?.level ?? totalLevel, cls: st?.cls.name, source: feat?.source ?? own?.source, has };
@@ -555,13 +567,7 @@ export function derive(char: Character, view: DataView): Sheet {
       rest: c.rest,
       from: c.from,
     })),
-    without: (f, heading) => {
-      const about = a.specs.filter((x) => x.options.length <= 12 && x.options.some((o) => o.label === heading));
-      if (!about.length) return false;
-      // What was picked is a feature of its own ("Armor Model: Guardian"), unless a later feature builds on it (Perfected Armor).
-      const mine = about.some((x) => x.options.some((o) => o.label === heading && picked(x.id).includes(o.value)));
-      return !mine || g.features.some((x) => x.name === `${f.name}: ${heading}`);
-    },
+    without,
   });
 
   const immune = [...g.immune, ...magic.flatMap((x) => x.fx.immune)];
@@ -606,6 +612,7 @@ export function derive(char: Character, view: DataView): Sheet {
       languages,
     },
     features: g.features,
+    reading: (f) => ({ level: classOf(f)?.level ?? totalLevel, find: inMyBooks, without: (heading) => without(f, heading) }),
     speciesUnlocks: unlocks,
     speciesNotes,
     feats,

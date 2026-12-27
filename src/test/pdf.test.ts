@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { PDFCheckBox, PDFDict, PDFDocument, PDFHexString, PDFName, PDFTextField } from 'pdf-lib';
+import { PDFCheckBox, PDFDict, PDFDocument, PDFHexString, PDFName, PDFTextField, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
 import { TEXT_BLOCKS } from '../io/fieldMap';
-import { exportPdf, importPdf, pdfSafe } from '../io/pdf';
+import { exportDetailsPdf, exportPdf, importPdf, pdfSafe } from '../io/pdf';
 import { trackersOf } from '../io/pdfTrackers';
 import { newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
@@ -50,25 +50,73 @@ describe.runIf(process.env.INTEGRATION)('pdf round trip', () => {
   });
 });
 
-describe.runIf(process.env.INTEGRATION)('pdf detail pages option', () => {
-  it('adds the detail pages by default and leaves them out when asked', async () => {
+describe.runIf(process.env.INTEGRATION)('room in the boxes', () => {
+  // Preview on a Mac sets the text of every box again with wider margins, and leaves out what doesn't fit: "+2" printed as "+".
+  it('every line of text fits with 7 points to spare, small numbers and large ones', async () => {
+    const settings = defaultSettings('2024');
+    const view = makeView(await realData(), settings);
+    const c = newCharacter(settings);
+    c.details.name = 'Thalia Brightwater of Candlekeep the Third';
+    c.classes = [{ ref: 'Fighter|XPHB', subclass: 'Battle Master|XPHB' }, { ref: 'Monk|XPHB', subclass: 'Warrior of Mercy|XPHB' }];
+    c.levels = ['Fighter|XPHB', 'Fighter|XPHB', 'Fighter|XPHB', 'Monk|XPHB', 'Monk|XPHB', 'Monk|XPHB'].map((cls) => ({ cls }));
+    c.abilities.base = { str: 14, dex: 15, con: 14, int: 8, wis: 14, cha: 10 };
+    const s = derive(c, view);
+    const t = readFileSync('public/character-sheet.pdf');
+    const big = { ...s, initiative: 12, ac: 21, speed: '120 ft', skills: s.skills.map((x) => ({ ...x, value: 17 })) };
+    for (const sheet of [s, big]) {
+      const doc = await PDFDocument.load(await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer));
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const tight: string[] = [];
+      let lines = 0;
+      for (const f of doc.getForm().getFields()) {
+        if (!(f instanceof PDFTextField) || f.isMultiline() || !f.getText()) continue;
+        lines++;
+        for (const w of f.acroField.getWidgets()) {
+          const size = Number(/([\d.]+) Tf/.exec(w.getDefaultAppearance() ?? '')?.[1]);
+          // The size has to be on the box itself; Preview doesn't look at the field it belongs to.
+          if (!(size > 0 && font.widthOfTextAtSize(f.getText()!, Math.round(size)) + 7 <= w.getRectangle().width)) tight.push(`${f.getName()}: ${f.getText()} at ${size}`);
+        }
+      }
+      expect(tight).toEqual([]);
+      expect(lines).toBeGreaterThan(40);
+    }
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('features & spells pdf', () => {
+  const t = readFileSync('public/character-sheet.pdf');
+  const tpl = () => t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer;
+
+  it('is a file of its own, and restores the character too', async () => {
     const data = await realData();
     const settings = defaultSettings('2024');
     const view = makeView(data, settings);
     const c = newCharacter(settings);
+    c.details.name = 'Thalia';
     c.species = 'Elf|XPHB';
     c.speciesVariant = 'Elf; High Elf Lineage';
     c.classes = [{ ref: 'Wizard|XPHB' }];
     c.levels = [{ cls: 'Wizard|XPHB' }];
     c.choices['spells:Wizard|XPHB:cantrips'] = ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Light|XPHB'];
     const sheet = derive(c, view);
-    const t = readFileSync('public/character-sheet.pdf');
-    const tpl = () => t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer;
-    const { PDFDocument } = await import('pdf-lib');
-    const withDetails = await PDFDocument.load(await exportPdf(c, sheet, tpl()));
-    const without = await PDFDocument.load(await exportPdf(c, sheet, tpl(), { details: false }));
-    expect(withDetails.getPageCount()).toBeGreaterThan(3);
-    expect(without.getPageCount()).toBe(3);
+    expect((await PDFDocument.load(await exportPdf(c, sheet, tpl()))).getPageCount()).toBe(3);
+
+    const bytes = await exportDetailsPdf(c, sheet, tpl());
+    mkdirSync('.cache/out', { recursive: true });
+    writeFileSync('.cache/out/thalia-features-and-spells.pdf', bytes);
+    const doc = await PDFDocument.load(bytes);
+    // One page of features, one of spells
+    expect(doc.getPageCount()).toBe(2);
+    expect(doc.getTitle()).toBe('Thalia: features & spells');
+    const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
+    expect(back.fromFields).toBe(false);
+    expect(back.char).toEqual(c);
+  });
+
+  it('says so when there is nothing to put in it', async () => {
+    const settings = defaultSettings('2024');
+    const c = newCharacter(settings);
+    await expect(exportDetailsPdf(c, derive(c, makeView(await realData(), settings)), tpl())).rejects.toThrow('no features or spells');
   });
 });
 
@@ -89,7 +137,7 @@ describe.runIf(process.env.INTEGRATION)('pdf hit points and wizard prepare-yours
     expect(sheet.spellcasting[0].prepared.size).toBe(0);
     const t = readFileSync('public/character-sheet.pdf');
     const { PDFDocument } = await import('pdf-lib');
-    const doc = await PDFDocument.load(await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false }));
+    const doc = await PDFDocument.load(await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer));
     const form = doc.getForm();
     expect(form.getTextField('HPMax').getText()).toBe(String(sheet.hpMax));
     expect(form.getTextField('HPCurrent').getText() ?? '').toBe('');
@@ -120,7 +168,7 @@ describe.runIf(process.env.INTEGRATION)('pdf features & traits', () => {
       sheet = derive(c, view);
     }
     const t = readFileSync('public/character-sheet.pdf');
-    const bytes = await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
+    const bytes = await exportPdf(c, sheet, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer);
     mkdirSync('.cache/out', { recursive: true });
     writeFileSync(`.cache/out/features-${c.details.name}.pdf`, bytes);
     const form = (await PDFDocument.load(bytes)).getForm();
@@ -195,7 +243,7 @@ describe.runIf(process.env.INTEGRATION)('pdf with uploaded homebrew', () => {
     const c = newCharacter(settings);
     const view = makeView(data, settings);
     const t = readFileSync('public/character-sheet.pdf');
-    const bytes = await exportPdf(c, derive(c, view), t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer, { details: false });
+    const bytes = await exportPdf(c, derive(c, view), t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer);
     const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
     expect(back.char.settings.homebrewFiles).toEqual({ [entry]: brew });
     // The second copy (document info, hex) leaves the file out; its files list still names it.

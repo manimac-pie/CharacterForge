@@ -1,6 +1,6 @@
 /**
- * Draws the reference pages (features/traits/feats and spell details) after the 3-page
- * character sheet. Headers are copied from the sheet's own page 1 and page 3 artwork;
+ * Draws the pages of the features & spells PDF (features/traits/feats and spell details).
+ * Headers are copied from the character sheet's own page 1 and page 3 artwork;
  * the body follows the sheet's line-art style (clipped-corner frames, level badges, chevron slot bars).
  */
 import { type PDFDocument, type PDFEmbeddedPage, type PDFFont, type PDFPage, StandardFonts, rgb } from 'pdf-lib';
@@ -235,7 +235,8 @@ function footer(page: PDFPage, fonts: Fonts, label: string, pageNo: number) {
   page.drawText(t, { x: (W - fonts.reg.widthOfTextAtSize(t, 5.5)) / 2, y: 16, size: 5.5, font: fonts.reg, color: LIGHT });
 }
 
-export async function addReferencePages(doc: PDFDocument, sheet: Sheet, char: Character): Promise<Reference> {
+/** `template`: the pages of the character sheet. */
+export async function addReferencePages(doc: PDFDocument, template: PDFPage[], sheet: Sheet, char: Character): Promise<Reference> {
   const ref = buildReference(sheet);
   const fonts: Fonts = {
     reg: await doc.embedFont(StandardFonts.Helvetica),
@@ -243,7 +244,6 @@ export async function addReferencePages(doc: PDFDocument, sheet: Sheet, char: Ch
     ital: await doc.embedFont(StandardFonts.HelveticaOblique),
     boldItal: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
   };
-  const template = doc.getPages();
   const box = { left: 0, bottom: H - HEADER_H, right: W, top: H };
   const hdr1: PDFEmbeddedPage = await doc.embedPage(template[0], box);
   const hdr3: PDFEmbeddedPage | undefined = template[2] ? await doc.embedPage(template[2], box) : undefined;

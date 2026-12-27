@@ -1,7 +1,7 @@
 /**
  * The pocket sheet: a fold-up booklet on one side of A4 landscape, 8 pages of 74.25 × 105 mm (A7), in two designs.
  * Sheet 1 is the character sheet. An optional sheet holds the notes insert, and further booklets
- * (same fold) hold the full text of features and spells.
+ * (same fold) hold the text of features and spells.
  */
 import { type PDFDocument as Doc, PDFDocument, StandardFonts } from 'pdf-lib';
 import type { Character } from '../../model/character';
@@ -20,7 +20,7 @@ export type PocketDesign = 'classic' | 'field';
 export interface PocketOptions {
   /** Classic character sheet boxes, or a dot-grid notebook (default classic). */
   design?: PocketDesign;
-  /** Add booklets with the full text of features and spells (default true). */
+  /** Add booklets with the text of features and spells (default true). */
   details?: boolean;
   /** Add the notes insert (default true). */
   insert?: boolean;

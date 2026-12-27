@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Reference content for the extra PDF pages: every feature/trait/feat and
- * every spell with its full book text, converted from 5etools entries into simple styled blocks.
+ * Reference content for the extra PDF pages: the features, traits and feats with the part of their book text that matters
+ * in play (rules/relevant.ts), and every spell with its full text, converted from 5etools entries into simple styled blocks.
  */
 import { customLine } from '../data/customItem';
 import { stripTags } from '../data/tags';
 import { type Any, refOf } from '../data/util';
 import type { Sheet } from '../rules/derive';
+import { relevant } from '../rules/relevant';
 
 export interface Run {
   t: string;
@@ -186,13 +187,24 @@ export function buildReference(sheet: Sheet): Reference {
     const m = /^(.+?) (\d+)$/.exec(src);
     return `${m ? m[1] : src.replace(/:.*$/, '')} features`;
   };
+  // "Destroy Undead (CR 1)" takes the place of "Destroy Undead (CR 1/2)".
+  const owner = (f: { source: string }) => f.source.replace(/ \d+$/, '');
+  const grows = (name: string) => /^(.+) \((?:CR [\d/]+|\d*d\d+|\d+(?: dice?| die)?|(?:two|three) uses)\)$/.exec(name)?.[1];
   for (const f of sheet.features) {
+    // A species trait that starts at a later level isn't yours yet.
+    if (f.source === 'Species' && sheet.speciesNotes.locked.has(f.name)) continue;
+    const stem = grows(f.name);
+    if (stem && sheet.features.findLast((x) => owner(x) === owner(f) && grows(x.name) === stem) !== f) continue;
+    const blocks = entriesToBlocks(relevant(f.name, f.entries, sheet.reading(f)));
+    if (!blocks.length) continue;
     const title = groupOf(f.source);
     let g = featureGroups.find((x) => x.title === title);
     if (!g) featureGroups.push((g = { title, items: [] }));
-    // A species trait that starts later (Large Form) is labelled with the level it starts at.
+    if (g.items.some((x) => x.name === f.name)) continue;
+    // A pick the book says nothing more about is part of the name: "Favored Enemy (Aberrations)".
+    const picks = sheet.features.filter((x) => owner(x) === owner(f) && x.name.startsWith(`${f.name}: `) && !x.entries?.length).map((x) => x.name.slice(f.name.length + 2));
     const startsAt = f.source === 'Species' ? sheet.speciesUnlocks.find((u) => u.whole && u.trait === f.name)?.level : undefined;
-    if (!g.items.some((x) => x.name === f.name)) g.items.push({ name: f.name, level: f.level ?? startsAt, blocks: entriesToBlocks(f.entries ?? []) });
+    g.items.push({ name: picks.length ? `${f.name} (${picks.join(', ')})` : f.name, level: f.level ?? startsAt, blocks });
   }
 
   // Weapon mastery properties for the chosen weapons (2024)

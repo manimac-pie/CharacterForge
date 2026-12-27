@@ -10,6 +10,7 @@ import { shortNames } from '../rules/speciesUnlocks';
 import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
+import { MARGIN, drawnSize, lineHeight, makeRoom } from './pdfRoom';
 import { pdfSafe } from './pdfText';
 import { addReferencePages } from './pdfReference';
 import { type Tracker, drawTrackers, trackersHeight, trackersOf } from './pdfTrackers';
@@ -33,13 +34,13 @@ function textHeight(font: PDFFont, text: string, width: number, size: number, le
     lines++;
     for (const word of para.split(' ')) {
       const next = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) > width && line) {
+      if (font.widthOfTextAtSize(next, drawnSize(size)) > width && line) {
         lines++;
         line = word;
       } else line = next;
     }
   }
-  return lines * size * leading;
+  return lines * lineHeight(size, leading);
 }
 
 /**
@@ -53,10 +54,10 @@ export function shareBox(trackers: Tracker[], blocks: string[], width: number, h
   const later: string[] = [];
   const rule = 6;
   const top = (size: number, spare: number) => trackersHeight(list, spare, width, bold, font, size) + rule;
-  const room = (size: number, spare: number) => top(size, spare) + (text.length ? textHeight(font, pdfSafe(text.join('\n\n')), width - 4, size, 1.2) + 4 : 0) <= height;
+  const room = (size: number, spare: number) => top(size, spare) + (text.length ? textHeight(font, pdfSafe(text.join('\n\n')), width - MARGIN, size, 1.2) + MARGIN : 0) <= height;
   for (;;) {
     for (const [spare, least] of [[3, 7], [2, 7], [1, 6]]) for (let size = 8; size >= least; size -= 0.25) if (room(size, spare)) return { size, spare, trackers: list, text, later, below: top(size, spare) };
-    // The longest lists of names first: their full text is in the pages after the sheet anyway.
+    // The longest lists of names first: their text is in the features & spells PDF anyway.
     if (text.length > 1) later.unshift(text.pop()!);
     else if (list.length) {
       const t = list.pop()!;
@@ -71,12 +72,8 @@ async function fetchTemplate(): Promise<ArrayBuffer> {
   return res.arrayBuffer();
 }
 
-export interface PdfOptions {
-  /** Add the feature/trait/feat and spell detail pages after the sheet (default true). */
-  details?: boolean;
-}
-
-export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayBuffer, options: PdfOptions = {}): Promise<Uint8Array> {
+/** The character sheet, filled in. */
+export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayBuffer): Promise<Uint8Array> {
   const doc = await PDFDocument.load(template ?? (await fetchTemplate()));
   const form = doc.getForm();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -89,7 +86,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
         const widgets = field.acroField.getWidgets();
         const rect = widgets[0]?.getRectangle();
         if (rect) {
-          const size = given ?? fitFontSize(font, value, rect.width - 4, rect.height - 4);
+          const size = given ?? fitFontSize(font, value, rect.width - MARGIN, rect.height - MARGIN);
           // The sheet's fields have no font size of their own (setFontSize() would throw), so write the DA directly.
           const da = `/Helv ${size} Tf 0 g`;
           field.acroField.setDefaultAppearance(da);
@@ -289,22 +286,26 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     }
   }
 
-  // Reference pages after the sheet: full text of features, traits, feats and spells
-  if (options.details !== false) {
-    try {
-      await addReferencePages(doc, sheet, char);
-    } catch (e) {
-      console.error('Could not add reference pages', e);
-    }
-  }
-
   await embedCharacter(doc, char, sheet);
   form.updateFieldAppearances(font);
+  makeRoom(form, font);
+  return doc.save();
+}
+
+/** A PDF of its own next to the sheet: what matters in play of features, traits and feats, and the full text of spells. */
+export async function exportDetailsPdf(char: Character, sheet: Sheet, template?: ArrayBuffer): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const pages = (await PDFDocument.load(template ?? (await fetchTemplate()))).getPages();
+  // Only the sheet's artwork is used; its form fields would be copied along with it.
+  for (const p of pages) p.node.delete(PDFName.of('Annots'));
+  await addReferencePages(doc, pages, sheet, char);
+  if (!doc.getPageCount()) throw new Error('There are no features or spells to show yet.');
+  await embedCharacter(doc, char, sheet, 'features & spells');
   return doc.save();
 }
 
 /** Puts the full character inside the PDF, so re-uploading it restores every choice. */
-export async function embedCharacter(doc: PDFDocument, char: Character, sheet: Sheet) {
+export async function embedCharacter(doc: PDFDocument, char: Character, sheet: Sheet, part?: string) {
   const json = characterToJson(char, sheet);
   await doc.attach(new TextEncoder().encode(json), ATTACHMENT_NAME, {
     mimeType: 'application/json',
@@ -319,8 +320,8 @@ export async function embedCharacter(doc: PDFDocument, char: Character, sheet: S
   } catch {
     /* ignore */
   }
-  doc.setTitle(char.details.name || 'D&D Character');
-  doc.setSubject('D&D 5e character sheet made with Character Forge');
+  doc.setTitle([char.details.name || 'D&D Character', part].filter(Boolean).join(': '));
+  doc.setSubject(`D&D 5e ${part ?? 'character sheet'} made with Character Forge`);
   doc.setCreator('Character Forge');
 }
 

@@ -1,4 +1,4 @@
-/** The pocket sheet's extra booklets: the full text of every feature and spell. */
+/** The pocket sheet's extra booklets: what matters in play of every feature, and the full text of every spell. */
 import { titleCase } from '../../data/util';
 import { type Fonts, type Line, wrap } from '../pdfReference';
 import type { Reference, Run } from '../reference';
@@ -31,7 +31,7 @@ export interface DetailStyle {
   notes: Draw;
 }
 
-/** Sets the full text of every feature and spell, a booklet page at a time. */
+/** Sets the text of the features and spells, a booklet page at a time. */
 function detailPages(ref: Reference, fonts: Fonts, st: DetailStyle, body: number): DetailPage[] {
   const lead = body * LEAD;
   const pages: DetailPage[] = [];

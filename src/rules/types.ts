@@ -46,6 +46,8 @@ export interface ChoiceSpec {
   profCat?: 'skill' | 'tool' | 'language' | 'save' | 'expertise' | 'mixed';
   /** Picking a skill you're already proficient in gives Expertise in it (Keen Mind, Observant). The feature's name. */
   upgrade?: string;
+  /** What's picked also gets Expertise (Blessings of Knowledge), so a skill you already have is worth picking. */
+  doubles?: boolean;
   kind?: 'ability' | 'skill' | 'tool' | 'language' | 'feat' | 'optfeature' | 'spell' | 'alt' | 'generic' | 'item' | 'beast';
 }
 
@@ -112,6 +114,8 @@ export interface Grants {
   armor: Set<string>;
   saves: Set<Ability>;
   resist: Set<string>;
+  /** Resistances that depend on what you wear (Saint of Forge and Fire). */
+  resistWhile: { types: string[]; while: AcWhile }[];
   feats: { ref: string; from: string }[];
   features: FeatureEntry[];
   alwaysSpells: AlwaysSpell[];
@@ -130,9 +134,12 @@ export interface Grants {
   speeds: Record<string, number | 'walk'>;
   /** Speed that depends on what you wear (Unarmored Movement, Fast Movement); 'walk' adds to it, the rest are other modes. */
   speedUnless: { mode: string; amount: number | 'walk'; unless: Unless }[];
+  /** Speeds you have only in some places (Stormborn: flying outdoors). */
+  speedWhere: { mode: string; amount: number | 'walk'; where: string }[];
   /** Heavy armor never slows you (2014 dwarves). */
   heavyArmorOk: boolean;
-  acCalcs: Set<string>;
+  /** Unarmored formulas (AC_CALCS), with what gives each. */
+  acCalcs: Map<string, string>;
   /** Natural armor, by the trait that gives it. */
   naturalArmor: (NaturalArmor & { from: string })[];
   /** Claws, horns, a bite. */
@@ -180,6 +187,7 @@ export function emptyGrants(): Grants {
     armor: new Set(),
     saves: new Set(),
     resist: new Set(),
+    resistWhile: [],
     feats: [],
     features: [],
     alwaysSpells: [],
@@ -193,8 +201,9 @@ export function emptyGrants(): Grants {
     speedBonus: 0,
     speeds: {},
     speedUnless: [],
+    speedWhere: [],
     heavyArmorOk: false,
-    acCalcs: new Set(),
+    acCalcs: new Map(),
     naturalArmor: [],
     strikes: [],
     madeWeapons: [],

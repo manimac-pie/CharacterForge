@@ -97,14 +97,15 @@ const AC_WHILE_TEXT: Record<AcWhile, string> = {
 };
 const SENSES = ['darkvision', 'blindsight', 'tremorsense', 'truesight'];
 
-/** AC formulas Foundry uses in `system.attributes.ac.calc`. */
-export const AC_CALCS: Record<string, { label: string; base: number; abilities: Ability[]; shield: boolean }> = {
-  draconic: { label: 'Draconic Resilience', base: 13, abilities: ['dex'], shield: true },
-  unarmoredBarb: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'con'], shield: true },
-  unarmoredMonk: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'wis'], shield: false },
-  unarmoredBard: { label: 'Unarmored Defense', base: 10, abilities: ['dex', 'cha'], shield: true },
-  genie: { label: "Genie's Splendor", base: 10, abilities: ['dex', 'cha'], shield: true },
-  mage: { label: 'Mage Armor', base: 13, abilities: ['dex'], shield: true },
+/** AC formulas Foundry uses in `system.attributes.ac.calc`, and College of Dance's own: like a monk, a dancer can't use a shield. */
+export const AC_CALCS: Record<string, { base: number; abilities: Ability[]; shield: boolean }> = {
+  draconic: { base: 13, abilities: ['dex'], shield: true },
+  unarmoredBarb: { base: 10, abilities: ['dex', 'con'], shield: true },
+  unarmoredMonk: { base: 10, abilities: ['dex', 'wis'], shield: false },
+  unarmoredBard: { base: 10, abilities: ['dex', 'cha'], shield: true },
+  dance: { base: 10, abilities: ['dex', 'cha'], shield: false },
+  genie: { base: 10, abilities: ['dex', 'cha'], shield: true },
+  mage: { base: 13, abilities: ['dex'], shield: true },
 };
 
 /** Applies the sheet-relevant changes of one passive effect. Returns descriptions of what was applied. */
@@ -125,6 +126,11 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       const n = evalFormula(raw, env) ?? 0;
       if (n) g.acBonuses.push({ from, amount: n, while: m[1] as AcWhile });
       add(`AC +${n}${AC_WHILE_TEXT[m[1] as AcWhile]}`);
+      continue;
+    }
+    if (key === 'custom.resist.heavy') {
+      g.resistWhile.push({ types: raw as string[], while: 'heavy' });
+      add(`Resistance: ${(raw as string[]).join(', ')}${AC_WHILE_TEXT.heavy}`);
       continue;
     }
     if (key === 'custom.saves.bonus') {
@@ -215,6 +221,12 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       add(`Speed ${signed > 0 ? '+' : ''}${signed} ft.${unless ? ` ${UNLESS_TEXT[unless]}` : ''}`);
     } else if ((m = /^system\.attributes\.movement\.(?:speeds\.)?(\w+)$/.exec(key)) && MOVE_MODES.includes(m[1])) {
       const mv = m[1];
+      if (ch.where) {
+        const amount = String(raw).includes('@attributes.movement.walk') ? 'walk' : (evalFormula(raw, env) ?? 0);
+        g.speedWhere.push({ mode: mv, amount, where: ch.where });
+        add(`${mv[0].toUpperCase()}${mv.slice(1)} speed ${amount === 'walk' ? 'equal to your Speed' : `${amount} ft.`} (${ch.where})`);
+        continue;
+      }
       if (typeof raw === 'string' && raw.includes('@attributes.movement.walk') && !/[+\-*/]/.test(raw.replace('@attributes.movement.walk', ''))) {
         g.speeds[mv] = 'walk';
         add(`${mv[0].toUpperCase()}${mv.slice(1)} speed equal to your Speed`);
@@ -233,7 +245,7 @@ export function applyChanges(g: Grants, changes: Any[], env: FormulaEnv, from: s
       }
     } else if (key === 'system.attributes.ac.calc') {
       if (typeof raw === 'string' && AC_CALCS[raw]) {
-        g.acCalcs.add(raw);
+        g.acCalcs.set(raw, from.replace(/^.*: /, ''));
         const c = AC_CALCS[raw];
         add(`AC can be ${c.base} + ${c.abilities.map((a) => a.toUpperCase()).join(' + ')}`);
       }

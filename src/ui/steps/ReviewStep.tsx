@@ -377,10 +377,12 @@ export function ReviewStep() {
                 ),
             )}
           </section>
-          {(s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
+          {(s.speed.includes(',') || s.darkvision || s.senses.length > 0 || s.defenses.resist.length > 0 || s.defenses.immune.length > 0 || s.defenses.conditionImmune.length > 0) && (
             <section>
               <h3>Senses &amp; defenses</h3>
               <div className="small">
+                {/* The box above has room for the walking speed only. */}
+                {s.speed.includes(',') && <div>Speed {s.speed}</div>}
                 {s.darkvision && <div>Darkvision {s.darkvision} ft</div>}
                 {s.senses.length > 0 && <div>{s.senses.join(', ')}</div>}
                 {s.defenses.resist.length > 0 && <div>Resistances: {s.defenses.resist.join(', ')}</div>}

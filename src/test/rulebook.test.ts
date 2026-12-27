@@ -15,6 +15,7 @@ interface Setup {
   classes: [string, number, string?][];
   species?: string;
   variant?: string;
+  background?: string;
   items?: string[];
   choices?: Record<string, string[]>;
   scores?: Partial<Record<Ability, number>>;
@@ -30,6 +31,7 @@ async function sheet(ed: Ed, o: Setup) {
   c.levels = o.classes.flatMap(([cls, n]) => Array.from({ length: n }, () => ({ cls })));
   c.species = o.species;
   c.speciesVariant = o.variant;
+  c.background = o.background;
   c.abilities.base = { ...SCORES, ...o.scores };
   c.choices = { ...o.choices };
   c.equipment.extra = (o.items ?? []).map((ref) => ({ ref, name: ref.split('|')[0], qty: 1 }));
@@ -414,5 +416,155 @@ describe.runIf(process.env.INTEGRATION)('choices the books ask for', () => {
     const skills = await half('Skill Versatility');
     expect(skills.s.alwaysSpells).toEqual([]);
     expect(skills.s.analysis.specs.find((x) => x.profCat === 'skill' && x.step === 'species')?.count).toBe(2);
+  });
+});
+
+/* What a check against the books' own text turned up (December 2026). The quotes are the books'. */
+describe.runIf(process.env.INTEGRATION)('effects the book gives', () => {
+  it('Body and Mind: "Your Dexterity and Wisdom scores increase by 4, to a maximum of 25."', async () => {
+    const monk = async (level: number, scores: Setup['scores'] = {}) => (await sheet('2024', { classes: [['Monk|XPHB', level]], scores })).s.abilities;
+    const before = await monk(19);
+    const after = await monk(20);
+    expect([after.dex.score - before.dex.score, after.wis.score - before.wis.score]).toEqual([4, 4]);
+    const high = await monk(20, { dex: 22, wis: 25 });
+    expect([high.dex.score, high.wis.score]).toEqual([25, 25]);
+  });
+
+  it('2024 Thieves\' Cant: "and one other language of your choice"', async () => {
+    const id = "cls:Rogue|XPHB:L1:Thieves' Cant:fd:langs:language:0";
+    const { s, spec } = await sheet('2024', { classes: [['Rogue|XPHB', 1]], choices: { [id]: ['Elvish'] } });
+    expect(spec(id)).toMatchObject({ count: 1, profCat: 'language' });
+    expect(s.profs.languages).toEqual(expect.arrayContaining(["Thieves' Cant", 'Elvish']));
+    const old = await sheet('2014', { classes: [['Rogue|PHB', 1]] });
+    expect(old.s.analysis.specs.filter((x) => /Thieves/.test(x.id))).toEqual([]);
+  });
+
+  it('Beguiling Influence: "You gain proficiency in the Deception and Persuasion skills."', async () => {
+    const id = 'cls:Warlock|PHB:of:Eldritch Invocations';
+    const { s } = await sheet('2014', { classes: [['Warlock|PHB', 2]], choices: { [id]: ['Beguiling Influence|PHB'] } });
+    expect(s.skills.filter((x) => x.prof).map((x) => x.name)).toEqual(['deception', 'persuasion']);
+  });
+
+  it.each(['Fighter', 'Paladin', 'Ranger'])('%s, Blind Fighting: "You have blindsight with a range of 10 feet."', async (cls) => {
+    const { s } = await sheet('2014', { classes: [[`${cls}|PHB`, 2]], choices: { [`cls:${cls}|PHB:of:Fighting Style`]: ['Blind Fighting|TCE'] } });
+    expect(s.senses).toEqual(['Blindsight 10 ft']);
+  });
+
+  it("College of Dance: 10 plus Dexterity and Charisma, \"while you aren't wearing armor or wielding a Shield\"", async () => {
+    const dance = async (items: string[] = [], more: Setup['classes'] = []) => (await sheet('2024', { classes: [['Bard|XPHB', 3, 'College of Dance|XPHB'], ...more], scores: { dex: 16, cha: 18 }, items })).s;
+    expect(await dance()).toMatchObject({ ac: 17, acNote: 'Unarmored Defense' });
+    expect(await dance(['Leather Armor|XPHB'])).toMatchObject({ ac: 17, acNote: 'Unarmored Defense' });
+    // With a shield it's 10 + 3 + 2, so the dancer is better off without.
+    expect(await dance(['Shield|XPHB'], [['Fighter|XPHB', 1]])).toMatchObject({ ac: 17, acNote: 'Unarmored Defense' });
+  });
+
+  it('Draconic Resilience goes by its own name, and works with a shield', async () => {
+    const { s } = await sheet('2024', { classes: [['Fighter|XPHB', 1], ['Sorcerer|XPHB', 3, 'Draconic Sorcery|XPHB']], scores: { dex: 14, cha: 18 }, items: ['Shield|XPHB'] });
+    expect([s.ac, s.acNote]).toEqual([18, 'Draconic Resilience + Shield']);
+  });
+
+  it.each([
+    ['Monk|XPHB', 'Warrior of Shadow|XPHB'],
+    ['Ranger|XPHB', 'Gloom Stalker|XPHB'],
+  ])('%s %s: Darkvision of 60 feet, or 60 feet more', async (cls, sub) => {
+    const dark = async (species: string, variant?: string) => (await sheet('2024', { classes: [[cls, 3, sub]], species, variant })).s.darkvision;
+    expect(await dark('Human|XPHB')).toBe(60);
+    expect(await dark('Orc|XPHB')).toBe(180);
+  });
+
+  it("the Amonkhet Knowledge Domain has the Player's Handbook's Blessings of Knowledge", async () => {
+    const base = 'cls:Cleric|PHB:L1:Blessings of Knowledge:fd';
+    const { spec, s } = await sheet('2014', { classes: [['Cleric|PHB', 1, 'Knowledge Domain (PSA)|PSA']], books: ['PSA'], choices: { [`${base}:skills:skill:0`]: ['arcana', 'nature'] } });
+    expect(spec(`${base}:langs:language:0`)?.count).toBe(2);
+    expect(s.skills.filter((x) => x.expertise).map((x) => x.name)).toEqual(['arcana', 'nature']);
+  });
+
+  it('Wind Soul: "a magical flying speed of 60 feet"', async () => {
+    const storm = async (level: number) => (await sheet('2014', { classes: [['Sorcerer|PHB', level, 'Storm Sorcery|XGE']] })).s.speed;
+    expect([await storm(17), await storm(18)]).toEqual(['30 ft', '30 ft, fly 60 ft']);
+  });
+
+  it('Stormborn: as fast as you walk, "whenever you are not underground or indoors"', async () => {
+    const tempest = async (o: Partial<Setup> = {}) => (await sheet('2014', { classes: [['Cleric|PHB', 17, 'Tempest Domain|PHB']], ...o })).s.speed;
+    expect(await tempest()).toBe('30 ft, fly 30 ft (outdoors)');
+    expect(await tempest({ species: 'Dwarf|PHB', variant: 'Hill|PHB' })).toBe('25 ft, fly 25 ft (outdoors)');
+  });
+
+  it('Saint of Forge and Fire: "While wearing heavy armor, you have resistance"', async () => {
+    const forge = async (items: string[]) => (await sheet('2014', { classes: [['Cleric|PHB', 17, 'Forge Domain|XGE']], scores: { str: 15 }, items })).s.defenses;
+    expect((await forge(['Plate Armor|PHB'])).resist).toEqual(['Nonmagical Bludgeoning', 'Nonmagical Piercing', 'Nonmagical Slashing']);
+    expect((await forge(['Scale Mail|PHB'])).resist).toEqual([]);
+    expect((await forge([])).immune).toEqual(['Fire']);
+  });
+
+  it('Emissary of Redemption: "resistance to all damage dealt by other creatures"', async () => {
+    const redeemer = async (level: number) => (await sheet('2014', { classes: [['Paladin|PHB', level, 'Oath of Redemption|XGE']] })).s.defenses.resist;
+    expect([await redeemer(19), await redeemer(20)]).toEqual([[], ['All Damage Dealt By Other Creatures']]);
+  });
+});
+
+/* 2014: "If a character would gain the same proficiency from two different sources, he or she can choose a different proficiency of the same kind (skill or tool) instead." */
+describe.runIf(process.env.INTEGRATION)('the same proficiency from two sources', () => {
+  const open = (x: { options: { value: string; disabled?: boolean }[] } | undefined) => x!.options.filter((o) => !o.disabled).map((o) => o.value);
+  const todos = (s: Awaited<ReturnType<typeof sheet>>['s'], id: string) => s.warnings.filter((w) => w.spec === id).map((w) => w.text);
+
+  it('Boon of Skill undoes no earlier pick and leaves nothing to choose', async () => {
+    const skills = 'cls:Rogue|XPHB:start:skills:skill:0';
+    const boon = { 'cls:Rogue|XPHB:fp:Epic Boon': ['Boon of Skill|XPHB'] };
+    for (const picks of [['stealth', 'insight', 'deception', 'acrobatics'], []]) {
+      const { s, spec } = await sheet('2024', { classes: [['Rogue|XPHB', 20]], background: 'Sage|XPHB', choices: { ...boon, [skills]: picks } });
+      expect(s.skills.every((x) => x.prof)).toBe(true);
+      expect(todos(s, skills)).toEqual([]);
+      expect(spec(skills)!.options.filter((o) => o.problem)).toEqual([]);
+      expect(s.analysis.specs.filter((x) => x.id.startsWith('dup:'))).toEqual([]);
+    }
+  });
+
+  it('a skill picked before a feature gives it: another one in 2014, nothing to correct in either', async () => {
+    const mercy = (ed: Ed, cls: string, sub: string) => sheet(ed, { classes: [[cls, 3, sub]], choices: { [`cls:${cls}:start:skills:skill:0`]: ['insight', 'stealth'], 'dup:skill:insight': ['arcana'] } });
+    const old = await mercy('2014', 'Monk|PHB', 'Way of Mercy|TCE');
+    expect(todos(old.s, 'cls:Monk|PHB:start:skills:skill:0')).toEqual([]);
+    expect(old.spec('dup:skill:insight')?.optional).toBe(true);
+    expect(old.s.skills.filter((x) => x.prof).map((x) => x.name)).toEqual(['arcana', 'insight', 'medicine', 'stealth']);
+    const now = await mercy('2024', 'Monk|XPHB', 'Warrior of Mercy|XPHB');
+    expect(todos(now.s, 'cls:Monk|XPHB:start:skills:skill:0')).toEqual([]);
+    expect(now.spec('dup:skill:insight')).toBeUndefined();
+  });
+
+  it("a replacement can't be a skill you have or pick elsewhere", async () => {
+    const skills = 'cls:Fighter|PHB:start:skills:skill:0';
+    const o: Setup = { classes: [['Fighter|PHB', 1]], species: 'Half-Orc|PHB', background: 'Soldier|PHB', choices: { 'dup:skill:intimidation': ['perception'] } };
+    const { spec } = await sheet('2014', o);
+    expect(open(spec(skills))).not.toContain('perception');
+    expect(open(spec('dup:skill:intimidation'))).not.toContain('athletics');
+  });
+
+  it('Arcane Archer with Arcana and Nature: any other skill', async () => {
+    const id = 'cls:Fighter|PHB:L3:Arcane Archer Lore:fd:skills:skill:0';
+    const archer: Setup['classes'][number] = ['Fighter|PHB', 3, 'Arcane Archer|XGE'];
+    const one = await sheet('2014', { classes: [archer], background: 'Sage|PHB' });
+    expect([open(one.spec(id)), one.spec(`${id}:instead`)]).toEqual([['nature'], undefined]);
+    // Nature as well, from a cleric level; perception from being a wood elf
+    const s = await sheet('2014', { classes: [['Cleric|PHB', 1, 'Nature Domain|PHB'], archer], background: 'Sage|PHB', species: 'Elf|PHB', variant: 'Wood|PHB', choices: { 'cls:Cleric|PHB:L1:Acolyte of Nature:fd:skills:skill:0': ['nature'] } });
+    expect(open(s.spec(id))).toEqual([]);
+    expect(todos(s.s, id)).toEqual([]);
+    expect(s.spec(`${id}:instead`)?.count).toBe(1);
+    expect(open(s.spec(`${id}:instead`))).toContain('stealth');
+    expect(open(s.spec(`${id}:instead`))).not.toContain('perception');
+    expect(todos(s.s, `${id}:instead`).length).toBe(1);
+  });
+
+  it('Blessings of Knowledge: a skill you already had is doubled, and another takes its place', async () => {
+    const id = 'cls:Cleric|PHB:L1:Blessings of Knowledge:fd:skills:skill:0';
+    const o: Setup = { classes: [['Cleric|PHB', 1, 'Knowledge Domain|PHB']], background: 'Sage|PHB' };
+    const start = { 'cls:Cleric|PHB:start:skills:skill:0': ['religion', 'insight'] };
+    const none = await sheet('2014', { ...o, choices: start });
+    expect(open(none.spec(id))).toEqual(['arcana', 'history', 'nature', 'religion']);
+    expect(none.spec(`${id}:instead`)).toBeUndefined();
+    const one = await sheet('2014', { ...o, choices: { ...start, [id]: ['arcana', 'nature'], [`${id}:instead`]: ['stealth'] } });
+    expect(todos(one.s, id)).toEqual([]);
+    expect(one.spec(`${id}:instead`)?.count).toBe(1);
+    expect(one.s.skills.filter((x) => x.expertise).map((x) => x.name)).toEqual(['arcana', 'nature']);
+    expect(one.s.skills.filter((x) => x.prof).map((x) => x.name)).toEqual(['arcana', 'history', 'insight', 'nature', 'religion', 'stealth']);
   });
 });

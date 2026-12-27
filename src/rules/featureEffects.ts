@@ -17,6 +17,7 @@
  *       custom.ac.mediumDexMax         Max DEX bonus in medium armor (Medium Armor Master)
  *       custom.saves.all               Proficiency in all saving throws
  *       custom.senses.darkvision.extend  { base, extra }: Darkvision `base` ft, or +`extra` ft if you already have it
+ *       custom.resist.heavy            damage types you resist while wearing heavy armor (Saint of Forge and Fire)
  *       custom.saves.bonus             { ability, saves?, min? }: saving throws also add that modifier (all of them, or `saves`)
  *       custom.skills.bonus            { skills, ability, min? }: these skills also add that modifier
  *       custom.checks.athlete          Half the proficiency bonus, rounded up, on STR, DEX and CON checks without it
@@ -29,7 +30,7 @@
  *                                      STR or DEX, if better), `attackNote`, and `later`: [class level, what changes from then on]
  *       custom.attack.bonus            +N on every attack roll
  *     Ability changes accept an optional `cap` (e.g. Primal Champion's maximum of 24/25), speed changes an optional
- *     `unless` ('any' | 'medium' | 'heavy'): what you must not be wearing.
+ *     `unless` ('any' | 'medium' | 'heavy'): what you must not be wearing, or `where`: the only place you have it ("outdoors").
  * By default an override is added on top of the Foundry data; `replace: true` ignores the Foundry entry.
  *
  * Keys ignore the class source so subclasses reprinted for 2024 classes still match.
@@ -103,7 +104,8 @@ const initPlus = (ability: string) => ({ key: 'system.attributes.init.bonus', mo
 const strike = (name: string, dice: string, ...types: string[]) => ({ key: 'custom.strike', value: { name, dice, types } });
 const INIT_PROFICIENT = { key: 'custom.init.proficient' };
 const resist = (...types: string[]): Override => ({ entryData: { resist: types } });
-const NONMAGICAL_BPS: Override = resist('nonmagical bludgeoning', 'nonmagical piercing', 'nonmagical slashing');
+const NONMAGICAL = ['nonmagical bludgeoning', 'nonmagical piercing', 'nonmagical slashing'];
+const NONMAGICAL_BPS: Override = resist(...NONMAGICAL);
 const AURA_OF_PROTECTION: Override = { changes: [savesPlus('cha', 1)] };
 const FRIGHTENED: Override = { entryData: { conditionImmune: ['frightened'] } };
 const CHARMED: Override = { entryData: { conditionImmune: ['charmed'] } };
@@ -189,6 +191,9 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'primal knowledge|barbarian|3|tce': { later: [{ level: 10, entryData: { skillProficiencies: [{ choose: { from: ['animal handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] } }] } }] },
   'primal champion|barbarian|20|phb': { replace: true, changes: [abilityUp('str', 4, 24), abilityUp('con', 4, 24)] },
   'primal champion|barbarian|20|xphb': { replace: true, changes: [abilityUp('str', 4, 25), abilityUp('con', 4, 25)] },
+  'body and mind|monk|20|xphb': { replace: true, changes: [abilityUp('dex', 4, 25), abilityUp('wis', 4, 25)] },
+  // "You know Thieves' Cant and one other language of your choice"
+  "thieves' cant|rogue|1|xphb": { entryData: { languageProficiencies: [{ any: 1 }] } },
   'purity of body|monk|10|phb': { entryData: { immune: ['poison'], conditionImmune: ['poisoned', 'disease'] } },
   'diamond soul|monk|14|phb': { changes: [{ key: 'custom.saves.all' }] },
   'disciplined survivor|monk|14|xphb': { changes: [{ key: 'custom.saves.all' }] },
@@ -248,7 +253,7 @@ export const CLASS_FEATURE_OVERRIDES: Record<string, Override> = {
 
 /** "name|className|subclassShortName|subclassSource|level|source" */
 export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
-  'unarmored defense|bard|dance|xphb|3|xphb': { changes: ac('unarmoredBard') },
+  'unarmored defense|bard|dance|xphb|3|xphb': { changes: ac('dance') },
   // "Your proficiency bonus is doubled for any ability check you make that uses either of those skills."
   'blessings of knowledge|cleric|knowledge|phb|1|phb': { entryData: { expertiseInPickedSkills: [true] } },
   'blessings of knowledge|cleric|knowledge|frhof|3|frhof': {
@@ -361,14 +366,20 @@ export const SUBCLASS_FEATURE_OVERRIDES: Record<string, Override> = {
   'alchemical savant|artificer|alchemist|efa|5|efa': ALCHEMY('acid', 'fire', 'poison'),
   'eyes of night|cleric|twilight|tce|1|tce': { entryData: { senses: [{ darkvision: 300 }] } },
   'soul of the forge|cleric|forge|xge|6|xge': { entryData: { resist: ['fire'] }, changes: [{ key: 'custom.ac.bonus.heavy', value: 1 }] },
+  'saint of forge and fire|cleric|forge|xge|17|xge': { changes: [{ key: 'custom.resist.heavy', value: NONMAGICAL }] },
+  // "a flying speed equal to your current walking speed whenever you are not underground or indoors"
+  'stormborn|cleric|tempest|phb|17|phb': { changes: [{ ...speedEqualsWalk('fly'), where: 'outdoors' }] },
+  'wind soul|sorcerer|storm|xge|18|xge': { changes: [{ key: 'system.attributes.movement.fly', mode: 'UPGRADE', value: 60 }] },
+  'emissary of redemption|paladin|redemption|xge|20|xge': resist('all damage dealt by other creatures'),
   'implements of mercy|monk|mercy|xphb|3|xphb': { entryData: { skillProficiencies: [{ insight: true, medicine: true }], toolProficiencies: [{ 'herbalism kit': true }] } },
-  'darkvision|monk|shadow|xphb|3|xphb': { changes: extendDarkvision(60, 60) },
+  // The Foundry data adds the 60 feet as well, which would make it 120 for who has no darkvision.
+  'darkvision|monk|shadow|xphb|3|xphb': { replace: true, changes: extendDarkvision(60, 60) },
   'aura of warding|paladin|ancients|phb|7|phb': { entryData: { resist: ['damage from spells'] } },
   'aura of warding|paladin|ancients|xphb|7|xphb': { entryData: { resist: ['necrotic', 'psychic', 'radiant'] } },
   'aura of alacrity|paladin|glory|tce|7|tce': { changes: [walkPlus(10)] },
   'dread ambusher|ranger|gloom stalker|xge|3|xge': { changes: [{ key: 'system.attributes.init.bonus', mode: 'ADD', value: '@abilities.wis.mod' }] },
   'umbral sight|ranger|gloom stalker|xge|3|xge': { changes: extendDarkvision(60, 30) },
-  'umbral sight|ranger|gloom stalker|xphb|3|xphb': { changes: extendDarkvision(60, 60) },
+  'umbral sight|ranger|gloom stalker|xphb|3|xphb': { replace: true, changes: extendDarkvision(60, 60) },
   'eyes of the dark|sorcerer|shadow|xge|1|xge': { entryData: { senses: [{ darkvision: 120 }] } },
   'beguiling defenses|warlock|archfey|xphb|10|xphb': { entryData: { conditionImmune: ['charmed'] } },
   'psychic defenses|sorcerer|aberrant mind|tce|6|tce': { entryData: { resist: ['psychic'] } },

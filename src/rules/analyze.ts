@@ -461,77 +461,159 @@ function splitProf(cat: NonNullable<ChoiceSpec['profCat']>, value: string): [str
 }
 
 /**
- * Proficiencies don't stack: grey out options you already have from elsewhere, flag a pick that
- * duplicates another source, keep Expertise to proficient skills (once each), and offer an optional
- * replacement when two fixed grants overlap (PHB: choose a different proficiency of the same kind).
+ * The character level a proficiency, or a choice of one, came at (read from its id). What you can swap when
+ * you level up (invocations and the like) counts as the newest.
  */
-function finalizeProficiencies(ctx: Ctx) {
+function gainedAt(ctx: Ctx, owner: string): number {
+  if (/^(?:fixed:)?dup:/.test(owner)) return Infinity;
+  const m = /^(?:fixed:)?(?:cls|sub|spells):([^:>]+):(?:L(\d+):|(start|mc):)?/.exec(owner);
+  if (!m) return 1; // species, background
+  const at = m[3] ? 1 : Number(m[2]);
+  if (!at) return Infinity;
+  let n = 0;
+  return ctx.char.levels.findIndex((l) => l.cls === m[1] && ++n === at) + 1 || 1;
+}
+
+/** Where else a choice's option comes from, and which of those you had before making the choice. */
+function profClash(ctx: Ctx) {
   const order = new Map(ctx.specs.map((s, i) => [s.id, i]));
-  const earlier = (owner: string, specId: string) => owner.startsWith('fixed:') || (order.get(owner) ?? 1e9) < (order.get(specId) ?? 0);
-  for (const spec of [...ctx.specs]) {
-    if (!spec.profCat || spec.profCat === 'expertise') continue;
-    const mine = new Set(ctx.char.choices[spec.id] ?? []);
-    for (const o of spec.options) {
-      const [cat, val] = splitProf(spec.profCat, o.value);
-      const others = ctx.profSrc.filter((r) => r.cat === cat && r.value === val && r.owner !== spec.id);
-      // A saving throw you gain at a later level doesn't undo an earlier pick.
-      const other = cat === 'save' && mine.has(o.value) ? others.find((r) => !r.owner.startsWith('fixed:') || r.owner.endsWith(':start:saves')) : others[0];
-      if (spec.upgrade && cat === 'skill') {
-        const had = others.find((r) => earlier(r.owner, spec.id));
-        const exp = ctx.profSrc.find((r) => r.cat === 'expertise' && r.value === val && r.owner !== spec.id);
-        if (had) {
-          if (exp && !mine.has(o.value)) {
-            o.disabled = true;
-            o.detail = `already has Expertise (${exp.label})`;
-          } else {
-            o.detail = 'gives Expertise';
-            if (mine.has(o.value)) {
-              ctx.g.expertise.add(val);
-              ctx.profSrc.push({ cat: 'expertise', value: val, owner: spec.id, label: spec.upgrade, step: spec.step });
-              ctx.g.applied.push({ from: spec.upgrade, text: `Expertise: ${o.label}` });
-            }
-          }
-          continue;
-        }
-      }
-      if (!other) continue;
-      if (!mine.has(o.value)) {
-        o.disabled = true;
-        o.detail = `already proficient · ${other.label}`;
-      } else if (earlier(other.owner, spec.id)) {
-        o.problem = `${o.label} is already granted by ${other.label}, choose a different one`;
-        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.problem}`, spec: spec.id });
-      }
-    }
-  }
-  // Two fixed grants of the same skill/tool: optionally pick a different one instead. Languages only when the feature says so.
+  const earlier = (owner: string, specId: string) =>
+    owner.startsWith('fixed:') ? gainedAt(ctx, owner) <= gainedAt(ctx, specId) : (order.get(owner) ?? 1e9) < (order.get(specId) ?? 0);
+  const others = (spec: ChoiceSpec, value: string) => {
+    const [cat, val] = splitProf(spec.profCat!, value);
+    return ctx.profSrc.filter((r) => r.cat === cat && r.value === val && r.owner !== spec.id);
+  };
+  return { earlier, others, had: (spec: ChoiceSpec, value: string) => others(spec, value).find((r) => earlier(r.owner, spec.id)) };
+}
+
+/**
+ * Two sources of the same skill or tool: optionally pick a different one instead (PHB: "he or she can choose a different
+ * proficiency of the same kind"). Languages only when the feature says so. One of the two can be a pick you made at an
+ * earlier level, in the 2014 rules or when the feature says so.
+ */
+function offerReplacements(ctx: Ctx) {
   const fixed = ctx.profSrc.filter((r) => r.owner.startsWith('fixed:') && (r.cat === 'skill' || r.cat === 'tool' || (r.cat === 'language' && ctx.insteadFrom.has(r.owner))));
   if (fixed.some((r) => r.cat === 'language')) fixed.unshift(...ctx.profSrc.filter((r) => r.cat === 'language' && r.owner.startsWith('fixed:') && !ctx.insteadFrom.has(r.owner)));
   const seen = new Map<string, (typeof fixed)[number]>();
+  const offered = new Set<string>();
   for (const r of fixed) {
     const key = `${r.cat}:${r.value}`;
-    const first = seen.get(key);
-    if (!first) {
-      seen.set(key, r);
-      continue;
-    }
-    if (first.owner === r.owner) continue;
+    const covered = ctx.insteadFrom.has(r.owner) || (ctx.char.settings.edition === '2014' && r.cat !== 'language');
+    const picked = covered && ctx.profSrc.find((p) => p.cat === r.cat && p.value === r.value && !p.owner.startsWith('fixed:') && gainedAt(ctx, p.owner) < gainedAt(ctx, r.owner));
+    const first = seen.get(key) ?? (picked || undefined);
+    if (!seen.has(key)) seen.set(key, r);
+    if (!first || first.owner === r.owner || offered.has(key)) continue;
+    offered.add(key);
     const cat = r.cat as 'skill' | 'tool' | 'language';
-    const have = grantSet(ctx.g, cat);
-    const universeList = ctx.insteadFrom.get(r.owner) ?? ctx.insteadFrom.get(first.owner) ?? (cat === 'skill' ? SKILL_NAMES : universe(ctx, 'tool', 'anyTool'));
-    const specId = `dup:${key}`;
-    const picked = ctx.char.choices[specId] ?? [];
-    const vals = addSpec(ctx, {
-      id: specId,
+    const from = ctx.insteadFrom.get(r.owner) ?? ctx.insteadFrom.get(first.owner) ?? (cat === 'skill' ? SKILL_NAMES : universe(ctx, 'tool', 'anyTool'));
+    replacement(ctx, {
+      id: `dup:${key}`,
       step: r.step,
       section: 'Duplicate proficiencies',
       label: `${titleCase(r.value)} comes from both ${first.label} and ${r.label}, so you may choose a different ${cat} instead`,
       count: 1,
       optional: true,
       kind: cat,
-      options: optionsFor(cat, universeList).map((o) => (have.has(o.value) && !picked.includes(o.value) ? { ...o, disabled: true, detail: 'already proficient' } : o)),
+      profCat: cat,
+      options: optionsFor(cat, from),
     });
-    vals.forEach((v) => have.add(v));
+  }
+}
+
+/**
+ * 2014, the same rule for a feature that lets you choose from a short list: other skills or tools take the place of
+ * the ones you already had, once there's nothing else left on the list (or you picked one for its Expertise).
+ */
+function fillShortLists(ctx: Ctx) {
+  if (ctx.char.settings.edition !== '2014') return;
+  const { others, had } = profClash(ctx);
+  for (const spec of [...ctx.specs]) {
+    const cat = spec.profCat;
+    if ((cat !== 'skill' && cat !== 'tool') || spec.optional || spec.upgrade) continue;
+    const mine = (ctx.char.choices[spec.id] ?? []).filter((v) => spec.options.some((o) => o.value === v));
+    const twice = mine.filter((v) => had(spec, v));
+    const left = spec.options.filter((o) => (mine.includes(o.value) ? !twice.includes(o.value) : !others(spec, o.value).length)).length;
+    const count = spec.doubles ? twice.length : spec.count - left;
+    if (count <= 0) continue;
+    const why = spec.doubles ? `you already had ${twice.map((v) => spec.options.find((o) => o.value === v)!.label).join(' and ')}` : 'you already have the others on the list';
+    const all = optionsFor(cat, cat === 'skill' ? SKILL_NAMES : universe(ctx, 'tool', 'anyTool'));
+    replacement(ctx, {
+      id: `${spec.id}:instead`,
+      step: spec.step,
+      section: spec.section,
+      label: `Choose ${count} different ${CAT_LABEL[cat][count === 1 ? 0 : 1]}, because ${why}`,
+      count,
+      kind: cat,
+      profCat: cat,
+      options: all.filter((o) => spec.doubles || !spec.options.some((x) => x.value === o.value)),
+    });
+  }
+}
+
+/** A choice of something else in place of a proficiency you'd have twice, unless you have everything already. */
+function replacement(ctx: Ctx, spec: ChoiceSpec) {
+  const cat = spec.kind as 'skill' | 'tool' | 'language';
+  const have = grantSet(ctx.g, cat);
+  const mine = ctx.char.choices[spec.id] ?? [];
+  const options = spec.options.map((o) => (have.has(o.value) && !mine.includes(o.value) ? { ...o, disabled: true, detail: 'already proficient' } : o));
+  if (options.every((o) => o.disabled)) return;
+  const vals = addSpec(ctx, { ...spec, options });
+  vals.forEach((v) => have.add(v));
+  recordProfs(ctx, cat, vals, spec.id, spec.section, spec.step);
+}
+
+/**
+ * Proficiencies don't stack: grey out options you already have from elsewhere, flag a pick that
+ * duplicates another source, keep Expertise to proficient skills (once each), and offer a
+ * replacement for what you'd have twice (PHB: choose a different proficiency of the same kind).
+ */
+function finalizeProficiencies(ctx: Ctx) {
+  offerReplacements(ctx);
+  fillShortLists(ctx);
+  const { earlier, others, had } = profClash(ctx);
+  for (const spec of [...ctx.specs]) {
+    if (!spec.profCat || spec.profCat === 'expertise') continue;
+    const mine = new Set(ctx.char.choices[spec.id] ?? []);
+    const twice: [Option, string][] = [];
+    for (const o of spec.options) {
+      const [cat, val] = splitProf(spec.profCat, o.value);
+      const elsewhere = others(spec, o.value);
+      const before = had(spec, o.value);
+      if ((spec.upgrade || spec.doubles) && cat === 'skill' && before) {
+        // Its own Expertise is recorded under the choice's id without the number at the end.
+        const exp = ctx.profSrc.find((r) => r.cat === 'expertise' && r.value === val && r.owner !== spec.id && !(spec.doubles && spec.id.startsWith(r.owner.replace(/^fixed:/, ''))));
+        if (exp && !mine.has(o.value)) {
+          o.disabled = true;
+          o.detail = `already has Expertise (${exp.label})`;
+        } else {
+          o.detail = spec.upgrade ? 'gives Expertise' : `already proficient · ${before.label}`;
+          if (spec.upgrade && mine.has(o.value)) {
+            ctx.g.expertise.add(val);
+            ctx.profSrc.push({ cat: 'expertise', value: val, owner: spec.id, label: spec.upgrade, step: spec.step });
+            ctx.g.applied.push({ from: spec.upgrade, text: `Expertise: ${o.label}` });
+          }
+        }
+        continue;
+      }
+      if (!elsewhere.length) continue;
+      if (!mine.has(o.value)) {
+        o.disabled = true;
+        o.detail = `already proficient · ${elsewhere[0].label}`;
+      } else if (before) twice.push([o, before.label]);
+      else {
+        // What a later level gives you too doesn't undo the pick.
+        const later = elsewhere.find((r) => r.owner.startsWith('fixed:'));
+        if (later) o.detail = `also from ${later.label}`;
+      }
+    }
+    // With nothing else to pick, there's nothing to correct.
+    if (spec.options.some((o) => !o.disabled && !mine.has(o.value)))
+      for (const [o, from] of twice) {
+        o.problem = `${o.label} is already granted by ${from}, choose a different one`;
+        ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.problem}`, spec: spec.id });
+      }
+    // The to-do was counted before the options you already have were greyed out.
+    if (spec.options.filter((o) => mine.has(o.value)).length >= picksNeeded(spec)) ctx.warnings = ctx.warnings.filter((w) => w.spec !== spec.id || w.text !== `${spec.section}: ${spec.label}`);
   }
   // Last, once every skill is known: Expertise needs proficiency, and applies once per skill.
   for (const spec of ctx.specs) {
@@ -642,6 +724,7 @@ function applyFoundry(ctx: Ctx, fe: Any | undefined, id: string, step: StepId, s
     if (ed.expertiseInPickedSkills) {
       skills.forEach((s) => g.expertise.add(s));
       recordProfs(ctx, 'expertise', skills, `fixed:${id}:fd:skills`, section, step);
+      for (const spec of ctx.specs) if (spec.id.startsWith(`${id}:fd:skills:`)) spec.doubles = true;
     }
     profChoices(ctx, `${id}:fd:tools`, step, section, ed.toolProficiencies, 'tool');
     profChoices(ctx, `${id}:fd:langs`, step, section, ed.languageProficiencies, 'language');
@@ -1030,6 +1113,12 @@ function finalizeOptions(ctx: Ctx) {
   }
 }
 
+/** The skills and senses an option's regular data gives, as feats' do (Beguiling Influence, Blind Fighting), beside its Foundry data. */
+function withOwnData(o: Any, fe: Any | undefined): Any | undefined {
+  const { skillProficiencies, senses } = o;
+  return skillProficiencies || senses ? { name: o.name, ...fe, entryData: { skillProficiencies, senses, ...fe?.entryData } } : fe;
+}
+
 /** Picks from a list of optional features: Fighting Styles, Maneuvers, Eldritch Invocations… */
 function optFeatureChoices(ctx: Ctx, id: string, step: StepId, from: string, op: Any, count: number, level: number, allowed: (o: Any) => boolean) {
   const types: string[] = op.featureType ?? [];
@@ -1062,7 +1151,7 @@ function optFeatureChoices(ctx: Ctx, id: string, step: StepId, from: string, op:
     if (o)
       applyFoundry(
         ctx,
-        withOverride(ctx.view.data.foundry.optionalFeature.get(lcKey(o.name, o.source)), OPTIONAL_FEATURE_OVERRIDES[lcKey(o.name, o.source)], o.name),
+        withOwnData(o, withOverride(ctx.view.data.foundry.optionalFeature.get(lcKey(o.name, o.source)), OPTIONAL_FEATURE_OVERRIDES[lcKey(o.name, o.source)], o.name)),
         `${id}>${v}`,
         step,
         `${from}: ${o.name}`,
@@ -1924,24 +2013,33 @@ function addSubclassFeatures(ctx: Ctx, st: ClassState, atLevel: number, hasOptPr
     // Tasha's replacements only when that book is enabled
     .filter(({ p, f }) => p.source === sub.source || inBooks(ctx, p.source) || !/which replaces the/.test(JSON.stringify(f?.entries ?? '')));
   const owner = sub.shortName ?? sub.name;
+  /** What a feature is made up of, however deep ("Dazzling Footwork": Dance Virtuoso, Unarmored Defense…). Its text shows them; their effects count too. */
+  const parts = (p: ReturnType<typeof parseSubclassFeatureRef>) => {
+    const all = [p];
+    for (const x of all)
+      for (const c of collectRefs(find(x)?.entries, 'refSubclassFeature').map(parseSubclassFeatureRef))
+        if (!all.some((y) => y.name === c.name && y.level === c.level)) all.push(c);
+    return all;
+  };
   const without = replacements(ctx, st.ref, owner, list.map(({ p, f }) => ({ name: p.name, level: p.level, source: p.source, entries: f?.entries })));
   for (const { p, f } of list) {
     if (without(p.name)) continue;
     ctx.g.features.push({ name: p.name, source: `${owner} ${atLevel}`, entries: f?.entries, level: p.level });
-    applyFoundry(
-      ctx,
-      withOverride(
-        ctx.view.data.foundry.subclassFeature.get(subclassFeatureKey(p.name, p.className, p.classSource, p.scShort, p.scSource, p.level, p.source)),
-        SUBCLASS_FEATURE_OVERRIDES[subclassOverrideKey(p.name, p.className, p.scShort, p.scSource, p.level, p.source)],
-        p.name,
-      ),
-      `cls:${st.ref}:L${p.level}:${p.name}`,
-      'class',
-      `${owner} ${p.level}: ${p.name}`,
-      st.level,
-      `${owner} ${p.level}: ${p.name}`,
-      f?.entries,
-    );
+    for (const x of parts(p))
+      applyFoundry(
+        ctx,
+        withOverride(
+          ctx.view.data.foundry.subclassFeature.get(subclassFeatureKey(x.name, x.className, x.classSource, x.scShort, x.scSource, x.level, x.source)),
+          SUBCLASS_FEATURE_OVERRIDES[subclassOverrideKey(x.name, x.className, x.scShort, x.scSource, x.level, x.source)],
+          x.name,
+        ),
+        `cls:${st.ref}:L${x.level}:${x.name}`,
+        'class',
+        `${owner} ${x.level}: ${x.name}`,
+        st.level,
+        `${owner} ${x.level}: ${x.name}`,
+        find(x)?.entries,
+      );
     handleFeatureChoices(ctx, st, p.name, p.level, f, hasOptProg);
     if (p.name === 'Improved Armorer') armorPlan(ctx, st, p.level, owner);
     if (p.name === "Ranger's Companion" || p.name === 'Primal Companion') beastCompanion(ctx, st, p.name, p.level, owner, f);

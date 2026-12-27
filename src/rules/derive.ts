@@ -323,9 +323,9 @@ export function derive(char: Character, view: DataView): Sheet {
   // Unarmored formulas (Unarmored Defense, Draconic Resilience, Dragon Hide…) come from the data and the override table.
   const candidates: { ac: number; note: string; noShield?: boolean; armor?: Any }[] = [
     { ac: 10 + dex, note: 'Unarmored' },
-    ...[...g.acCalcs].flatMap((calc) => {
+    ...[...g.acCalcs].flatMap(([calc, note]) => {
       const c = AC_CALCS[calc];
-      return c ? [{ ac: c.base + c.abilities.reduce((sum, ab) => sum + m(ab), 0), note: c.label, noShield: !c.shield }] : [];
+      return c ? [{ ac: c.base + c.abilities.reduce((sum, ab) => sum + m(ab), 0), note, noShield: !c.shield }] : [];
     }),
     ...naturalArmor.map((n) => ({ ac: n.base + n.abilities.reduce((sum, ab) => sum + m(ab), 0), note: n.from })),
     ...armors.filter(trained).map((i) => ({ ac: wornAc(i, dex, g.mediumDexMax), note: i.name as string, armor: i })),
@@ -377,11 +377,16 @@ export function derive(char: Character, view: DataView): Sheet {
   const others = [...Object.entries(g.speeds), ...unhindered.map((x) => [x.mode, x.amount] as const), ...magic.flatMap((x) => Object.entries(x.fx.speeds))];
   for (const [k, v] of others) if (k !== 'walk') modes[k] = Math.max(modes[k] === -1 ? modes.walk : (modes[k] ?? 0), v === 'walk' ? modes.walk : v);
   for (const k of Object.keys(modes)) if (modes[k] === -1) modes[k] = modes.walk;
-  const speed = Object.entries(modes)
-    .filter(([, v]) => v > 0)
-    .sort(([a], [b]) => (a === 'walk' ? -1 : b === 'walk' ? 1 : a.localeCompare(b)))
-    .map(([k, v]) => `${k === 'walk' ? '' : `${k} `}${v} ft`)
-    .join(', ');
+  const speed = [
+    ...Object.entries(modes)
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => (a === 'walk' ? -1 : b === 'walk' ? 1 : a.localeCompare(b)))
+      .map(([k, v]) => `${k === 'walk' ? '' : `${k} `}${v} ft`),
+    ...g.speedWhere
+      .map((x) => ({ ...x, amount: x.amount === 'walk' ? modes.walk : x.amount }))
+      .filter((x) => x.amount > (modes[x.mode] ?? 0))
+      .map((x) => `${x.mode} ${x.amount} ft (${x.where})`),
+  ].join(', ');
   const size = SIZE_NAMES[g.size ?? char.choices['species:size']?.[0] ?? sp?.size?.[0] ?? 'M'] ?? 'Medium';
 
   const unlocks = speciesUnlocks(view, char);
@@ -577,7 +582,7 @@ export function derive(char: Character, view: DataView): Sheet {
       .map(([k, v]) => `${titleCase(k)} ${v} ft`),
     defenses: {
       // Being immune is all you need to know.
-      resist: uniq([...g.resist, ...magic.flatMap((x) => x.fx.resist)].filter((x) => !immune.includes(x)).map(titleCase)),
+      resist: uniq([...g.resist, ...g.resistWhile.filter((x) => FITS[x.while](best.armor, best.shield)).flatMap((x) => x.types), ...magic.flatMap((x) => x.fx.resist)].filter((x) => !immune.includes(x)).map(titleCase)),
       immune: uniq(immune.map(titleCase)),
       conditionImmune: uniq([...g.conditionImmune, ...magic.flatMap((x) => x.fx.conditionImmune)].map(titleCase)),
     },

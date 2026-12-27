@@ -13,7 +13,7 @@ const MODS: Record<Ability, number> = { str: 3, dex: 0, con: 2, int: 0, wis: 1, 
 describe.runIf(process.env.INTEGRATION)('class resources from the class tables', () => {
   const state = async (name: string, source: string, level: number): Promise<ClassState> => {
     const data = await realData();
-    const cls = data.classes.find((c: { name: string; source: string }) => c.name === name && c.source === source);
+    const cls = data.classes.find((c) => c.name === name && c.source === source)!;
     return { ref: `${name}|${source}`, cls, level, isFirst: true };
   };
   const lines = async (name: string, source: string, level: number) => classResources([await state(name, source, level)], MODS).map(resourceLine);
@@ -53,7 +53,7 @@ describe.runIf(process.env.INTEGRATION)('class resources from the class tables',
       const src = edition === '2024' ? 'XPHB' : 'PHB';
       for (const name of ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Sorcerer', 'Wizard']) {
         const ref = `${name}|${src}`;
-        const sub = view.subclassesOf(view.findClass(ref))[0];
+        const sub = view.subclassesOf(view.findClass(ref)!)[0];
         const c = newCharacter(settings);
         c.classes = [{ ref, subclass: `${sub.name}|${sub.source}` }];
         c.levels = Array.from({ length: 20 }, () => ({ cls: ref }));

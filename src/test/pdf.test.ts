@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { PDFCheckBox, PDFDocument, type PDFHexString, PDFName, PDFTextField } from 'pdf-lib';
+import { PDFCheckBox, PDFDict, PDFDocument, PDFHexString, PDFName, PDFTextField } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { makeView } from '../data/view';
 import { TEXT_BLOCKS } from '../io/fieldMap';
@@ -199,8 +199,9 @@ describe.runIf(process.env.INTEGRATION)('pdf with uploaded homebrew', () => {
     const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
     expect(back.char.settings.homebrewFiles).toEqual({ [entry]: brew });
     // The second copy (document info, hex) leaves the file out; its files list still names it.
-    const info = (await PDFDocument.load(bytes)).getInfoDict().lookup(PDFName.of('CharacterForgeData'));
-    const copy = JSON.parse((info as PDFHexString).decodeText());
+    const { context } = await PDFDocument.load(bytes);
+    const info = context.lookup(context.trailerInfo.Info, PDFDict);
+    const copy = JSON.parse(info.lookup(PDFName.of('CharacterForgeData'), PDFHexString).decodeText());
     expect(copy.settings.homebrew).toEqual([entry]);
     expect(copy.settings.homebrewFiles).toBeUndefined();
   });

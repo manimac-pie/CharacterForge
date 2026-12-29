@@ -1,5 +1,6 @@
 import { Fragment, type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import { beastLine } from '../data/beasts';
+import { featEntries } from '../data/featText';
 import { masteryEntries, weaponLine } from '../data/itemText';
 import { stripTags } from '../data/tags';
 import type { DataView } from '../data/view';
@@ -232,6 +233,7 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
       // Weapons: stats line + the mastery property's book text
       return { name: e.name ?? o.label, meta: weaponLine(e), entries: [...masteryEntries(e, view.data.itemMasteries ?? [], pref), ...(e.entries ?? [])] };
     }
+    if (e?.entries && spec.kind === 'feat') return { name: o.label, entries: featEntries(e), e };
     if (e?.entries) return { name: spec.kind === 'item' && e.name ? e.name : o.label, entries: e.entries, e };
     const name = o.label.replace(/\s*\(.*\)$/, '').toLowerCase();
     const byName = (list: Any[]) => {
@@ -256,7 +258,7 @@ function useOptionInfo(spec: ChoiceSpec): (o: Option) => { name: string; meta?: 
   };
 }
 
-/** `under`: the row it opens beneath, whose name and book needn't be said again. */
+/** `under`: the row it opens beneath, whose name, book and weapon stats needn't be said again. */
 function OptionInfo({ info, chosen, under }: { info: ReturnType<ReturnType<typeof useOptionInfo>>; chosen: boolean; under?: Option }) {
   const { view } = useApp();
   if (!info) return null;
@@ -268,7 +270,7 @@ function OptionInfo({ info, chosen, under }: { info: ReturnType<ReturnType<typeo
           {chosen && !under && <span className="pk">✓ chosen</span>}
         </h4>
       )}
-      {info.e ? (!under || info.e.level !== undefined || under.detail !== info.e.source) && <OptionMeta e={info.e} /> : info.meta && <p className="xs muted">{info.meta}</p>}
+      {info.e ? (!under || info.e.level !== undefined || under.detail !== info.e.source) && <OptionMeta e={info.e} /> : info.meta && !under?.entity?.weaponCategory && <p className="xs muted">{info.meta}</p>}
       <Entries entries={info.entries} view={view} />
       {info.e?.entriesHigherLevel && <Entries entries={info.e.entriesHigherLevel} view={view} />}
     </>
@@ -533,6 +535,9 @@ function TabbedChoice({ spec, value, toggle, full }: { spec: ChoiceSpec; value: 
   );
 }
 
+/** A stats line that wraps only between its parts: never a dot at the start of a line, or "2" without its "lb.". */
+const keepTogether = (line: string) => line.replace(/ (?=·|\(|lb\.)/g, '\u00a0');
+
 function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: string[]; toggle: (v: string) => void; full: boolean }) {
   const infoOf = useOptionInfo(spec);
   const [q, setQ] = useState('');
@@ -541,7 +546,7 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
   const [level, setLevel] = useState<string>('');
   const levels = useMemo(() => [...new Set(spec.options.map((o) => o.detail).filter(Boolean))] as string[], [spec.options]);
   const list = spec.options.filter(
-    (o) => (!q || o.label.toLowerCase().includes(q.toLowerCase())) && (!onlySel || value.includes(o.value)) && (!level || o.detail === level),
+    (o) => !o.hidden && (!q || o.label.toLowerCase().includes(q.toLowerCase())) && (!onlySel || value.includes(o.value)) && (!level || o.detail === level),
   );
   // Nothing clicked yet: show the last chosen option, else the first one.
   const shown = focus ?? spec.options.find((o) => value.includes(o.value)) ?? list[0];
@@ -586,7 +591,10 @@ function BigList({ spec, value, toggle, full }: { spec: ChoiceSpec; value: strin
                       onClick={(e) => e.stopPropagation()}
                       aria-label={`Choose ${o.label}`}
                     />
-                    <span className="nm">{o.label}</span>
+                    <span className="nm">
+                      {o.label}
+                      {o.entity?.weaponCategory && <small>{keepTogether(weaponLine(o.entity))}</small>}
+                    </span>
                     {o.detail && <span className="d">{had?.from ? <i>{had.from}</i> : o.detail}</span>}
                   </li>
                   {focus?.value === o.value && (

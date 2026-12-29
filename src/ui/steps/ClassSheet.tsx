@@ -391,7 +391,8 @@ export function subclassParts(view: View, sub: Any) {
     if (refs.length) {
       for (const r of refs) {
         const { p, f } = get(r.subclassFeature);
-        items.push({ level: p.level, name: f?.name ?? p.name, entries: f?.entries ?? [] });
+        // Not before the feature it's part of: older subclasses start at level 3 in 2024, but the parts keep their 2014 level.
+        items.push({ level: Math.max(h.level, p.level), name: f?.name ?? p.name, entries: f?.entries ?? [] });
       }
       // a later header with its own text besides refs keeps it as a feature too
       if (i > 0 && h.entries.some((e) => !isRef(e))) items.push({ ...h, entries: h.entries.filter((e) => !isRef(e)) });

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type BrewBook, type BrewContents, type BrewIndex, groupBySeries, loadBrewContents, loadBrewIndex, parseBrewLink, searchBrews, shareLinkBooks } from '../data/homebrew';
 import { homebrewLabel, isHomebrewJson, isUploadedBrew, uploadedBrewEntry } from '../data/loader';
 import { APP_ID } from '../model/character';
@@ -76,7 +76,7 @@ export function useBrewContents(entries: string[], uploads: Record<string, unkno
   return { found, retry };
 }
 
-const Tick = ({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) => (
+export const Tick = ({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) => (
   <button className={`hb-tick ${on ? 'on' : ''}`} role="checkbox" aria-checked={on} aria-label={label} onClick={onClick}>
     ✓
   </button>
@@ -107,6 +107,30 @@ function Section({ label, count, names }: BrewContents['sections'][number]) {
     </div>
   );
 }
+
+/** A book's own page: its cover and title, a button to add or remove it, and what's in it. */
+export function BookPage({ cover, title, about, action, on, onAction, children }: { cover: ReactNode; title: string; about: string; action?: string; on: boolean; onAction: () => void; children: ReactNode }) {
+  return (
+    <div className="hb-reader">
+      <div className="hb-book">
+        {cover}
+        <div>
+          <h2>{title}</h2>
+          <p className="muted">{about}</p>
+          {action && (
+            <button className={`btn ${on ? 'secondary' : ''}`} onClick={onAction}>
+              {action}
+            </button>
+          )}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export const BookSections = ({ sections }: { sections: BrewContents['sections'] }) =>
+  sections.length ? sections.map((s) => <Section key={s.label} {...s} />) : <p className="muted">Nothing for characters</p>;
 
 interface Props {
   homebrew: string[];
@@ -225,19 +249,15 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
     const read = c && !(c instanceof Error) ? c : null;
     const publisher = b.publisher || read?.publisher;
     return (
-      <div className="hb-reader" key={b.entry}>
-        <div className="hb-book">
-          {cover(b)}
-          <div>
-            <h2>{b.title}</h2>
-            <p className="muted">{[isUploadedBrew(b.entry) && 'Uploaded file', publisher, read?.rules && `${read.rules} rules`].filter(Boolean).join(' · ')}</p>
-            {(b.usable || on) && (
-              <button className={`btn ${on ? 'secondary' : ''}`} onClick={() => toggle(b.entry)}>
-                {mode === 'link' ? (on ? 'Leave out' : 'Include') : on ? 'Remove' : 'Add'}
-              </button>
-            )}
-          </div>
-        </div>
+      <BookPage
+        key={b.entry}
+        cover={cover(b)}
+        title={b.title}
+        about={[isUploadedBrew(b.entry) && 'Uploaded file', publisher, read?.rules && `${read.rules} rules`].filter(Boolean).join(' · ')}
+        action={b.usable || on ? (mode === 'link' ? (on ? 'Leave out' : 'Include') : on ? 'Remove' : 'Add') : undefined}
+        on={on}
+        onAction={() => toggle(b.entry)}
+      >
         {c instanceof Error ? (
           <div className="hb-bad">
             <b>{isUploadedBrew(b.entry) ? 'This file isn’t saved with the character' : 'This book couldn’t be opened'}</b>
@@ -246,11 +266,11 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
             </button>
           </div>
         ) : read ? (
-          read.sections.length ? read.sections.map((s) => <Section key={s.label} {...s} />) : <p className="muted">Nothing for characters</p>
+          <BookSections sections={read.sections} />
         ) : (
           <p className="muted">Loading…</p>
         )}
-      </div>
+      </BookPage>
     );
   };
 
@@ -277,6 +297,12 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
   };
 
   const onPage = phone && reading && !!current;
+  // Back from a book's page, the list is where you left it.
+  const place = useRef({ mode, top: 0 });
+  if (place.current.mode !== mode) place.current = { mode, top: 0 };
+  const listRef = useCallback((el: HTMLDivElement | null) => {
+    if (el) el.scrollTop = place.current.top;
+  }, []);
   return (
     <Popup
       title="Homebrew"
@@ -344,7 +370,7 @@ export function HomebrewPopup({ homebrew, files, onChange, onReload, onClose, lo
             <div className="hb-pane hb-list">{empty()}</div>
           ) : (
             <div className="hb-two">
-              <div className="hb-pane hb-list" key={mode}>
+              <div className="hb-pane hb-list" key={mode} ref={listRef} onScroll={(e) => (place.current.top = e.currentTarget.scrollTop)}>
                 {share && (
                   <div className="hb-sum">
                     <span>

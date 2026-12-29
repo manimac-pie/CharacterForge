@@ -3,6 +3,7 @@ import { BEAST_FILES, beastsFrom } from './beasts';
 import { correctBackground, correctFeat, correctRace, correctSubclass, correctSubrace } from './corrections';
 import { expandItemStatblocks } from './itemText';
 import { isMundane, withItemText } from './magicItems';
+import { forNewerClasses } from './olderSubclasses';
 import { expandVersions, resolveCopies } from './resolve';
 import { type Any, lcKey } from './util';
 
@@ -87,6 +88,8 @@ export interface SourceInfo {
   name: string;
   group: string;
   published?: string;
+  /** Path of the cover among the 5etools images. */
+  cover?: string;
   /** Short label shown in lists (homebrew abbreviations like "TCM'24"). */
   abbreviation?: string;
   /** For homebrew: the settings entry the source came from. */
@@ -308,6 +311,9 @@ function uploadedJson(entry: string, uploads: Record<string, unknown>): unknown 
 /** Homebrew keys handled outside BREW_TARGETS (see mergeBrew). */
 const BREW_EXTRA_KEYS = ['spell', 'class', 'classFeature', 'subclass', 'subclassFeature', 'classFluff', 'subclassFluff'];
 
+/** Homebrew classes and subclasses go in files of this name, one per book. */
+const BREW_CLASSES = 'class/class-homebrew-';
+
 /** Where each homebrew key goes in the official file layout. */
 const BREW_TARGETS: Record<string, [string, string]> = {
   race: ['races.json', 'race'],
@@ -340,6 +346,17 @@ function guessEdition(name: string, abbr: string): 'classic' | 'one' | undefined
   return undefined;
 }
 
+/** Homebrew keeps the tables of its text ("Technology Domain Spells") in a list of their own: puts them back where they belong. */
+function withTables(node: any, tables: any[]): any {
+  if (Array.isArray(node)) return node.map((n) => withTables(n, tables));
+  if (!node || typeof node !== 'object') return node;
+  if (node.type === 'statblock' && node.tag === 'table') {
+    const t = tables.find((x) => x.name === node.name && x.source === node.source);
+    return t?.rows ? { ...t, type: 'table', caption: t.caption ?? t.name } : node;
+  }
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, withTables(v, tables)]));
+}
+
 /** Merges a homebrew file into the raw official data (without mutating cached official JSON). Returns its sources. */
 function mergeBrew(raw: Record<string, any>, brew: any, entry: string, idx: number): SourceInfo[] {
   const metaSources: any[] = brew?._meta?.sources ?? [];
@@ -357,11 +374,13 @@ function mergeBrew(raw: Record<string, any>, brew: any, entry: string, idx: numb
   const push = (file: string, key: string, items: any[]) => {
     raw[file] = { ...(raw[file] ?? {}), [key]: [...(raw[file]?.[key] ?? []), ...items] };
   };
-  for (const [k, v] of Object.entries(brew ?? {})) {
-    if (!Array.isArray(v) || !v.length) continue;
+  const tables: any[] = Array.isArray(brew?.table) ? brew.table : [];
+  for (const [k, list] of Object.entries(brew ?? {})) {
+    if (!Array.isArray(list) || !list.length) continue;
+    const v = tables.length ? withTables(list, tables) : list;
     if (BREW_TARGETS[k]) push(BREW_TARGETS[k][0], BREW_TARGETS[k][1], tag(v));
     else if (k === 'spell') push(`spells/homebrew-${idx}.json`, 'spell', tag(v));
-    else if (k === 'class' || k === 'classFeature' || k === 'subclass' || k === 'subclassFeature') push(`class/class-homebrew-${idx}.json`, k, tag(v));
+    else if (k === 'class' || k === 'classFeature' || k === 'subclass' || k === 'subclassFeature') push(`${BREW_CLASSES}${idx}.json`, k, tag(v));
     else if (k === 'classFluff' || k === 'subclassFluff') push(`class/fluff-class-homebrew-${idx}.json`, k, v);
   }
   return sources;
@@ -372,8 +391,8 @@ export function processRaw(raw: Record<string, any>): GameData {
 
   // Sources
   const sources: SourceInfo[] = [
-    ...get('books.json', 'book').map((b) => ({ id: b.id, name: b.name, group: b.group || 'other', published: b.published })),
-    ...get('adventures.json', 'adventure').map((a) => ({ id: a.id, name: a.name, group: 'adventure', published: a.published })),
+    ...get('books.json', 'book').map((b) => ({ id: b.id, name: b.name, group: b.group || 'other', published: b.published, cover: b.cover?.path })),
+    ...get('adventures.json', 'adventure').map((a) => ({ id: a.id, name: a.name, group: 'adventure', published: a.published, cover: a.cover?.path })),
   ];
 
   // Races
@@ -390,6 +409,8 @@ export function processRaw(raw: Record<string, any>): GameData {
   // Classes
   const classes: Any[] = [];
   const subclasses: Any[] = [];
+  /** Which file each subclass is from. */
+  const subclassFile: string[] = [];
   const classFeatures = new Map<string, Any>();
   const subclassFeatures = new Map<string, Any>();
   const cfList: Any[] = [];
@@ -398,6 +419,7 @@ export function processRaw(raw: Record<string, any>): GameData {
     if (!f.startsWith('class/class-')) continue; // skip index, fluff and foundry files
     classes.push(...(json.class ?? []));
     subclasses.push(...(json.subclass ?? []));
+    subclassFile.push(...(json.subclass ?? []).map(() => f));
     cfList.push(...(json.classFeature ?? []));
     scfList.push(...(json.subclassFeature ?? []));
   }
@@ -412,9 +434,6 @@ export function processRaw(raw: Record<string, any>): GameData {
   for (const f of resolveCopies(scfList, (t, c) => byNameSource(t, c) && t.className === c.className && t.level === c.level && t.subclassShortName === c.subclassShortName)) {
     subclassFeatures.set(subclassFeatureKey(f.name, f.className, f.classSource, f.subclassShortName, f.subclassSource, f.level, f.source), f);
   }
-  for (const c of resolvedClasses) {
-    c.subclasses = resolvedSubclasses.filter((s) => s.className === c.name && (s.classSource || 'PHB') === c.source);
-  }
 
   // Spells
   const spells: Any[] = [];
@@ -424,7 +443,10 @@ export function processRaw(raw: Record<string, any>): GameData {
 
   // Items: base items + mundane gear, with magic items kept apart
   const sharedText = get('items-base.json', 'itemEntry');
-  const allItems = [...get('items-base.json', 'baseitem'), ...resolveCopies(get('items.json', 'item'), byNameSource)].map((i) => withItemText(i, sharedText));
+  // Together, because homebrew weapons and armor are often copies of official ones (and take their name from them).
+  const allItems = resolveCopies([...get('items-base.json', 'baseitem'), ...get('items.json', 'item')], byNameSource)
+    .filter((i) => i.name)
+    .map((i) => withItemText(i, sharedText));
   const items = allItems.filter(isMundane);
   const variantSource = (v: Any) => v.source ?? v.inherits?.source;
   const magicVariants = resolveCopies(get('magicvariants.json', 'magicvariant'), (t, c) => t.name === c.name && variantSource(t) === c.source)
@@ -467,6 +489,11 @@ export function processRaw(raw: Record<string, any>): GameData {
   for (const f of fcls.classFeature ?? []) foundry.classFeature.set(classFeatureKey(f.name, f.className, f.classSource, f.level, f.source), f);
   for (const f of fcls.subclassFeature ?? [])
     foundry.subclassFeature.set(subclassFeatureKey(f.name, f.className, f.classSource, f.subclassShortName, f.subclassSource, f.level, f.source), f);
+  const brewFiles = [...new Set(subclassFile)].filter((f) => f.startsWith(BREW_CLASSES));
+  const newerSubclasses = brewFiles.flatMap((f) => forNewerClasses(resolvedSubclasses.filter((_, i) => subclassFile[i] === f), resolvedClasses, subclassFeatures, foundry.subclassFeature));
+  for (const c of resolvedClasses) {
+    c.subclasses = [...resolvedSubclasses, ...newerSubclasses].filter((s) => s.className === c.name && (s.classSource || 'PHB') === c.source);
+  }
   for (const f of get('foundry-feats.json', 'feat')) foundry.feat.set(lcKey(f.name, f.source), f);
   for (const f of get('foundry-optionalfeatures.json', 'optionalfeature')) foundry.optionalFeature.set(lcKey(f.name, f.source), f);
   for (const f of get('foundry-races.json', 'raceFeature')) if (f.raceName) foundry.raceFeature.set(`${f.name}|${f.raceName}|${f.raceSource}`.toLowerCase(), f);

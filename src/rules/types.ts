@@ -16,6 +16,8 @@ export interface Option {
   entity?: Any;
   /** A way to increase ability scores (+2 to one / +1 to two): what picking it leads to, so both can be shown as one choice. */
   increase?: AbilityIncrease;
+  /** A homebrew spell whose book names no class that has it, so every spellcaster may choose it. */
+  noClassList?: boolean;
 }
 
 export interface AbilityIncrease {

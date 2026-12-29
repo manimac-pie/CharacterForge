@@ -148,6 +148,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
   const picksOf = (l: SpellList) => (char.choices[l.id] ?? []).filter((v) => l.spec?.options.some((o) => o.value === v));
   const picks = list ? picksOf(list) : [];
   const spells = list ? spellsOf(list) : [];
+  const noClassList = (s: Any) => !!list?.spec?.options.find((o) => o.value === refOf(s))?.noClassList;
   const levels = [...new Set(spells.map((s) => s.level as number))];
   const leveled = !!list && ['book', 'prepared', 'known'].includes(list.role);
   const next = st && leveled ? nextSpellLevel(st) : undefined;
@@ -205,7 +206,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
   const card = (s: Any) => (
     <>
       <i className="base" />
-      <SpellCard spell={s} named={!inline} />
+      <SpellCard spell={s} named={!inline} noClassList={noClassList(s)} />
       <div className="sps-foot">
         {whyNot(list, s) ? (
           <span className="why">{whyNot(list, s)}</span>
@@ -345,6 +346,7 @@ function SpellPanes({ group, jump, tabs }: { group: SpellGroup; jump?: { list: s
                       <SpellRow
                         key={ref}
                         spell={s}
+                        noClassList={noClassList(s)}
                         on={on}
                         given={given}
                         why={why}
@@ -479,7 +481,7 @@ function YourSpells({ list, picks, spells, reading, onRead, onRemove }: { list: 
   );
 }
 
-function SpellRow({ spell, on, given, why, open, body, onRead, onToggle }: { spell: Any; on: boolean; given: boolean; why: string; open: boolean; body?: ReactNode; onRead: () => void; onToggle: () => void }) {
+function SpellRow({ spell, noClassList, on, given, why, open, body, onRead, onToggle }: { spell: Any; noClassList: boolean; on: boolean; given: boolean; why: string; open: boolean; body?: ReactNode; onRead: () => void; onToggle: () => void }) {
   return (
     <>
       <li className={`sps-row ${on ? 'sel' : ''} ${open ? 'focus' : ''}`} onClick={onRead}>
@@ -488,6 +490,7 @@ function SpellRow({ spell, on, given, why, open, body, onRead, onToggle }: { spe
           {spell.name}
           {isConcentration(spell) && <abbr title="Concentration">C</abbr>}
           {isRitual(spell) && <abbr title="Ritual">R</abbr>}
+          {noClassList && <small>No Class List</small>}
         </button>
         {why ? <span className="why">{why}</span> : <span className="ln">{spellShortLine(spell)}</span>}
       </li>
@@ -497,7 +500,7 @@ function SpellRow({ spell, on, given, why, open, body, onRead, onToggle }: { spe
 }
 
 /** `named`: with the spell's name on it; a card that opens under its row has it right above. */
-function SpellCard({ spell: s, named }: { spell: Any; named: boolean }) {
+function SpellCard({ spell: s, named, noClassList }: { spell: Any; named: boolean; noClassList: boolean }) {
   const { view, ui } = useApp();
   const { school, path, y } = spellLook(s);
   const classes = view.classes.filter((c) => c.edition === 'one' && c.casterProgression && !/sidekick/i.test(c.name) && onClassList(view, s, c)).map((c) => String(c.name));
@@ -506,7 +509,10 @@ function SpellCard({ spell: s, named }: { spell: Any; named: boolean }) {
       <header>
         <div>
           {named && <h3>{s.name}</h3>}
-          <div className="type">{spellTypeLine(s, [...new Set(classes)])}</div>
+          <div className="type">
+            {spellTypeLine(s, [...new Set(classes)])}
+            {noClassList && <div>No Class List</div>}
+          </div>
         </div>
         <i className="gem" title={school.name}>
           <Icon name={school.icon} />

@@ -16,7 +16,7 @@ import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILL_NAMES, clone, escapeRegExp, lcKey, mod, parseRef, refOf, titleCase, uniq } from '../data/util';
 import type { Character } from '../model/character';
 import { classLevel, classOrder } from '../model/levels';
-import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps } from './spellcasting';
+import { type CasterInfo, casterInfo, classSpellList, onClassList, progressionAt, resolveSpell, spellCounts, spellbookCaps, spellsWithoutClass } from './spellcasting';
 import { type AbilityIncrease, type ChoiceSpec, type Grants, type Option, type StepId, emptyGrants, picksNeeded } from './types';
 import { isWeaponProficient, weaponProps } from './weapons';
 import { anyToolUniverse, languageNames, skillOptions, stringOptions } from './universe';
@@ -75,6 +75,8 @@ interface Ctx {
   /** Has the Fighting Style feature. */
   hasStyle: boolean;
   species?: Any;
+  /** Its lineage or subrace still has to be picked. */
+  openSpecies?: boolean;
   env: FormulaEnv;
   /** Spells that species, backgrounds and feats add to every class's spell list. */
   listSpells: Set<string>;
@@ -906,6 +908,51 @@ function finalizeMasteries(ctx: Ctx) {
   });
 }
 
+/* ------------------------------------------- the species a feat asks for */
+
+/** Is `word` in the text as a word of its own? "elf" is in "Sea Elf", not in "Half-Elf" or "Selfless". */
+const hasWord = (text: string, word: string) => new RegExp(`(?:^|[^\\w-])${escapeRegExp(word)}(?![\\w-])`, 'i').test(text);
+
+/** What a species counts as: its name, "also considered an elf" (Sea Elf), "alias: Half-Elf" (Khoravar). */
+const speciesNames = (s: Any): string => [String(s._versionOf ?? s.name).split(';')[0], s.raceName, ...(s.alias ?? []), ...(s.creatureTypeTags ?? []).map((t: any) => t?.tag ?? t)].filter(Boolean).join('\n');
+/** Its lineage: "Elf; Drow Lineage", "High". A half-elf's "Drow Descent" doesn't make it a drow. */
+const lineageNames = (list: unknown[]): string => list.filter((x) => x && !/\bdescent\b/i.test(String(x))).join('\n');
+
+const allSpeciesNames = new WeakMap<Any[], string>();
+/** Every species and lineage in the data, to tell a species you aren't from words like "GM permission". */
+function knownSpecies(ctx: Ctx): string {
+  const races = ctx.view.data.races;
+  let all = allSpeciesNames.get(races);
+  if (all === undefined) allSpeciesNames.set(races, (all = races.map((r) => `${speciesNames(r)}\n${lineageNames([...(r.subraces ?? []), ...(r.versions ?? [])].map((x: Any) => x.name))}`).join('\n')));
+  return all;
+}
+
+/** Are you the species (or size) a feat asks for? undefined: that isn't known yet, or not from the data. */
+function fitsSpecies(ctx: Ctx, need: Any): boolean | undefined {
+  const sp = ctx.species;
+  if (!sp) return undefined;
+  let name = String(need.name).trim();
+  const size = /^(tiny|small|medium|large)(?: race)?$/i.exec(name)?.[1];
+  if (size) {
+    const mine = growsBySize(sp, ctx.totalLevel) ?? (sp.size?.length > 1 ? ctx.char.choices['species:size']?.[0] : sp.size?.[0]);
+    return mine && mine === size[0].toUpperCase();
+  }
+  // "Human (No Conflicting Marks)"
+  if (!hasWord(knownSpecies(ctx), name)) name = name.replace(/\s*\([^()]*\)$/, '');
+  if (!hasWord(knownSpecies(ctx), name)) return undefined;
+  const lineage = lineageNames([sp.name, sp._subraceName]);
+  const toPick = ctx.openSpecies ? lineageNames([...(sp.subraces ?? []), ...(sp.versions ?? [])].map((x: Any) => x.name)) : '';
+  if (!hasWord(speciesNames(sp), name) && !hasWord(lineage, name)) return hasWord(toPick, name) ? undefined : false;
+  if (!need.subrace || hasWord(lineage, String(need.subrace))) return true;
+  return ctx.openSpecies ? undefined : false;
+}
+
+/** "Elf or Half-Elf", "Elf (Drow)", "Dwarf or a Small race" */
+const speciesNeeded = (list: Any[]): string => list.map((r) => (r.displayEntry ? stripTags(r.displayEntry) : `${titleCase(String(r.name))}${r.subrace ? ` (${titleCase(String(r.subrace))})` : ''}`)).join(' or ');
+
+/** Is this feat for a species you aren't, whatever else you do? */
+const otherSpeciesOnly = (ctx: Ctx, feat: Any): boolean => !!feat.prerequisite?.length && (feat.prerequisite as Any[]).every((p) => p.race?.length && p.race.every((r: Any) => fitsSpecies(ctx, r) === false));
+
 /* -------------------------------------------------------------------- feats */
 
 function featPrereqProblem(ctx: Ctx, feat: Any): string | null {
@@ -942,12 +989,7 @@ function featPrereqProblem(ctx: Ctx, feat: Any): string | null {
         if (kind && !ctx.g.weapons.has(String(kind).toLowerCase())) return `${kind} weapon proficiency`;
       }
     }
-    if (Array.isArray(p.race) && ctx.species) {
-      const names = p.race.map((r: Any) => String(r.name).toLowerCase());
-      const sp = ctx.species;
-      const mine = [sp.name, sp._versionOf, sp.raceName].filter(Boolean).map((x: string) => x.toLowerCase());
-      if (!names.some((n: string) => mine.some((m: string) => m.startsWith(n)))) return p.race.map((r: Any) => titleCase(r.name)).join(' or ');
-    }
+    if (Array.isArray(p.race) && !p.race.some((r: Any) => fitsSpecies(ctx, r))) return speciesNeeded(p.race);
     return null;
   });
   if (problems.some((x) => x === null)) return null;
@@ -955,28 +997,41 @@ function featPrereqProblem(ctx: Ctx, feat: Any): string | null {
   return uniq(problems as string[]).join(' or ');
 }
 
-function featOption(ctx: Ctx, f: Any, species?: Any): Option {
-  const problem = featPrereqProblem({ ...ctx, species }, f);
-  return { value: refOf(f), label: f.name, detail: problem ? `Requires ${problem}` : f.source, entity: f };
+function featOption(ctx: Ctx, f: Any): Option {
+  const problem = featPrereqProblem(ctx, f);
+  return { value: refOf(f), label: f.name, detail: problem ? `Requires ${problem}` : f.source, entity: f, ...(otherSpeciesOnly(ctx, f) ? { hidden: true } : {}) };
 }
 
-function featOptions(ctx: Ctx, categories: string[] | null, species?: Any): Option[] {
-  return ctx.view.feats.filter((f) => !categories || categories.includes(f.category)).map((f) => featOption(ctx, f, species));
+function featOptions(ctx: Ctx, categories: string[] | null): Option[] {
+  return ctx.view.feats.filter((f) => !categories || categories.includes(f.category)).map((f) => featOption(ctx, f));
+}
+
+/** A feat for another species isn't offered; one you had already picked stays in sight, with what's wrong. */
+function finalizeFeats(ctx: Ctx) {
+  for (const spec of ctx.specs) {
+    if (spec.kind !== 'feat') continue;
+    for (const o of spec.options) {
+      if (!o.hidden || !ctx.char.choices[spec.id]?.includes(o.value)) continue;
+      o.hidden = false;
+      o.problem = `${o.label} requires ${uniq((o.entity!.prerequisite as Any[]).map((p) => speciesNeeded(p.race))).join(' or ')}, choose a different feat`;
+      ctx.warnings.push({ step: spec.step, text: `${spec.section}: ${o.problem}`, spec: spec.id });
+    }
+  }
 }
 
 /**
  * "…or another feat of your choice for which you qualify": every feat, apart from Fighting Styles for those without that feature
  * ("FS:P" only ever comes with it) and Epic Boons before level 19. `first`: the feats the feature is about.
  */
-function anyFeatOptions(ctx: Ctx, species: Any | undefined, first: (feat: Any) => boolean): Option[] {
-  const all = featOptions(ctx, null, species).filter(({ entity: f }) => {
+function anyFeatOptions(ctx: Ctx, first: (feat: Any) => boolean): Option[] {
+  const all = featOptions(ctx, null).filter(({ entity: f }) => {
     const cat = String(f?.category ?? '');
     return cat === 'FS' ? ctx.hasStyle : cat === 'EB' ? ctx.totalLevel >= 19 : !cat.startsWith('FS:');
   });
   return [...all.filter((o) => first(o.entity!)), ...all.filter((o) => !first(o.entity!))];
 }
 
-function featChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined, species?: Any) {
+function featChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks: any[] | undefined) {
   if (!Array.isArray(blocks) || !blocks.length) return;
   let block = blocks[0];
   if (blocks.length > 1) {
@@ -1010,7 +1065,7 @@ function featChoices(ctx: Ctx, id: string, step: StepId, section: string, blocks
         label: `Choose ${count === 1 ? 'a feat' : `${count} feats`}${cats ? ` (${featCategoryNames(cats)})` : ''}`,
         count,
         kind: 'feat',
-        options: featOptions(ctx, cats, species),
+        options: featOptions(ctx, cats),
       });
       vals.forEach((ref) => addFeat(ctx, ref, specId, step, section));
     } else if (v) {
@@ -1604,6 +1659,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   const { base, species, needsVariant } = resolveSpecies(view, char);
   const bg = view.findBackground(char.background);
   ctx.species = species;
+  ctx.openSpecies = needsVariant;
   // Known from the start, for the feats that ask for them.
   for (const pick of char.classes) {
     const cls = view.findClass(pick.ref);
@@ -1650,7 +1706,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     if (!open('resist')) damageList(ctx, 'species:resist', 'species', sec, species.resist, g.resist, 'damage resistance');
     if (!open('immune')) damageList(ctx, 'species:immune', 'species', sec, species.immune, g.immune, 'damage immunity');
     if (!open('conditionImmune')) damageList(ctx, 'species:ci', 'species', sec, species.conditionImmune, g.conditionImmune, 'condition immunity');
-    featChoices(ctx, 'species:feats', 'species', sec, species.feats, species);
+    featChoices(ctx, 'species:feats', 'species', sec, species.feats);
     if (!open('additionalSpells')) additionalSpells(ctx, 'species:spells', 'species', sec, species.additionalSpells, Math.max(1, ctx.totalLevel), species.name);
     const raceNames = [base?.name, species._subraceName ? `${base?.name} (${species._subraceName})` : undefined].filter(Boolean) as string[];
     for (const e of species.entries ?? []) {
@@ -1690,7 +1746,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     profChoices(ctx, 'bg:tools', 'background', sec, bg.toolProficiencies, 'tool');
     profChoices(ctx, 'bg:langs', 'background', sec, bg.languageProficiencies, 'language');
     skillToolChoices(ctx, 'bg:stl', 'background', sec, bg.skillToolLanguageProficiencies);
-    featChoices(ctx, 'bg:feats', 'background', sec, older(bg.feats, [{ anyFromCategory: { category: ['O'], count: 1 } }]), species);
+    featChoices(ctx, 'bg:feats', 'background', sec, older(bg.feats, [{ anyFromCategory: { category: ['O'], count: 1 } }]));
     additionalSpells(ctx, 'bg:spells', 'background', sec, bg.additionalSpells, ctx.totalLevel, bg.name);
     for (const e of bg.entries ?? []) {
       if (e?.name && /^feature:/i.test(e.name)) g.features.push({ name: e.name.replace(/^feature:\s*/i, ''), source: 'Background', entries: e.entries });
@@ -1813,7 +1869,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
           label: boon ? 'Choose an Epic Boon or another feat' : `Choose ${count === 1 ? 'a feat' : `${count} feats`} (${featCategoryNames(fp.category ?? [])})`,
           count,
           kind: 'feat',
-          options: boon ? anyFeatOptions(ctx, species, (f) => f.category === 'EB') : featOptions(ctx, fp.category ?? null, species),
+          options: boon ? anyFeatOptions(ctx, (f) => f.category === 'EB') : featOptions(ctx, fp.category ?? null),
         });
         vals.forEach((r) => addFeat(ctx, r, specId, 'class', `${cls.name}: ${fp.name}`));
       }
@@ -1858,6 +1914,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   }
 
   // Spell choices (after all classes, so scores/mods are known)
+  const classless = spellsWithoutClass(view);
   for (const st of classes) {
     const counts = st.caster ? spellCounts(st.caster, st.level, mods) : undefined;
     const sec = `${st.cls.name} spells`;
@@ -1871,10 +1928,14 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
     ctx.specs.push(...granted.filter((x) => x.kind === 'alt'));
     if (counts && (counts.maxLevel > 0 || counts.cantrips > 0)) {
       const own = st.caster!.lists ? spellFilterOptions(ctx, `class=${st.caster!.lists}`).map((o) => o.entity!) : [];
-      const list = (own.length ? own : classSpellList(view, st.cls, st.sub, grants.list)).filter((s) => !grants.have.has(refOf(s)));
-      const upTo = list.filter((s) => s.level >= 1 && s.level <= counts.maxLevel).map(spellOption);
+      const listed = own.length ? own : classSpellList(view, st.cls, st.sub, grants.list);
+      const onList = new Set(listed.map(refOf));
+      const unlisted = classless.filter((s) => !onList.has(refOf(s)));
+      const list = [...listed, ...unlisted].filter((s) => !grants.have.has(refOf(s)));
+      const option = (s: Any): Option => (onList.has(refOf(s)) ? spellOption(s) : { ...spellOption(s), noClassList: true });
+      const upTo = list.filter((s) => s.level >= 1 && s.level <= counts.maxLevel).map(option);
       const n = (k: number, what: string) => `${k} ${what}${k === 1 ? '' : 's'}`;
-      addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${n(counts.cantrips, 'cantrip')}`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(spellOption) });
+      addSpec(ctx, { id: `spells:${st.ref}:cantrips`, step: 'spells', section: sec, label: `Choose ${n(counts.cantrips, 'cantrip')}`, count: counts.cantrips, kind: 'spell', options: list.filter((s) => s.level === 0).map(option) });
       if (counts.spellbook) {
         // As in the book, each level's new spells must be of a level you could cast then: a spell is greyed out
         // once there are as many of its level or higher as the class levels that allow them.
@@ -1939,7 +2000,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
             label: `Mystic Arcanum: choose ${count} level ${lvl} spell${count > 1 ? 's' : ''}`,
             count,
             kind: 'spell',
-            options: list.filter((s) => s.level === Number(lvl)).map(spellOption),
+            options: list.filter((s) => s.level === Number(lvl)).map(option),
           });
           vals.forEach((r) => g.alwaysSpells.push({ ref: r, from: 'Mystic Arcanum', note: '1/long rest', cls: st.ref }));
           if (vals.length) g.freeCasts.push({ refs: vals, each: true, count: '1', rest: 'long', from: 'Mystic Arcanum' });
@@ -1961,6 +2022,7 @@ export function analyze(char: Character, view: DataView, scores?: Record<Ability
   finalizeProficiencies(ctx);
   finalizeMasteries(ctx);
   finalizeListFeats(ctx);
+  finalizeFeats(ctx);
   finalizeOptions(ctx);
   finalizeOnce(ctx);
 
@@ -2211,7 +2273,7 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
   if (name === 'Ability Score Improvement') {
     if (cls.edition === 'one') {
       const specId = `${base}:feat`;
-      const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat (Ability Score Improvement is a feat)', count: 1, kind: 'feat', options: anyFeatOptions(ctx, ctx.species, (f) => f.name === 'Ability Score Improvement') });
+      const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat (Ability Score Improvement is a feat)', count: 1, kind: 'feat', options: anyFeatOptions(ctx, (f) => f.name === 'Ability Score Improvement') });
       vals.forEach((r) => addFeat(ctx, r, specId, 'class', section));
     } else {
       const modeOpts: Option[] = [
@@ -2226,7 +2288,7 @@ function handleFeatureChoices(ctx: Ctx, st: ClassState, name: string, level: num
         vals.forEach((a, i) => a && ctx.g.abilityBonus.push({ ability: a as Ability, amount: weights[i], from: `${cls.name} ${level} ASI`, cap: 20 }));
       } else if (mode === 'feat') {
         const specId = `${base}:feat`;
-        const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat', count: 1, kind: 'feat', options: anyFeatOptions(ctx, ctx.species, (f) => f.name === 'Ability Score Improvement') });
+        const vals = addSpec(ctx, { id: specId, step: 'class', section, label: 'Choose a feat', count: 1, kind: 'feat', options: anyFeatOptions(ctx, (f) => f.name === 'Ability Score Improvement') });
         vals.forEach((r) => addFeat(ctx, r, specId, 'class', section));
       }
     }

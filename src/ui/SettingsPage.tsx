@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameData, SourceInfo } from '../data/loader';
 import { ABILITY_METHOD_LABELS, type AbilityMethod, CORE_SOURCES, EDITION_LABELS, type Edition, HP_METHOD_LABELS, type HpMethod, type Settings, switchEdition } from '../model/settings';
 import { Art } from './Art';
+import { BooksPopup } from './BooksPopup';
 import { Icon } from './Icon';
 import type { BrewDraft } from '../App';
 import type { UiPrefs } from './context';
 import { HomebrewPopup, brewBook, useBrewContents, useBrewIndex } from './HomebrewPanel';
-import { Popup } from './Popup';
 
 interface Props {
   data: GameData;
@@ -24,14 +24,6 @@ interface Props {
   loadingBrew: boolean;
 }
 
-const GROUPS: { id: string; label: string; match: (g: string) => boolean }[] = [
-  { id: 'core', label: 'Core', match: (g) => g === 'core' },
-  { id: 'supplement', label: 'Supplements', match: (g) => g === 'supplement' || g === 'supplement-alt' },
-  { id: 'setting', label: 'Campaign settings', match: (g) => g === 'setting' || g === 'setting-alt' },
-  { id: 'adventure', label: 'Adventures', match: (g) => g === 'adventure' },
-  { id: 'homebrew', label: 'Homebrew & third-party', match: (g) => g === 'homebrew' },
-  { id: 'other', label: 'Other', match: () => true },
-];
 const HIDDEN_GROUPS = new Set(['screen', 'recipe', 'homecraft']);
 
 function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -42,13 +34,14 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
   const [s, setS] = useState<Settings>(initial);
   // Load homebrew as soon as it's added, so its books can be picked right away.
   useEffect(() => onBrewChange({ homebrew: s.homebrew, homebrewFiles: s.homebrewFiles }), [s.homebrew, s.homebrewFiles, onBrewChange]);
-  // Switch on the books of newly added homebrew (matching the current edition).
+  // Switch on the books of newly added homebrew: the ones for this edition, or for a 2024 character the 2014 ones if that's all there is.
   const handledBrews = useRef(new Set(initial.homebrew));
   useEffect(() => {
     const fresh = data.sources.filter((x) => x.group === 'homebrew' && x.brew && s.homebrew.includes(x.brew) && !handledBrews.current.has(x.brew));
     if (!fresh.length) return;
     const ed = s.edition === '2024' ? 'one' : 'classic';
-    const enable = fresh.filter((x) => !x.edition || x.edition === ed).map((x) => x.id);
+    const fits = (x: SourceInfo) => !x.edition || x.edition === ed;
+    const enable = fresh.filter((x) => fits(x) || (ed === 'one' && !fresh.some((o) => o.brew === x.brew && fits(o)))).map((x) => x.id);
     fresh.forEach((x) => handledBrews.current.add(x.brew!));
     if (enable.length) setS((p) => ({ ...p, sources: [...new Set([...p.sources, ...enable])] }));
   }, [data.sources, s.homebrew, s.edition]);
@@ -61,9 +54,13 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
       const files = Object.entries({ ...p.homebrewFiles, ...uploads }).filter(([k]) => list.includes(k));
       return { ...p, homebrew: list, homebrewFiles: files.length ? Object.fromEntries(files) : undefined, sources: p.sources.filter((x) => !removedSources.has(x)) };
     });
-  const [filter, setFilter] = useState('');
+  /** Homebrew that's still loading has no books switched on yet, so it isn't kept (and can't be saved, see the button). */
+  const leave = () => {
+    const keep = loadingBrew ? s.homebrew.filter((e) => handledBrews.current.has(e) || data.brewFailed?.includes(e)) : s.homebrew;
+    const files = Object.entries(s.homebrewFiles ?? {}).filter(([k]) => keep.includes(k));
+    onCancel(keep.length === s.homebrew.length ? s : { ...s, homebrew: keep, homebrewFiles: files.length ? Object.fromEntries(files) : undefined });
+  };
   const [pop, setPop] = useState<'books' | 'brew' | null>(null);
-  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
 
   // Only show books that actually contain character options.
   const usefulSources = useMemo(() => {
@@ -86,13 +83,6 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
   const toggleSource = (id: string) => set('sources', s.sources.includes(id) ? s.sources.filter((x) => x !== id) : [...s.sources, id]);
   const setEdition = (ed: Edition) => setS((p) => switchEdition(p, ed));
   const img = (id: string) => ({ url: `${s.imageUrl.replace(/\/+$/, '')}/covers/${id}.webp` });
-
-  const placed = new Set<string>();
-  const grouped = GROUPS.map((g) => {
-    const list = sources.filter((src) => !placed.has(src.id) && g.match(src.group));
-    list.forEach((x) => placed.add(x.id));
-    return { ...g, list: list.filter((x) => !filter || `${x.name} ${x.id}`.toLowerCase().includes(filter.toLowerCase())) };
-  });
 
   // Homebrew has its own card.
   const isBrew = (id: string) => data.sources.some((x) => x.id === id && x.group === 'homebrew');
@@ -272,86 +262,28 @@ export function SettingsPage({ data, initial, ui, isNew, onCancel, onSave, onBre
           <b>{s.edition} rules</b> · {s.sources.length} book{s.sources.length === 1 ? '' : 's'} · {ABILITY_METHOD_LABELS[s.abilityMethod].split(' (')[0]} · {{ average: 'Average', roll: 'Rolled', max: 'Maximum', manual: 'Manual' }[s.hpMethod]} HP
         </span>
         <span className="spacer" />
-        <button className="btn secondary" onClick={() => onCancel(s)}>
+        <button className="btn secondary" onClick={leave}>
           {isNew ? '← Back' : 'Cancel'}
         </button>
-        <button className="btn" disabled={!s.sources.length} onClick={() => onSave(s)}>
-          {isNew ? 'Start creating →' : 'Save changes'}
+        <button className="btn" disabled={!s.sources.length || loadingBrew} onClick={() => onSave(s)}>
+          {loadingBrew ? 'Loading homebrew…' : isNew ? 'Start creating →' : 'Save changes'}
         </button>
       </div>
 
       {pop === 'books' && (
-        <Popup
-          title="Books"
+        <BooksPopup
+          data={data}
+          sources={sources}
+          on={s.sources}
+          onToggle={toggleSource}
+          coverOf={(src) => {
+            const url = src.brew ? brewIndex?.covers[src.brew] : `${s.imageUrl.replace(/\/+$/, '')}/${src.cover ?? `covers/${src.id}.webp`}`;
+            return url ? { url } : undefined;
+          }}
+          showArt={ui.showArt}
+          links={bookLinks}
           onClose={closePop}
-          foot={
-            <>
-              {bookLinks}
-              <button className="btn" onClick={closePop}>
-                Done
-              </button>
-            </>
-          }
-        >
-          <input className="input ts-filter" placeholder="Search books…" value={filter} onChange={(e) => setFilter(e.target.value)} autoFocus />
-        {grouped.map((g) => {
-          if (!g.list.length) return null;
-          const asList = g.id === 'adventure' || g.id === 'other' || g.id === 'homebrew';
-          const body = asList ? (
-            <>
-              <div className="booklist">
-                {(showAll[g.id] || filter ? g.list : g.list.slice(0, 12)).map((src) => (
-                  <label className="check" key={src.id}>
-                    <input type="checkbox" checked={s.sources.includes(src.id)} onChange={() => toggleSource(src.id)} />
-                    {src.name}
-                    <span className="src">{src.abbreviation ?? src.id}</span>
-                  </label>
-                ))}
-              </div>
-              {g.list.length > 12 && !filter && (
-                <button className="link" onClick={() => setShowAll({ ...showAll, [g.id]: !showAll[g.id] })}>
-                  {showAll[g.id] ? 'Show fewer' : `Show ${g.list.length - 12} more`}
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="covers">
-              {g.list.map((src) => {
-                const on = s.sources.includes(src.id);
-                return (
-                  <button key={src.id} className={`cover ${on ? 'on' : ''}`} onClick={() => toggleSource(src.id)} aria-pressed={on} title={src.name}>
-                    <Art art={img(src.id)} show={ui.showArt} mono={src.name}>
-                      <span className="badge">{on ? '✓' : ''}</span>
-                    </Art>
-                    <div className="t">
-                      {src.name} <span>{src.id}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          );
-          const selectedHere = g.list.filter((x) => s.sources.includes(x.id)).length;
-          if (g.id === 'core' || g.id === 'homebrew')
-            return (
-              <div className="book-group" key={g.id}>
-                <h4>{g.label}</h4>
-                {body}
-              </div>
-            );
-          return (
-            <details className="book-group" key={`${g.id}-${filter ? 'f' : ''}`} open={!!filter}>
-              <summary>
-                <h4>
-                  {g.label} · {g.list.length}
-                  {selectedHere ? ` (${selectedHere} on)` : ''}
-                </h4>
-              </summary>
-              <div style={{ marginTop: 8 }}>{body}</div>
-            </details>
-          );
-        })}
-        </Popup>
+        />
       )}
 
       {pop === 'brew' && (

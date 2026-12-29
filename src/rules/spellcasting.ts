@@ -226,8 +226,32 @@ export function resolveSpell(view: DataView, ref: string): Any | undefined {
   return reprints.find((r: Any | undefined) => r && view.allowed(r)) ?? sp;
 }
 
+/** The spells a homebrew class names itself: `classSpells: ["Fire Bolt", "Hex Blade|MyBook"]`. */
+const namedByClass = new WeakMap<DataView, Map<Any, Set<string>>>();
+function classSpells(view: DataView, cls: Any): Set<string> {
+  let all = namedByClass.get(view);
+  if (!all) namedByClass.set(view, (all = new Map()));
+  let own = all.get(cls);
+  if (!own) {
+    const names = ((cls.classSpells ?? []) as unknown[]).filter((x): x is string => typeof x === 'string');
+    // A name without a book is the Player's Handbook's, or else the class's own book's.
+    const found = names.map((n) => view.findSpell(n) ?? (n.includes('|') ? undefined : view.findSpell(`${n}|${cls.source}`)));
+    all.set(cls, (own = new Set(found.filter((x): x is Any => !!x).map(refOf))));
+  }
+  return own;
+}
+
 /** Is the spell on the class's own list (including additions from enabled books)? */
 export function onClassList(view: DataView, sp: Any, cls: Any): boolean {
+  if (cls.classSpells) {
+    const own = classSpells(view, cls);
+    if (own.has(refOf(sp)) || (view.settings.edition === '2024' && olderVersions(view, sp).some((o) => own.has(refOf(o))))) return true;
+    // "The same list as this class": { className: "Ranger", classSource: "PHB" }
+    for (const x of cls.classSpells as Any[]) {
+      const other = x?.className && view.findClass(`${x.className}|${x.classSource ?? 'PHB'}`);
+      if (other && other !== cls && !other.classSpells?.some((y: Any) => y?.className) && onClassList(view, sp, other)) return true;
+    }
+  }
   const enabled = (src: string) => view.settings.sources.some((x) => x.toUpperCase() === src.toUpperCase());
   const listed = (s: Any) => {
     const entry = view.data.spellLookup[String(s.source).toLowerCase()]?.[String(s.name).toLowerCase()];
@@ -240,6 +264,13 @@ export function onClassList(view: DataView, sp: Any, cls: Any): boolean {
   if ((sp.classes && spellHasClass(sp, cls)) || listed(sp)) return true;
   // 2024 rules with a class from an older book (e.g. Tasha's Artificer): its list names the older printings.
   return view.settings.edition === '2024' && cls.edition !== 'one' && olderVersions(view, sp).some(listed);
+}
+
+/** Homebrew spells whose book doesn't say which classes (or subclasses) have them. On the user's request every spellcaster may choose these. */
+export function spellsWithoutClass(view: DataView): Any[] {
+  const homebrew = new Set(view.data.sources.filter((x) => x.group === 'homebrew').map((x) => x.id));
+  const named = new Set(view.data.classes.filter((c) => c.classSpells).flatMap((c) => [...classSpells(view, c)]));
+  return view.spells.filter((s) => homebrew.has(s.source) && !named.has(refOf(s)) && !Object.values(s.classes ?? {}).some((list) => Array.isArray(list) && list.length));
 }
 
 /**

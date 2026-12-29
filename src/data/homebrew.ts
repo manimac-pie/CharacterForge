@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* 5etools' homebrew collection: its index, the links people share, and what a book contains. */
-import { HOMEBREW_URL, fetchJson, homebrewLabel, homebrewUrl, isHomebrewJson, isUploadedBrew } from './loader';
+import { type GameData, HOMEBREW_URL, fetchJson, homebrewLabel, homebrewUrl, isHomebrewJson, isUploadedBrew } from './loader';
 
 /** Kinds of content a character can use, in the order they're listed. */
 export const CHAR_PROPS = ['class', 'subclass', 'race', 'subrace', 'background', 'feat', 'spell', 'optionalfeature', 'item', 'baseitem', 'magicvariant'];
@@ -143,7 +143,33 @@ const SECTIONS: { props: string[]; one: string; many: string; countOnly?: boolea
   { props: ['spell'], one: 'Spell', many: 'Spells' },
   { props: ['optionalfeature'], one: 'Class option', many: 'Class options', countOnly: true },
   { props: ['item', 'baseitem', 'magicvariant'], one: 'Item', many: 'Items', countOnly: true },
+  { props: ['beast'], one: 'Beast', many: 'Beasts', countOnly: true },
 ];
+
+function contentSections(json: any): BrewContents['sections'] {
+  return SECTIONS.flatMap((s) => {
+    const list = [...new Set(s.props.flatMap((p) => (Array.isArray(json?.[p]) ? json[p] : [])).map((e: any) => e?.name).filter((n: unknown): n is string => typeof n === 'string' && !!n))].sort((a, b) => a.localeCompare(b));
+    return list.length ? [{ label: list.length === 1 ? s.one : s.many, count: list.length, ...(s.countOnly ? {} : { names: list }) }] : [];
+  });
+}
+
+/** What the loaded data has from one book, listed like a homebrew file's contents. */
+export function bookSections(data: GameData, source: string): BrewContents['sections'] {
+  const from = (list: any[]) => list.filter((e) => e.source === source);
+  return contentSections({
+    class: from(data.classes),
+    subclass: from(data.classes.flatMap((c) => c.subclasses ?? [])),
+    race: from(data.races),
+    subrace: from(data.races.flatMap((r) => r.subraces ?? [])),
+    background: from(data.backgrounds),
+    feat: from(data.feats).filter((f) => !f._isVersion),
+    spell: from(data.spells),
+    optionalfeature: from(data.optionalFeatures),
+    item: from([...data.items, ...data.magicItems, ...data.magicVariants]),
+    // Only 2024 characters get their beasts from the books that are on (see makeView).
+    beast: from(data.beasts).filter((b) => b.edition === 'one' && b.cr),
+  });
+}
 
 export function brewContents(json: any, entry: string): BrewContents {
   const sources: any[] = json?._meta?.sources ?? [];
@@ -152,10 +178,6 @@ export function brewContents(json: any, entry: string): BrewContents {
   const years = ['2014', '2024'].filter((y) => names.some((n) => n.includes(`(${y})`)));
   const edition = json?._meta?.edition;
   const cover = [...(json?.book ?? []), ...(json?.adventure ?? [])].map((b) => b?.cover?.url ?? b?.coverUrl).find((u) => typeof u === 'string');
-  const sections = SECTIONS.flatMap((s) => {
-    const list = [...new Set(s.props.flatMap((p) => (Array.isArray(json?.[p]) ? json[p] : [])).map((e: any) => e?.name).filter((n: unknown): n is string => typeof n === 'string' && !!n))].sort((a, b) => a.localeCompare(b));
-    return list.length ? [{ label: list.length === 1 ? s.one : s.many, count: list.length, ...(s.countOnly ? {} : { names: list }) }] : [];
-  });
   return {
     title: bookTitle(names, label),
     publisher: publisherOf(entry) || (sources[0]?.authors ?? []).slice(0, 3).join(', '),
@@ -163,7 +185,7 @@ export function brewContents(json: any, entry: string): BrewContents {
     rules: years.length ? years.join(' & ') : edition === 'one' ? '2024' : edition === 'classic' ? '2014' : '',
     cover: cover?.startsWith(GITHUB) ? cover : undefined,
     usable: isHomebrewJson(json),
-    sections,
+    sections: contentSections(json),
   };
 }
 

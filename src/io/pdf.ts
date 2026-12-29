@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { PDFArray, PDFDict, PDFDocument, type PDFFont, PDFHexString, PDFName, PDFRawStream, PDFString, StandardFonts, decodePDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, type PDFFont, PDFHexString, PDFName, type PDFPage, PDFRawStream, PDFString, StandardFonts, decodePDFRawStream } from 'pdf-lib';
 import type { DataView } from '../data/view';
 import { ABILITIES, ABILITY_NAMES, type Ability, type Any, SKILLS, refOf, signed, titleCase } from '../data/util';
 import type { Character } from '../model/character';
@@ -7,12 +7,16 @@ import { defaultSettings } from '../model/settings';
 import { carryLine } from '../rules/carry';
 import { type Sheet, featureLabel } from '../rules/derive';
 import { shortNames } from '../rules/speciesUnlocks';
-import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
+import { addBooklet } from './booklet';
+import { ABILITY_FIELDS, COINS, COMBAT, HEADER, PDF_TEMPLATE, PORTRAIT_BUTTON, SAVE_FIELDS, SKILLS_KEY, SKILL_FIELDS, SPELL_HEADER, SPELL_LEVELS, TEXT_BLOCKS, WEAPON_ROWS } from './fieldMap';
 import { ImportError, characterToJson, parseCharacter } from './json';
 import { dataUrlToBytes } from './portrait';
+import { CABIN, type FontFiles, loadFonts } from './pdfFonts';
+import { drawKey, fillCircle, keepCirclesEmpty } from './pdfMarks';
+import { addReferencePages } from './pdfReference';
 import { MARGIN, drawnSize, lineHeight, makeRoom } from './pdfRoom';
 import { pdfSafe } from './pdfText';
-import { addReferencePages } from './pdfReference';
+import { blocksText, carriedMasteries, entriesToBlocks } from './reference';
 import { type Tracker, drawTrackers, trackersHeight, trackersOf } from './pdfTrackers';
 
 const ATTACHMENT_NAME = 'character.json';
@@ -57,13 +61,22 @@ export function shareBox(trackers: Tracker[], blocks: string[], width: number, h
   const room = (size: number, spare: number) => top(size, spare) + (text.length ? textHeight(font, pdfSafe(text.join('\n\n')), width - MARGIN, size, 1.2) + MARGIN : 0) <= height;
   for (;;) {
     for (const [spare, least] of [[3, 7], [2, 7], [1, 6]]) for (let size = 8; size >= least; size -= 0.25) if (room(size, spare)) return { size, spare, trackers: list, text, later, below: top(size, spare) };
-    // The longest lists of names first: their text is in the features & spells PDF anyway.
+    // The longest lists of names first: their text is in the features & spells booklet anyway.
     if (text.length > 1) later.unshift(text.pop()!);
     else if (list.length) {
       const t = list.pop()!;
       later.unshift(`${t.name}: ${[t.boxes && `${t.boxes}x`, t.small].filter(Boolean).join(', ')}`);
     } else return { size: 6, spare: 0, trackers: list, text, later, below: 0 };
   }
+}
+
+/** The mastery properties of the weapons you carry: each on a line with what it does ("Topple (Quarterstaff). If you hit…"), and all of them in one line. */
+export function masteryLines(sheet: Pick<Sheet, 'masteries'>): { full: string[]; short: string } {
+  const list = carriedMasteries(sheet);
+  return {
+    full: list.map((m, i) => `${i ? '' : 'Weapon Mastery: '}${m.mastery} (${m.weapons.join(', ')}). ${blocksText(entriesToBlocks(m.entries))}`),
+    short: `Weapon Mastery: ${list.flatMap((m) => m.weapons.map((w) => `${w} (${m.mastery})`)).join(', ')}`,
+  };
 }
 
 async function fetchTemplate(): Promise<ArrayBuffer> {
@@ -107,6 +120,7 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     }
   };
   const d = char.details;
+  keepCirclesEmpty(doc, form);
 
   // Header
   text(HEADER.name, d.name);
@@ -119,18 +133,27 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   text(HEADER.xp, d.xp);
 
   // Abilities, saves, skills
+  const proficient = (name: string, on: boolean, expertise = false) => {
+    check(name, on);
+    try {
+      fillCircle(doc, form.getCheckBox(name), expertise);
+    } catch {
+      /* field missing in template */
+    }
+  };
   for (const ab of ABILITIES) {
     text(ABILITY_FIELDS[ab].score, sheet.abilities[ab].score);
     text(ABILITY_FIELDS[ab].mod, signed(sheet.abilities[ab].mod));
     text(SAVE_FIELDS[ab].value, signed(sheet.saves[ab].value));
-    check(SAVE_FIELDS[ab].check, sheet.saves[ab].prof);
+    proficient(SAVE_FIELDS[ab].check, sheet.saves[ab].prof);
   }
   for (const s of sheet.skills) {
     const f = SKILL_FIELDS[s.name];
     if (!f) continue;
     text(f.value, signed(s.value));
-    check(f.check, s.prof);
+    proficient(f.check, s.prof, s.expertise);
   }
+  drawKey(doc.getPage(0), font, SKILLS_KEY.x, SKILLS_KEY.y);
 
   // Combat
   text(COMBAT.profBonus, signed(sheet.profBonus));
@@ -198,6 +221,9 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
   const defenses = [resist.length && `Resistances: ${resist.join(', ')}`, immune.length && `Immunities: ${immune.join(', ')}`, conditionImmune.length && `Condition immunities: ${conditionImmune.join(', ')}`].filter(Boolean);
   if (defenses.length) traitLines.push(defenses.join('\n'));
   if (sheet.feats.length) traitLines.push(`Feats: ${sheet.feats.map((f) => f.name).join(', ')}`);
+  // Weapon mastery with what it does when there's room, otherwise which weapon has which.
+  const mastery = masteryLines(sheet);
+  const masteryAt = traitLines.length;
   for (const [k, names] of groups) {
     traitLines.push(`${k}: ${shortNames(names).join(', ')}`);
     // Species spells that come later, in short: "Fiendish Legacy (Infernal): Hellish Rebuke (once per Long Rest without a spell slot)"
@@ -208,14 +234,18 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
     const widget = form.getTextField(TEXT_BLOCKS.features).acroField.getWidgets()[0];
     const r = widget.getRectangle();
-    const box = shareBox(trackersOf(sheet), traitLines, r.width - 4, r.height - 2, bold, font);
+    const share = (lines: string[]) => shareBox(trackersOf(sheet), lines, r.width - 4, r.height - 2, bold, font);
+    const withMastery = (lines: string[]) => traitLines.toSpliced(masteryAt, 0, ...(lines.length ? [lines.join('\n')] : []));
+    let box = share(withMastery(mastery.full));
+    const short = mastery.full.length > 0 && (box.later.length > 0 || box.size < 6.5);
+    if (short) box = share(withMastery([mastery.short]));
     if (box.below) {
       const page = doc.getPage(0);
       drawTrackers(page, form, box.trackers, box.spare, { x: r.x + 1, y: r.y + r.height - 1, width: r.width - 4 }, bold, font, box.size);
       widget.setRectangle({ ...r, height: r.height - box.below });
     }
     text(TEXT_BLOCKS.features, box.text.join('\n\n'), box.size);
-    page2.push(...box.later);
+    page2.push(...box.later, ...(short ? [mastery.full.join('\n')] : []));
   } catch {
     // A template without this box
   }
@@ -293,16 +323,23 @@ export async function exportPdf(char: Character, sheet: Sheet, template?: ArrayB
 }
 
 /** A PDF of its own next to the sheet: what matters in play of features, traits and feats, and the full text of spells. */
-export async function exportDetailsPdf(char: Character, sheet: Sheet, template?: ArrayBuffer): Promise<Uint8Array> {
+async function detailsPdf(char: Character, sheet: Sheet, template: ArrayBuffer | undefined, addPages: (doc: PDFDocument, sheetPages: PDFPage[]) => Promise<unknown>): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const pages = (await PDFDocument.load(template ?? (await fetchTemplate()))).getPages();
   // Only the sheet's artwork is used; its form fields would be copied along with it.
   for (const p of pages) p.node.delete(PDFName.of('Annots'));
-  await addReferencePages(doc, pages, sheet, char);
+  await addPages(doc, pages);
   if (!doc.getPageCount()) throw new Error('There are no features or spells to show yet.');
   await embedCharacter(doc, char, sheet, 'features & spells');
   return doc.save();
 }
+
+/** Features & spells on full pages, the size of the sheet. */
+export const exportFullPages = (char: Character, sheet: Sheet, template?: ArrayBuffer) => detailsPdf(char, sheet, template, (doc, pages) => addReferencePages(doc, pages, sheet, char));
+
+/** Features & spells as a booklet to print and fold. */
+export const exportBooklet = (char: Character, sheet: Sheet, template?: ArrayBuffer, fontFiles?: FontFiles) =>
+  detailsPdf(char, sheet, template, async (doc, pages) => addBooklet(doc, pages, await loadFonts(doc, CABIN, fontFiles), sheet, char));
 
 /** Puts the full character inside the PDF, so re-uploading it restores every choice. */
 export async function embedCharacter(doc: PDFDocument, char: Character, sheet: Sheet, part?: string) {

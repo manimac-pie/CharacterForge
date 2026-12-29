@@ -1,13 +1,13 @@
 /**
- * Draws the pages of the features & spells PDF (features/traits/feats and spell details).
+ * Draws the full pages of the features & spells PDF (features/traits/feats and spell details); booklet.ts has the same as a booklet.
  * Headers are copied from the character sheet's own page 1 and page 3 artwork;
  * the body follows the sheet's line-art style (clipped-corner frames, level badges, chevron slot bars).
  */
 import { type PDFDocument, type PDFEmbeddedPage, type PDFFont, type PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import type { Character } from '../model/character';
 import type { Sheet } from '../rules/derive';
-import { type Block, type Reference, type Run, buildReference } from './reference';
-import { pdfSafe } from './pdfText';
+import { type Fonts, type Line, pdfSafe, wrap } from './pdfText';
+import { type Block, type Reference, buildReference } from './reference';
 
 const INK = rgb(0.137, 0.122, 0.125);
 const GREY = rgb(0.45, 0.45, 0.45);
@@ -23,53 +23,6 @@ const COL_GAP = 18;
 const PAD = 14;
 const COL_W = (FRAME.w - PAD * 2 - COL_GAP) / 2;
 const COLS = [FRAME.x + PAD, FRAME.x + PAD + COL_W + COL_GAP];
-
-export interface Fonts {
-  reg: PDFFont;
-  bold: PDFFont;
-  ital: PDFFont;
-  boldItal: PDFFont;
-}
-const fontOf = (f: Fonts, r: { b?: boolean; i?: boolean }) => (r.b && r.i ? f.boldItal : r.b ? f.bold : r.i ? f.ital : f.reg);
-
-export interface Seg {
-  text: string;
-  font: PDFFont;
-}
-export interface Line {
-  segs: Seg[];
-}
-
-/** Word-wraps styled runs to a width. */
-export function wrap(runs: Run[], width: number, size: number, fonts: Fonts): Line[] {
-  const lines: Line[] = [];
-  let cur: Seg[] = [];
-  let curW = 0;
-  const push = () => {
-    // trim trailing spaces
-    while (cur.length && /^\s+$/.test(cur[cur.length - 1].text)) cur.pop();
-    if (cur.length) lines.push({ segs: cur });
-    cur = [];
-    curW = 0;
-  };
-  for (const r of runs) {
-    const font = fontOf(fonts, r);
-    for (const tok of pdfSafe(r.t).split(/(\s+)/)) {
-      if (!tok) continue;
-      const isSpace = /^\s+$/.test(tok);
-      const text = isSpace ? ' ' : tok;
-      const w = font.widthOfTextAtSize(text, size);
-      if (isSpace && !cur.length) continue;
-      if (!isSpace && curW + w > width && cur.length) push();
-      const last = cur[cur.length - 1];
-      if (last && last.font === font) last.text += text;
-      else cur.push({ text, font });
-      curW += w;
-    }
-  }
-  push();
-  return lines;
-}
 
 /** Rounded-rectangle and clipped-corner SVG paths (y grows downward from the origin). */
 const rr = (w: number, h: number, r: number) => `M${r},0 H${w - r} Q${w},0 ${w},${r} V${h - r} Q${w},${h} ${w - r},${h} H${r} Q0,${h} 0,${h - r} V${r} Q0,0 ${r},0 Z`;

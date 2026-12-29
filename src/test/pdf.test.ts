@@ -1,9 +1,11 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { PDFCheckBox, PDFDict, PDFDocument, PDFHexString, PDFName, PDFTextField, StandardFonts } from 'pdf-lib';
+import { PDFCheckBox, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFTextField, StandardFonts, decodePDFRawStream } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
+import { ABILITIES } from '../data/util';
 import { makeView } from '../data/view';
-import { TEXT_BLOCKS } from '../io/fieldMap';
-import { exportDetailsPdf, exportPdf, importPdf, pdfSafe } from '../io/pdf';
+import { sides } from '../io/booklet';
+import { SAVE_FIELDS, SKILL_FIELDS, TEXT_BLOCKS } from '../io/fieldMap';
+import { exportBooklet, exportFullPages, exportPdf, importPdf, pdfSafe } from '../io/pdf';
 import { trackersOf } from '../io/pdfTrackers';
 import { newCharacter } from '../model/character';
 import { defaultSettings } from '../model/settings';
@@ -50,6 +52,35 @@ describe.runIf(process.env.INTEGRATION)('pdf round trip', () => {
   });
 });
 
+describe.runIf(process.env.INTEGRATION)('proficiency and Expertise on the sheet', () => {
+  it('fills the circle for proficiency, puts a ring around it for Expertise, and leaves other circles empty', async () => {
+    const settings = defaultSettings('2024');
+    const view = makeView(await realData(), settings);
+    const c = newCharacter(settings);
+    c.details.name = 'Vex';
+    c.classes = [{ ref: 'Rogue|XPHB' }];
+    c.levels = [{ cls: 'Rogue|XPHB' }];
+    c.abilities.base = { str: 8, dex: 15, con: 14, int: 12, wis: 13, cha: 10 };
+    c.choices['cls:Rogue|XPHB:start:skills:skill:0'] = ['acrobatics', 'perception', 'sleight of hand', 'stealth'];
+    c.choices[derive(c, view).analysis.specs.find((x) => x.profCat === 'expertise')!.id] = ['sleight of hand', 'stealth'];
+    const s = derive(c, view);
+    expect(s.skills.filter((x) => x.expertise).map((x) => x.name)).toEqual(['sleight of hand', 'stealth']);
+    const t = readFileSync('public/character-sheet.pdf');
+    const bytes = await exportPdf(c, s, t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer);
+    writeFileSync('.cache/out/expertise.pdf', bytes);
+    const form = (await PDFDocument.load(bytes)).getForm();
+    const drawn = (name: string) => {
+      const box = form.getCheckBox(name);
+      const w = box.acroField.getWidgets()[0];
+      const at = (w.getAppearances()!.normal as PDFDict).lookup(w.getAppearanceState()!, PDFRawStream);
+      const content = new TextDecoder().decode(decodePDFRawStream(at).decode());
+      return { on: box.isChecked(), filled: / f\b/.test(content), ring: / S\b/.test(content) };
+    };
+    for (const k of s.skills) expect(drawn(SKILL_FIELDS[k.name].check), k.name).toEqual({ on: k.prof, filled: k.prof, ring: k.expertise });
+    for (const a of ABILITIES) expect(drawn(SAVE_FIELDS[a].check), a).toEqual({ on: s.saves[a].prof, filled: s.saves[a].prof, ring: false });
+  });
+});
+
 describe.runIf(process.env.INTEGRATION)('room in the boxes', () => {
   // Preview on a Mac sets the text of every box again with wider margins, and leaves out what doesn't fit: "+2" printed as "+".
   it('every line of text fits with 7 points to spare, small numbers and large ones', async () => {
@@ -83,11 +114,30 @@ describe.runIf(process.env.INTEGRATION)('room in the boxes', () => {
   });
 });
 
-describe.runIf(process.env.INTEGRATION)('features & spells pdf', () => {
+describe('booklet sheets', () => {
+  // Fold the stack: page 1 is on the outside at the right, and every page is on the back of the one before it.
+  it('puts the pages in order for printing on both sides', () => {
+    expect(sides(4)).toEqual([[4, 1], [2, 3]]);
+    expect(sides(8)).toEqual([[8, 1], [2, 7], [6, 3], [4, 5]]);
+    for (const n of [4, 12, 40]) {
+      const s = sides(n);
+      expect(s.flat().sort((x, y) => x - y)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+      // Turned over the short edge, the back's left half is behind the front's right half.
+      for (let i = 0; i < s.length; i += 2) {
+        expect(s[i + 1][0]).toBe(s[i][1] + 1);
+        expect(s[i][0]).toBe(s[i + 1][1] + 1);
+      }
+      for (const [left, right] of s) expect(left + right).toBe(n + 1);
+    }
+  });
+});
+
+describe.runIf(process.env.INTEGRATION)('features & spells', () => {
   const t = readFileSync('public/character-sheet.pdf');
   const tpl = () => t.buffer.slice(t.byteOffset, t.byteOffset + t.byteLength) as ArrayBuffer;
+  const fonts = ['400-normal', '700-normal', '400-italic', '700-italic'].map((f) => new Uint8Array(readFileSync(`node_modules/@fontsource/cabin/files/cabin-latin-${f}.woff`)));
 
-  it('is a file of its own, and restores the character too', async () => {
+  it('is a file of its own, on full pages or as a booklet, and restores the character too', async () => {
     const data = await realData();
     const settings = defaultSettings('2024');
     const view = makeView(data, settings);
@@ -101,22 +151,33 @@ describe.runIf(process.env.INTEGRATION)('features & spells pdf', () => {
     const sheet = derive(c, view);
     expect((await PDFDocument.load(await exportPdf(c, sheet, tpl()))).getPageCount()).toBe(3);
 
-    const bytes = await exportDetailsPdf(c, sheet, tpl());
     mkdirSync('.cache/out', { recursive: true });
-    writeFileSync('.cache/out/thalia-features-and-spells.pdf', bytes);
-    const doc = await PDFDocument.load(bytes);
-    // One page of features, one of spells
-    expect(doc.getPageCount()).toBe(2);
-    expect(doc.getTitle()).toBe('Thalia: features & spells');
-    const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
-    expect(back.fromFields).toBe(false);
-    expect(back.char).toEqual(c);
+    const made = async (bytes: Uint8Array, file: string) => {
+      writeFileSync(`.cache/out/thalia-${file}.pdf`, bytes);
+      const back = await importPdf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, view);
+      expect(back.fromFields).toBe(false);
+      expect(back.char).toEqual(c);
+      const doc = await PDFDocument.load(bytes);
+      expect(doc.getTitle()).toBe('Thalia: features & spells');
+      return doc;
+    };
+    // One page of features, one of spells, the size of the sheet
+    const full = await made(await exportFullPages(c, sheet, tpl()), 'features-and-spells');
+    expect(full.getPages().map((p) => p.getSize())).toEqual([{ width: 612, height: 792 }, { width: 612, height: 792 }]);
+
+    // Cover, features, spells and a page for notes: one sheet of A4, both sides
+    const booklet = await made(await exportBooklet(c, sheet, tpl(), fonts), 'features-and-spells-booklet');
+    expect(booklet.getPageCount()).toBe(2);
+    for (const p of booklet.getPages()) expect(p.getSize().width / p.getSize().height).toBeCloseTo(297 / 210, 3);
+    expect(booklet.catalog.getViewerPreferences()?.getDuplex()).toBe('DuplexFlipShortEdge');
   });
 
   it('says so when there is nothing to put in it', async () => {
     const settings = defaultSettings('2024');
     const c = newCharacter(settings);
-    await expect(exportDetailsPdf(c, derive(c, makeView(await realData(), settings)), tpl())).rejects.toThrow('no features or spells');
+    const sheet = derive(c, makeView(await realData(), settings));
+    await expect(exportFullPages(c, sheet, tpl())).rejects.toThrow('no features or spells');
+    await expect(exportBooklet(c, sheet, tpl(), fonts)).rejects.toThrow('no features or spells');
   });
 });
 
@@ -146,12 +207,13 @@ describe.runIf(process.env.INTEGRATION)('pdf hit points and wizard prepare-yours
 
 describe.runIf(process.env.INTEGRATION)('pdf features & traits', () => {
   type Ed = '2014' | '2024';
-  const make = async (ed: Ed, classes: [string, number, string?][], o: { species?: string; feats?: string[]; name?: string; pick?: string[] } = {}) => {
+  const make = async (ed: Ed, classes: [string, number, string?][], o: { species?: string; feats?: string[]; name?: string; pick?: string[]; gear?: string[] } = {}) => {
     const settings = { ...defaultSettings(ed), sources: [...defaultSettings(ed).sources, ...(ed === '2014' ? ['XGE', 'TCE'] : ['EFA'])] };
     const view = makeView(await realData(), settings);
     const c = newCharacter(settings);
     c.details.name = o.name ?? classes[0][0].split('|')[0];
     c.species = o.species;
+    c.equipment.extra = (o.gear ?? []).map((name) => ({ name, ref: `${name}|XPHB`, qty: 1 }));
     c.classes = classes.map(([ref, , sub]) => ({ ref, subclass: sub }));
     c.levels = classes.flatMap(([cls, n]) => Array.from({ length: n }, () => ({ cls })));
     c.abilities.base = { str: 14, dex: 14, con: 14, int: 16, wis: 14, cha: 16 };
@@ -209,6 +271,20 @@ describe.runIf(process.env.INTEGRATION)('pdf features & traits', () => {
     // "Short or Long Rest; d8" becomes d10 later, so it can be typed over.
     const bard = await make('2024', [['Bard|XPHB', 5, 'College of Lore|XPHB']]);
     expect(bard.form.getTextField('Note 1').getText()).toBe('Short or Long Rest; d8');
+  });
+
+  it('says what the masteries of the weapons you carry do, in the box or on the second page when the box is full', async () => {
+    const topple = "Weapon Mastery: Topple (Quarterstaff). If you hit a creature with this weapon, you can force the creature to make a Constitution saving throw (DC 8 plus";
+    const monk = await make('2024', [['Monk|XPHB', 5]], { name: 'Mastery', feats: ['Weapon Master'], pick: ['Staff'], gear: ['Quarterstaff'] });
+    expect(monk.text.replace(/\s+/g, ' ')).toContain(topple);
+    expect(monk.later).not.toContain('Topple');
+    const fighter = await make('2024', [['Fighter|XPHB', 16, 'Battle Master|XPHB']], { name: 'Masteries', feats: ['Lucky', 'Healer'], pick: ['Battleaxe', 'Longsword', 'Greataxe', 'Handaxe', 'Javelin', 'Pike'], gear: ['Longsword', 'Javelin', 'Greataxe'] });
+    expect(fighter.text).toContain('Weapon Mastery: Greataxe (Cleave), Javelin (Slow), Longsword (Sap)\n');
+    expect(fighter.later).toContain('Sap (Longsword). If you hit a creature');
+    // Chosen, but not carried
+    expect(fighter.later).not.toMatch(/Handaxe|Battleaxe|Pike|Vex|Topple/);
+    const unarmed = await make('2024', [['Monk|XPHB', 5]], { name: 'NoStaff', feats: ['Weapon Master'], pick: ['Staff'] });
+    expect(unarmed.text + unarmed.later).not.toContain('Weapon Mastery');
   });
 
   it('keeps everything inside the box, however much there is', async () => {

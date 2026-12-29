@@ -30,7 +30,12 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     expect(s.attacks.find((a) => a.name === 'Longsword')?.notes).toContain('mastery: Sap');
     const ref = buildReference(s);
     const g = ref.featureGroups.find((x) => x.title === 'Weapon mastery properties');
-    expect(g?.items.map((i) => i.name)).toEqual(['Sap (Longsword)', 'Slow (Longbow, Javelin)']);
+    // Only for what you carry; a +1 Javelin is a javelin.
+    expect(g?.items.map((i) => i.name)).toEqual(['Sap (Longsword)']);
+    c.equipment.extra.push({ name: '+1 Javelin', ref: '+1 Javelin|XDMG', qty: 1 }, { name: 'Longbow', ref: 'Longbow|XPHB', qty: 1 });
+    expect(buildReference(derive(c, view)).featureGroups.find((x) => x.title === 'Weapon mastery properties')?.items.map((i) => i.name)).toEqual(['Sap (Longsword)', 'Slow (Longbow, Javelin)']);
+    c.equipment.extra = [];
+    expect(buildReference(derive(c, view)).featureGroups.some((x) => x.title === 'Weapon mastery properties')).toBe(false);
     expect(c.levels.length).toBe(1);
   });
 
@@ -65,6 +70,21 @@ describe.runIf(process.env.INTEGRATION)('weapon mastery (2024)', () => {
     const s = derive(c, view);
     expect(s.warnings.filter((w) => /already chosen for/.test(w.text)).map((w) => [w.spec, w.text])).toEqual([[paladin, 'Paladin 1: Weapon Mastery: Longsword is already chosen for Fighter, choose a different weapon']]);
     expect(s.masteries.map((m) => m.weaponName)).toEqual(['Longsword', 'Longbow', 'Flail', 'Greataxe']);
+  });
+
+  it('a staff that is a focus is also a Quarterstaff', async () => {
+    const settings = defaultSettings('2024');
+    const view = makeView(await realData(), settings);
+    const c = newCharacter(settings);
+    c.classes = [{ ref: 'Fighter|XPHB' }];
+    c.levels = [{ cls: 'Fighter|XPHB' }];
+    c.equipment.extra = [{ name: 'Quarterstaff', ref: 'Quarterstaff|XPHB', qty: 1 }, { name: 'Staff', ref: 'Staff|XPHB', qty: 1 }];
+    for (const pick of ['Staff|XPHB', 'Wooden Staff|XPHB', 'Quarterstaff|XPHB']) {
+      c.choices['cls:Fighter|XPHB:L1:Weapon Mastery:masteries'] = [pick];
+      const notes = derive(c, view).attacks.filter((a) => /staff/i.test(a.name)).map((a) => a.notes);
+      expect(notes).toHaveLength(2);
+      for (const n of notes) expect(n).toContain('mastery: Topple');
+    }
   });
 
   it('Barbarian masteries are melee weapons only; Wizards get none', async () => {

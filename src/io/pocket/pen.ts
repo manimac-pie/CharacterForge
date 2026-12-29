@@ -3,8 +3,7 @@
  * Everything is drawn in mm on a page with y growing downward, as in the design mockup.
  */
 import { type PDFDocument as Doc, type PDFFont, type PDFPage, clip, concatTransformationMatrix, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, setLineCap, setLineJoin } from 'pdf-lib';
-import { type Fonts, type Line, wrap } from '../pdfReference';
-import { pdfSafe } from '../pdfText';
+import { type Fonts, type Line, pdfSafe, wrap } from '../pdfText';
 import type { Run } from '../reference';
 
 export const MM = 72 / 25.4;

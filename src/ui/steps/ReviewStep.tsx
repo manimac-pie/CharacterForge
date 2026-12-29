@@ -19,7 +19,9 @@ type SpellClass = Sheet['spellcasting'][number];
 /** Headings for the spells a class gives you. */
 const GIVEN: Record<string, string> = { 'always prepared': 'Always prepared', known: 'Also known', innate: 'Innate', '1/long rest': 'Mystic Arcanum' };
 
-type Pdf = 'sheet' | 'details' | 'pocket';
+type Pdf = 'sheet' | 'pages' | 'booklet' | 'pocket';
+/** What makes each PDF, in io/pdf. */
+const EXPORTS = { sheet: 'exportPdf', pages: 'exportFullPages', booklet: 'exportBooklet' } as const;
 
 /** A download button's words. It stays as wide as it was while the PDF is being made, so the buttons next to it don't move. */
 function PdfLabel({ busy, children }: { busy: boolean; children: ReactNode }) {
@@ -52,8 +54,8 @@ export function ReviewStep() {
       const bytes =
         kind === 'pocket'
           ? await (await import('../../io/pocket')).exportPocket(char, sheet, { design, details, insert })
-          : await (await import('../../io/pdf'))[kind === 'details' ? 'exportDetailsPdf' : 'exportPdf'](char, sheet);
-      const ending = { sheet: '', details: '-features-and-spells', pocket: design === 'field' ? '-field-notes' : '-pocket' }[kind];
+          : await (await import('../../io/pdf'))[EXPORTS[kind]](char, sheet);
+      const ending = { sheet: '', pages: '-features-and-spells', booklet: '-features-and-spells-booklet', pocket: design === 'field' ? '-field-notes' : '-pocket' }[kind];
       downloadBlob(bytes as BlobPart, `${fileBaseName(char)}${ending}.pdf`, 'application/pdf');
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -81,8 +83,11 @@ export function ReviewStep() {
                 <PdfLabel busy={busy === 'pocket'}>Pocket booklet</PdfLabel>
               </button>
             )}
-            <button className="btn secondary" onClick={() => pdf('details')} disabled={!!busy}>
-              <PdfLabel busy={busy === 'details'}>PDF features &amp; spells</PdfLabel>
+            <button className="btn secondary" onClick={() => pdf('pages')} disabled={!!busy}>
+              <PdfLabel busy={busy === 'pages'}>PDF features &amp; spells</PdfLabel>
+            </button>
+            <button className="btn secondary" onClick={() => pdf('booklet')} disabled={!!busy}>
+              <PdfLabel busy={busy === 'booklet'}>PDF features &amp; spells booklet</PdfLabel>
             </button>
             <button className="btn secondary" onClick={() => downloadBlob(characterToJson(char, sheet), `${fileBaseName(char)}.json`, 'application/json')}>
               JSON
@@ -112,6 +117,14 @@ export function ReviewStep() {
           )}
         </div>
       </div>
+      <details className="panel fold-help">
+        <summary>How to print the features &amp; spells booklet</summary>
+        <ol>
+          <li>Print on A4 paper, on both sides, and choose to flip on the short edge. The pages look out of order on screen; they're right once folded.</li>
+          <li>If your printer can't do both sides: print the odd pages, put the stack back in, and print the even pages on the back.</li>
+          <li>Fold the whole stack in half with the cover outside, and staple it in the fold.</li>
+        </ol>
+      </details>
       {SHOW_POCKET && (
         <details className="panel fold-help">
           <summary>How to fold the pocket booklet</summary>

@@ -2,7 +2,7 @@
 import { ABILITIES, ABILITY_NAMES, SKILLS, signed, titleCase } from '../../data/util';
 import type { Character } from '../../model/character';
 import type { Sheet } from '../../rules/derive';
-import type { Fonts } from '../pdfReference';
+import type { Fonts } from '../pdfText';
 import type { Run } from '../reference';
 import { type SpellLine, attackRows, featureBlocks, labelRun, spellLines } from './content';
 import type { DetailStyle } from './details';

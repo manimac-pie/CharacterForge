@@ -3,11 +3,11 @@
  * Sheet 1 is the character sheet. An optional sheet holds the notes insert, and further booklets
  * (same fold) hold the text of features and spells.
  */
-import { type PDFDocument as Doc, PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import type { Character } from '../../model/character';
 import type { Sheet } from '../../rules/derive';
 import { embedCharacter } from '../pdf';
-import type { Fonts } from '../pdfReference';
+import { CABIN, type FontSet, loadFonts } from '../pdfFonts';
 import { dataUrlToBytes } from '../portrait';
 import { buildReference } from '../reference';
 import { classicBooklet, classicDetails, classicInsert } from './classic';
@@ -29,52 +29,22 @@ export interface PocketOptions {
 }
 
 /** Regular, bold, italic, bold italic. Field notes has no bold: small caps and italics stand in. */
-const FONTS: Record<PocketDesign, () => Promise<{ default: string }[]>> = {
-  classic: () =>
-    Promise.all([
-      import('@fontsource/cabin/files/cabin-latin-400-normal.woff?url'),
-      import('@fontsource/cabin/files/cabin-latin-700-normal.woff?url'),
-      import('@fontsource/cabin/files/cabin-latin-400-italic.woff?url'),
-      import('@fontsource/cabin/files/cabin-latin-700-italic.woff?url'),
-    ]),
-  field: () =>
+const FIELD: FontSet = {
+  load: () =>
     Promise.all([
       import('@fontsource/im-fell-english/files/im-fell-english-latin-400-normal.woff?url'),
       import('@fontsource/im-fell-english-sc/files/im-fell-english-sc-latin-400-normal.woff?url'),
       import('@fontsource/im-fell-english/files/im-fell-english-latin-400-italic.woff?url'),
       import('@fontsource/im-fell-english/files/im-fell-english-latin-400-italic.woff?url'),
     ]),
+  standard: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
 };
-const FALLBACK: Record<PocketDesign, StandardFonts[]> = {
-  classic: [StandardFonts.Helvetica, StandardFonts.HelveticaBold, StandardFonts.HelveticaOblique, StandardFonts.HelveticaBoldOblique],
-  field: [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic],
-};
-
-async function fetchFont(url: string): Promise<ArrayBuffer> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Font ${res.status}`);
-  return res.arrayBuffer();
-}
-
-/** The design's own fonts; standard PDF fonts if they can't be loaded. */
-async function loadFonts(doc: Doc, design: PocketDesign, files?: PocketOptions['fontFiles']): Promise<Fonts> {
-  try {
-    const data = files ?? (await Promise.all((await FONTS[design]()).map((m) => fetchFont(m.default))));
-    doc.registerFontkit((await import('@pdf-lib/fontkit')).default);
-    const [reg, bold, ital, boldItal] = await Promise.all(data.map((f) => doc.embedFont(f, { subset: true })));
-    return { reg, bold, ital, boldItal };
-  } catch (e) {
-    console.warn('Pocket sheet: using standard fonts', e);
-    const [reg, bold, ital, boldItal] = await Promise.all(FALLBACK[design].map((f) => doc.embedFont(f)));
-    return { reg, bold, ital, boldItal };
-  }
-}
 
 export async function exportPocket(char: Character, sheet: Sheet, options: PocketOptions = {}): Promise<Uint8Array> {
   const design = options.design ?? 'classic';
   const field = design === 'field';
   const doc = await PDFDocument.create();
-  const fonts = await loadFonts(doc, design, options.fontFiles);
+  const fonts = await loadFonts(doc, field ? FIELD : CABIN, options.fontFiles);
   let portrait: Img | undefined;
   if (char.details.portrait) {
     try {

@@ -77,8 +77,8 @@ export interface Sheet {
   defenses: { resist: string[]; immune: string[]; conditionImmune: string[] };
   /** Automatic effects applied from 5etools' structured (Foundry) data. */
   applied: { from: string; text: string }[];
-  /** Chosen weapon masteries with the mastery property's rules text. */
-  masteries: { weapon: string; weaponName: string; mastery: string; entries: unknown[] }[];
+  /** Chosen weapon masteries with the mastery property's rules text. `carried`: the kind of weapon it's for, if you have one with you. */
+  masteries: { weapon: string; weaponName: string; mastery: string; carried?: string; entries: unknown[] }[];
   ac: number;
   /** What it's made of: "Chain Mail + Shield + Defense". */
   acNote: string;
@@ -410,7 +410,9 @@ export function derive(char: Character, view: DataView): Sheet {
   // A magic weapon counts as the weapon it's made from (a "+1 Longsword" is a longsword).
   const kindOf = (w: Any): string => (w._base || w.baseItem ? (view.findItem(w._base ?? w.baseItem)?.name ?? w.name) : w.name);
   const weaponProf = (w: Any) => isWeaponProficient(g.weapons, { ...w, name: kindOf(w) });
-  const masteryOf = (w: Any) => g.weaponMasteries.find((m) => m.weaponName.toLowerCase() === kindOf(w).toLowerCase())?.mastery;
+  // A focus that's a "staff (also a Quarterstaff)" is that kind of weapon.
+  const sameKind = (name: string) => name.toLowerCase().replace(/^(?:wooden )?staff$/, 'quarterstaff');
+  const masteryOf = (w: Any) => g.weaponMasteries.find((m) => sameKind(m.weaponName) === sameKind(kindOf(w)))?.mastery;
   const fighter: Fighter = {
     grants: g,
     classes: a.classes,
@@ -595,6 +597,7 @@ export function derive(char: Character, view: DataView): Sheet {
     applied: g.applied,
     masteries: g.weaponMasteries.map((m) => ({
       ...m,
+      carried: invItems.filter((i) => i.weaponCategory).map(kindOf).find((k) => sameKind(k) === sameKind(m.weaponName)),
       entries: (view.data.itemMasteries.find((x) => x.name === m.mastery && x.source === 'XPHB') ?? view.data.itemMasteries.find((x) => x.name === m.mastery))?.entries ?? [],
     })),
     ac,

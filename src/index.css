@@ -924,7 +924,13 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
 .busy-lb:not(.busy) > :last-child, .busy-lb.busy > :first-child { visibility: hidden; }
 .export-opts { display: grid; gap: 10px; justify-items: end; }
 .export-opts .row { justify-content: flex-end; gap: 10px 14px; }
-@media (min-width: 1150px) { .export-opts { flex: none; } }
+/* Next to the text only where all the buttons fit on one line, otherwise under it. */
+@media (min-width: 1400px) { .export-opts { flex: none; } }
+@media (max-width: 1399px) {
+  .export { display: block; }
+  .export-opts { justify-items: start; margin-top: 14px; }
+  .export-opts .row { justify-content: flex-start; }
+}
 .export-opts .check { font-size: 16px; }
 .export-opts .check select { min-width: 110px; font-size: 16px; }
 .fold-help { margin-bottom: 14px; font: 16px/1.5 var(--ui); }
@@ -1579,9 +1585,6 @@ details:not([open]) > summary .more-lb > .l, [open] > summary .more-lb > .m { di
   .det-por { width: 190px; margin: 0 auto 22px; }
   .det-por .face { width: 150px; }
 
-  .export { display: block; }
-  .export-opts { justify-items: start; margin-top: 14px; }
-  .export-opts .row { justify-content: flex-start; }
   .export-opts .row:first-child { width: 100%; }
   .export-opts .btn { flex: 1 1 40%; }
   .export-opts .btn:not(.secondary) { flex-basis: 100%; }

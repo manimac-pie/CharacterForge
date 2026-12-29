@@ -1,6 +1,6 @@
 /** The pocket sheet's extra booklets: what matters in play of every feature, and the full text of every spell. */
 import { titleCase } from '../../data/util';
-import { type Fonts, type Line, wrap } from '../pdfReference';
+import { type Fonts, type Line, wrap } from '../pdfText';
 import type { Reference, Run } from '../reference';
 import { type Draw, K, LEAD, MUTE, type Pen } from './pen';
 

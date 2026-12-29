@@ -177,6 +177,15 @@ export function spellDuration(s: Any): string {
 
 /* ------------------------------------------------------------- reference */
 
+/** The mastery properties you can use now: only those of weapons you have with you, each once with the weapons it's for. */
+export function carriedMasteries(sheet: Pick<Sheet, 'masteries'>): { mastery: string; weapons: string[]; entries: unknown[] }[] {
+  const mine = sheet.masteries.filter((m) => m.carried);
+  return [...new Set(mine.map((m) => m.mastery))].map((mastery) => {
+    const of = mine.filter((m) => m.mastery === mastery);
+    return { mastery, weapons: [...new Set(of.map((m) => m.carried!))], entries: of[0].entries };
+  });
+}
+
 export function buildReference(sheet: Sheet): Reference {
   // Features grouped by where they come from
   const featureGroups: Reference['featureGroups'] = [];
@@ -207,18 +216,9 @@ export function buildReference(sheet: Sheet): Reference {
     g.items.push({ name: picks.length ? `${f.name} (${picks.join(', ')})` : f.name, level: f.level ?? startsAt, blocks });
   }
 
-  // Weapon mastery properties for the chosen weapons (2024)
-  if (sheet.masteries.length) {
-    const seen = new Set<string>();
-    const items: RefFeature[] = [];
-    for (const m of sheet.masteries) {
-      const weapons = sheet.masteries.filter((x) => x.mastery === m.mastery).map((x) => x.weaponName);
-      if (seen.has(m.mastery)) continue;
-      seen.add(m.mastery);
-      items.push({ name: `${m.mastery} (${weapons.join(', ')})`, blocks: entriesToBlocks(m.entries) });
-    }
-    featureGroups.push({ title: 'Weapon mastery properties', items });
-  }
+  // Weapon mastery properties of the weapons you carry (2024)
+  const masteries = carriedMasteries(sheet);
+  if (masteries.length) featureGroups.push({ title: 'Weapon mastery properties', items: masteries.map((m) => ({ name: `${m.mastery} (${m.weapons.join(', ')})`, blocks: entriesToBlocks(m.entries) })) });
 
   // What the user wrote about their own items
   const described = sheet.inventory.filter((i) => i.custom?.text);

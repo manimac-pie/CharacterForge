@@ -56,6 +56,8 @@ export const SKILL_FIELDS: Record<string, { value: string; check: string }> = {
   stealth: { value: 'Stealth ', check: 'Check Box 39' },
   survival: { value: 'Survival', check: 'Check Box 40' },
 };
+/** Where there's room for a line in the skills box, between the last skill and the title: the middle of it. */
+export const SKILLS_KEY = { x: 149.5, y: 224.6 };
 
 export const COMBAT = {
   inspiration: 'Inspiration',

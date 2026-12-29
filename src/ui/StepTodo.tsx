@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WizardStep } from '../model/steps';
-import { leftToChoose } from './choiceProgress';
+import { gearMissing, leftToChoose } from './choiceProgress';
 import { useApp } from './context';
 import { type Todo, useStepTodos } from './todos';
 
@@ -44,9 +44,18 @@ function TodoPop({ todos, onClose }: { todos: Todo[]; onClose: () => void }) {
 /** Footer: "4 things left · Next: Choose 4 skills →"; the count opens the full list. Render with key={step} so the list closes on a step change. */
 export function StepTodo({ step }: { step: WizardStep }) {
   const todos = useStepTodos(step);
-  const { sheet, char } = useApp();
+  const { sheet, char, goStep } = useApp();
   const left = leftToChoose(sheet, char, step);
   const [open, setOpen] = useState(false);
+  const missing = gearMissing(sheet, step);
+  if (!todos.length && missing)
+    return (
+      <span className="left todo-foot">
+        <button className="todo-next" onClick={() => goStep(missing)}>
+          <span className="t">Choose a {missing}</span> →
+        </button>
+      </span>
+    );
   if (!todos.length)
     return (
       <span className="left">

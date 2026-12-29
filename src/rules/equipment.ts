@@ -9,8 +9,20 @@ import { EQUIPMENT_TYPE_LABELS, itemOption, itemsForEquipmentType } from './univ
 /** `from`: the class or background that gives it. */
 export type StartingItem = InventoryItem & { from: string };
 
+/** What your class or your background gives. `name` is missing until you've chosen it. */
+export interface GearPart {
+  of: 'class' | 'background';
+  name?: string;
+  /** Homebrew books often list the equipment in words only: the book's own text, to pick from by hand. */
+  text?: Any[];
+  /** The book gives no equipment at all. */
+  none?: boolean;
+}
+
 export interface StartingGear {
   items: StartingItem[];
+  /** The class's part and the background's; only the class's when you take the 2014 starting gold, which replaces both. */
+  parts: GearPart[];
   /** Copper pieces from starting equipment. */
   cp: number;
   /** The same coins, by the class or background that gives them. */
@@ -28,10 +40,14 @@ export function parseGoldDice(text: string): StartingGear['goldDice'] {
   const plain = stripTags(text);
   const m = /(\d+)d(\d+)\s*(?:[×x*]\s*(\d+))?/i.exec(plain);
   if (!m) return undefined;
-  return { count: Number(m[1]), faces: Number(m[2]), mult: Number(m[3] ?? 1), text: plain };
+  const mult = Number(m[3] ?? 1);
+  return { count: Number(m[1]), faces: Number(m[2]), mult, text: `${m[1]}d${m[2]}${mult > 1 ? ` × ${mult}` : ''}` };
 }
 
 const isGoldOnly = (entries: any[]) => Array.isArray(entries) && entries.length > 0 && entries.every((e) => e && typeof e === 'object' && e.value !== undefined && Object.keys(e).length === 1);
+
+/** Some homebrew books leave the structured equipment empty ("(a) nothing or (b) nothing") and only describe it. */
+const filled = (groups: any[] | undefined): any[] | undefined => (Array.isArray(groups) && groups.some((g) => Object.values(g ?? {}).some((x) => Array.isArray(x) && x.length > 0)) ? groups : undefined);
 
 type AddSpec = (spec: ChoiceSpec) => string[];
 
@@ -102,21 +118,44 @@ function processGroups(view: DataView, groups: any[] | undefined, idBase: string
   if (out.cp > cpBefore) out.cpFrom.push({ from, cp: out.cp - cpBefore });
 }
 
+/** The "Equipment" paragraph in a background's text. */
+function equipmentText(entries: any): any[] | undefined {
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || typeof e !== 'object') continue;
+    if (/^(starting )?equipment\b/i.test(e.name ?? '')) return e.entries ?? (e.entry ? [e.entry] : undefined);
+    const inside = equipmentText(e.entries) ?? equipmentText(e.items);
+    if (inside) return inside;
+  }
+  return undefined;
+}
+
+function gearPart(of: GearPart['of'], entity: Any | undefined, hasData: boolean, text: Any[] | undefined): GearPart {
+  if (!entity || hasData) return { of, name: entity?.name };
+  return text?.length ? { of, name: entity.name, text } : { of, name: entity.name, none: true };
+}
+
 export function equipmentChoices(view: DataView, char: Character, firstCls: Any | undefined, bg: Any | undefined, addSpec: AddSpec): StartingGear {
-  const out: StartingGear = { items: [], cp: 0, cpFrom: [], notes: [], goldAvailable: false };
+  const out: StartingGear = { items: [], cp: 0, cpFrom: [], notes: [], goldAvailable: false, parts: [] };
   const se = firstCls?.startingEquipment;
+  const clsGear = filled(se?.defaultData);
+  const bgGear = filled(bg?.startingEquipment);
   const wantsGold = char.settings.startingGear === 'gold';
   const hasGoldOption = (groups: any[] | undefined) => (groups ?? []).some((g: Any) => Object.keys(g).some((k) => k !== '_' && isGoldOnly(g[k])));
-  out.goldAvailable = !!se?.goldAlternative || hasGoldOption(se?.defaultData) || hasGoldOption(bg?.startingEquipment);
+  out.goldAvailable = !!se?.goldAlternative || hasGoldOption(clsGear) || hasGoldOption(bgGear);
 
   // 2014 rules: starting wealth by class replaces both class and background equipment.
   if (wantsGold && se?.goldAlternative) {
     out.goldDice = parseGoldDice(se.goldAlternative);
-    out.notes.push(`Instead of equipment you start with ${stripTags(se.goldAlternative)} GP (${firstCls!.name}). Roll it here, or open your coins below and type the amount.`);
+    out.parts = [{ of: 'class', name: firstCls!.name }];
+    out.notes.push(`Instead of equipment you start with ${out.goldDice?.text ?? stripTags(se.goldAlternative)} GP (${firstCls!.name}). Roll it here, or open your coins below and type the amount.`);
     return out;
   }
+  out.parts = [
+    gearPart('class', firstCls, !!clsGear, se?.default?.length ? [{ type: 'list', items: se.default }] : undefined),
+    gearPart('background', bg, !!bgGear, equipmentText(bg?.entries)),
+  ];
   // 2024 rules: each package has a gold-only option; take it automatically.
-  if (se) processGroups(view, se.defaultData, 'equip:class', firstCls!.name, addSpec, out, wantsGold);
-  if (bg?.startingEquipment) processGroups(view, bg.startingEquipment, 'equip:bg', bg.name, addSpec, out, wantsGold);
+  if (clsGear) processGroups(view, clsGear, 'equip:class', firstCls!.name, addSpec, out, wantsGold);
+  if (bg && bgGear) processGroups(view, bgGear, 'equip:bg', bg.name, addSpec, out, wantsGold);
   return out;
 }

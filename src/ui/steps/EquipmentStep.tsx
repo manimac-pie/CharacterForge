@@ -11,11 +11,13 @@ import { type Attack, COIN_KINDS, startingCoins, wornAc } from '../../rules/deri
 import { type PackRow, packRows } from '../../rules/pack';
 import { AcShield } from '../AcShield';
 import { Art, pathArt } from '../Art';
+import { Choice } from '../Choice';
+import { shownSpecs } from '../choiceProgress';
 import { useApp } from '../context';
+import { Entries } from '../Entries';
 import { CoinBag, ItemPic } from '../ItemPic';
 import { NumberField } from '../NumberField';
 import { useSteady } from '../useSteady';
-import { StepChoices } from './common';
 import { CustomItemForm } from './CustomItemForm';
 import { ItemBrowser, useExtraItems } from './ItemBrowser';
 import { ItemFacts, ItemKind, ItemText } from './ItemDetails';
@@ -87,6 +89,45 @@ function Row({ id, pic, name, count, numbers, notes, open, onToggle, children }:
   );
 }
 
+/** What your class gives beside what your background gives. Either can be chosen first; the other says where to choose it. */
+function StartingGearParts() {
+  const { view, sheet, char, goStep } = useApp();
+  const gold = char.settings.startingGear === 'gold';
+  const parts = sheet.analysis.gear.parts
+    .map((p) => ({ ...p, specs: shownSpecs(sheet.analysis.specs.filter((s) => s.step === 'equipment' && s.id.startsWith(p.of === 'class' ? 'equip:class' : 'equip:bg'))) }))
+    .filter((p) => !p.name || p.text || p.none || p.specs.length);
+  if (!parts.length) return null;
+  return (
+    <div className="choices-block">
+      {parts.map((p) => (
+        <div key={p.of} className="choice-section">
+          <h3>
+            {p.name ?? (p.of === 'class' ? 'Class' : 'Background')} starting {gold && !p.name ? 'gold' : 'equipment'}
+          </h3>
+          {p.specs.map((s) => (
+            <Choice key={s.id} spec={s} />
+          ))}
+          {p.text && (
+            <div className="entries">
+              <Entries entries={p.text} view={view} />
+            </div>
+          )}
+          {p.text && <p className="small muted">The book has this as text only. Add what you choose with “Add items”.</p>}
+          {p.none && <p className="small muted">The book lists no starting equipment for this {p.of}. Add what you carry with “Add items”.</p>}
+          {!p.name && (
+            <p className="small muted">
+              Not chosen yet.{' '}
+              <button className="link" onClick={() => goStep(p.of)}>
+                Choose a {p.of}
+              </button>
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const CUSTOM_KIND = { gear: 'Custom item', weapon: 'Custom weapon', armor: 'Custom armor', shield: 'Custom shield' };
 
 /** `menu`: whether the item menu is open. The phone's bottom bar opens it too, so the wizard keeps it. */
@@ -118,8 +159,6 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
     const total = rollDice(d.count, d.faces).reduce((a, b) => a + b, 0) * d.mult;
     setChar((c) => ({ ...c, equipment: { ...c.equipment, coins: { ...c.equipment.coins, gp: total } } }));
   };
-
-  const specs = sheet.analysis.specs.filter((s) => s.step === 'equipment');
 
   // Two weapons can share a name; their attacks are in the same order as the list.
   const named = new Map<string, number>();
@@ -259,7 +298,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
         </div>
         <AcShield ac={sheet.ac} note={sheet.acNote} more={sheet.gearNotes} />
       </div>
-      {!gear.goldAvailable && !gold && <p className="xs muted">Choose a class and background first to see the gold option.</p>}
+      {!gear.goldAvailable && !gold && <p className="xs muted">{sheet.analysis.classes.length ? `${sheet.analysis.classes[0].cls.name} has no starting gold.` : 'Choose a class first to start with gold.'}</p>}
       {gear.notes.map((n, i) => (
         <p key={i} className="small muted">
           {n}
@@ -270,8 +309,7 @@ export function EquipmentStep({ menu, setMenu }: { menu: boolean; setMenu: (open
           Roll {gear.goldDice.text} GP
         </button>
       )}
-      {specs.length > 0 && <StepChoices step="equipment" />}
-      {!gold && !specs.length && !rows.length && <p className="muted small">Choose a class and background to see starting equipment.</p>}
+      <StartingGearParts />
 
       {fighting.length > 0 && <ul className="pack-list big">{fighting.map(row)}</ul>}
       {others.length > 0 && (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ABILITY_METHOD_LABELS, type Edition } from '../model/settings';
 import { type WizardStep, stepOrder } from '../model/steps';
-import { leftToChoose } from './choiceProgress';
+import { gearMissing, leftToChoose } from './choiceProgress';
 import { useApp } from './context';
 import { Icon } from './Icon';
 import { StepTodo, StepTodoPhone } from './StepTodo';
@@ -80,7 +80,7 @@ export function Wizard({ step, setStep, drawerOpen, setDrawerOpen, pinned, setPi
         <nav aria-label="Steps">
           {steps.map((s, i) => {
             const w = leftToChoose(sheet, char, s.id);
-            const cls = s.id === step ? 'cur' : !w && visited(i) ? 'done' : '';
+            const cls = s.id === step ? 'cur' : !w && visited(i) && !gearMissing(sheet, s.id) ? 'done' : '';
             return (
               <button key={s.id} className={cls} onClick={() => go(s.id)} aria-current={s.id === step ? 'step' : undefined} title={s.label}>
                 <span className="ic">

@@ -72,6 +72,9 @@ export function onStep(w: Sheet['warnings'][number], step: WizardStep, sheet: Sh
   return !!spec && isIncrease(spec);
 }
 
+/** The class or background still to choose before the Equipment page is complete. */
+export const gearMissing = (sheet: Sheet, step: WizardStep): 'class' | 'background' | undefined => (step === 'equipment' ? sheet.analysis.gear.parts.find((p) => !p.name)?.of : undefined);
+
 /** Everything left to choose (on one page, or in all), in picks, so every "4 to choose" counts the same way. */
 export function leftToChoose(sheet: Sheet, char: Character, step?: WizardStep): number {
   return sheet.warnings
